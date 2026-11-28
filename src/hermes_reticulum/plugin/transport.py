@@ -97,19 +97,69 @@ def validate_propagation_node(
     return PROPAGATION_MODE_PINNED, lowered
 
 
+MAX_DISPLAY_NAME_BYTES = 64
+
+
+def validate_display_name(value: Any, source: str) -> str:
+    """Coerce and police a display name before it is announced mesh-wide.
+
+    The YAML bridge seeds the RAW config value into ``extra`` (gateway
+    contract), so anything YAML can express can arrive here: an unquoted
+    ``123`` is an int, ``true`` a bool. Coerce to str and strip (the env
+    path already strips; the YAML path must not skip it), then reject:
+
+    * control characters — the name is msgpacked into the LXMF announce
+      app_data and interpolated into log lines, so a newline forges log
+      output;
+    * more than MAX_DISPLAY_NAME_BYTES UTF-8 bytes — every byte is airtime
+      in every announce on a LoRa link, and there is no cap downstream.
+
+    An empty (or whitespace-only) name returns "" so the caller falls
+    through to the next source or the default; invalid content raises
+    ValueError at startup. A peer's display name is never validated here
+    and is never trusted: it is a cosmetic label, not an identity
+    (identity on the mesh is the destination hash).
+    """
+    name = str(value).strip()
+    if not name:
+        return ""
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        raise ValueError(
+            f"Invalid {source}={name!r}: display names may not contain "
+            "control characters — they are announced mesh-wide and "
+            "interpolated into log lines."
+        )
+    size = len(name.encode("utf-8"))
+    if size > MAX_DISPLAY_NAME_BYTES:
+        raise ValueError(
+            f"Invalid {source}: display name is {size} UTF-8 bytes; the cap "
+            f"is {MAX_DISPLAY_NAME_BYTES} (every byte is airtime in every "
+            "announce)."
+        )
+    return name
+
+
 def validate_announce_interval(value: Any, source: str = "announce interval") -> float:
     """Validate an announce interval in minutes.
 
     Accepted: a finite number >= 0, where 0 disables periodic
-    re-announce. Rejected (ValueError, at startup): non-numeric input,
-    negatives, values strictly between 0 and MIN_ANNOUNCE_INTERVAL_MIN,
-    and nan/inf/-inf (these pass a naive range check — every comparison
-    with nan is False — and then break the scheduler).
+    re-announce. Rejected (ValueError, at startup): booleans (a YAML typo
+    like ``announce_interval: true`` would become ``float(True) == 1.0``
+    and silently buy the minimum cadence, while the env copy ``"True"``
+    dies loudly), non-numeric input, negatives, values strictly between 0
+    and MIN_ANNOUNCE_INTERVAL_MIN, and nan/inf/-inf (these pass a naive
+    range check — every comparison with nan is False — and then break the
+    scheduler).
 
     This mirrors the bridge's hard-won validation (core/bridge.py):
     invalid values fail loudly instead of silently substituting a
     different cadence.
     """
+    if isinstance(value, bool):
+        raise ValueError(
+            f"Invalid {source}={value!r}: booleans are not cadences "
+            "(true would silently become a 1-minute announce floor)."
+        )
     try:
         interval = float(value)
     except (TypeError, ValueError):
@@ -152,11 +202,21 @@ class ReticulumTransport:
         extra = dict(extra or {})
         self._name_lock = threading.Lock()
         with self._name_lock:
-            self._display_name = (
-                extra.get("display_name")
-                or _get_scoped_secret("RETICULUM_DISPLAY_NAME")
-                or "Hermes for Reticulum"
-            )
+            raw_display = extra.get("display_name")
+            display_source = "extra['display_name']"
+            if not raw_display:
+                raw_display = _get_scoped_secret("RETICULUM_DISPLAY_NAME")
+                display_source = "RETICULUM_DISPLAY_NAME"
+            # validate_display_name coerces the raw value the YAML bridge
+            # seeds into extra (an unquoted 123 is an int) and rejects
+            # content that cannot be announced; empty-after-strip falls
+            # through to the default.
+            self._display_name = "Hermes for Reticulum"
+            if raw_display:
+                self._display_name = (
+                    validate_display_name(raw_display, display_source)
+                    or self._display_name
+                )
         raw_interval = extra.get("announce_interval")
         if raw_interval is None:
             raw_interval = _get_scoped_secret("RETICULUM_ANNOUNCE_INTERVAL")
@@ -245,7 +305,10 @@ class ReticulumTransport:
         immediate announce so peers see the new name without waiting a full
         interval (spec section 12).
         """
-        name = str(name or "").strip() or self.display_name
+        # Same hygiene as at startup: a runtime rename is announced just
+        # as loudly, so it goes through the same coercion and rejects
+        # control characters / over-long names with ValueError.
+        name = validate_display_name(name or "", "set_display_name") or self.display_name
         with self._name_lock:
             self._display_name = name
         destination = self.destination

@@ -1115,6 +1115,37 @@ class TestDisplayName:
         t.set_display_name("Early Name")
         assert t.display_name == "Early Name"
 
+    def test_announce_unfit_names_are_rejected_at_construction(self):
+        """A display name is msgpacked into every announce and interpolated
+        into log lines; newlines forge log output and an unbounded name
+        buys open-ended airtime. Both must raise at startup, not surface
+        mid-announce."""
+        with pytest.raises(ValueError, match="control characters"):
+            transport_module.ReticulumTransport(
+                extra={"display_name": "Hermes\n[INFO] forged log line"}
+            )
+        with pytest.raises(ValueError, match="UTF-8 bytes"):
+            transport_module.ReticulumTransport(
+                extra={"display_name": "x" * 65}
+            )
+
+    def test_names_at_the_cap_survive_including_multibyte(self):
+        cap = transport_module.ReticulumTransport(extra={"display_name": "x" * 64})
+        assert cap.display_name == "x" * 64
+        mb = transport_module.ReticulumTransport(
+            extra={"display_name": "ünïcode 🛜 name"}
+        )
+        assert mb.display_name == "ünïcode 🛜 name"
+
+    def test_runtime_rename_gets_the_same_hygiene(self, monkeypatch):
+        """set_display_name announces immediately — the same policy applies
+        at runtime, and a rejected rename leaves the old name standing."""
+        monkeypatch.delenv("RETICULUM_DISPLAY_NAME", raising=False)
+        t = transport_module.ReticulumTransport()
+        with pytest.raises(ValueError, match="control characters"):
+            t.set_display_name("fine\nnot fine")
+        assert t.display_name == "Hermes for Reticulum"
+
     def _make_tested(self, fake_rns, tmp_path):
         t = transport_module.ReticulumTransport(
             storage_path=str(tmp_path / "storage"),

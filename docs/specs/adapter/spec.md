@@ -398,6 +398,20 @@ Configuration carries over: `RETICULUM_DISPLAY_NAME` becomes a documented `confi
 alongside the rest (section 2's `apply_yaml_config_fn`), not an `.env` value. Behaviour
 settings belong in YAML; `.env` is for secrets only.
 
+**The name is cosmetic, but the adapter may not be sloppy about it.** The name is msgpacked
+into every announce blob (`get_announce_app_data`, LXMRouter.py:1165-1171), interpolated into
+the adapter's own log lines, and lands in peers' contact lists. The encoder expects text:
+the gateway contract seeds *raw* YAML values into `extra` (`_shared.py:117`), so an unquoted
+`display_name: 123` arrives as an int and `encode("utf-8")` at LXMRouter.py:1171 takes the
+transport down at the first announce. The transport therefore coerces the value to text and
+rejects, loudly at startup, any name containing control characters or exceeding 64 UTF-8
+bytes — a newline passes straight through the receiving decoder (which scrubs only NUL,
+LXMF.py:170) and forges log lines for anyone who logs the name, and an unbounded name buys
+open-ended airtime in every announce. Whitespace is trimmed and an empty result falls
+through to the default name. The policy runs at the transport boundary — the constructor and
+`set_display_name` — so env, YAML, and runtime renames are all covered; no hook pre-sanitises
+and the bridge is not trusted to sanitise.
+
 **Name changes at runtime are possible and worth keeping.** `Destination.set_default_app_data`
 accepts a *callable* as well as bytes (Destination.py:678-686), and the callable is invoked per
 announce (Destination.py:290-296). So a name change can take effect on the next announce

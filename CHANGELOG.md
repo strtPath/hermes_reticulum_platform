@@ -5,6 +5,25 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Behaviour settings in `config.yaml`** (card A7, PR #15): `display_name`
+  and `announce_interval` under the platform's plugin config now reach the
+  adapter through the gateway's YAML bridge hook, with an operator env var
+  still winning; a cadence-only block does not enable the platform.
+
+### Fixed
+- **Config typos fail loudly instead of killing or fooling the transport**:
+  an unquoted `display_name: 123` (raw int from YAML, per the gateway's
+  `extra` contract) is coerced instead of crashing the announce encoder,
+  and `announce_interval: true` is rejected rather than `float()`-ing into
+  a silent 1-minute cadence.
+- **Display names are announce-fit before they air**: surrounding
+  whitespace trimmed, control characters and names over 64 UTF-8 bytes
+  rejected at startup and at runtime rename — a newlined name forges peer
+  log lines and an unbounded one buys open-ended announce airtime.
+
 ## [0.3.1] — 2026-11-27
 
 ### Added

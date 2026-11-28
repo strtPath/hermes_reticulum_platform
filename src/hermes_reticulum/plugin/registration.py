@@ -14,14 +14,21 @@ updating that shim.
 import logging
 
 from gateway.platforms._shared import (
-    apply_yaml_bridge as _apply_yaml_bridge,
-)
-from gateway.platforms._shared import (
     get_scoped_secret as _get_scoped_secret,
 )
 from gateway.platforms._shared import (
     seed_extra_from_env as _seed_extra_from_env,
 )
+
+# apply_yaml_bridge ships only with newer gateways (the YAML-bridge helper
+# set). A hard import would take down ALL platform registration on an older
+# Hermes with an ImportError, not just the YAML keys, so degrade softly:
+# without the helper the YAML bridge is simply inert and the .env path —
+# which predates and works without it — keeps the platform running.
+try:
+    from gateway.platforms._shared import apply_yaml_bridge as _apply_yaml_bridge
+except ImportError:  # older gateway without the bridge helper
+    _apply_yaml_bridge = None
 
 logger = logging.getLogger("hermes_reticulum.registration")
 
@@ -70,6 +77,8 @@ def _apply_yaml_config(yaml_cfg: dict, reticulum_cfg: dict) -> dict | None:
     """``apply_yaml_config_fn`` body for ``platforms.reticulum``: table-
     driven through ``_shared.apply_yaml_bridge``. Returns the seeded extra
     (None when the config block carried none of the keys)."""
+    if _apply_yaml_bridge is None:  # older gateway; bridge stays inert
+        return None
     return _apply_yaml_bridge(reticulum_cfg, _YAML_BRIDGE)
 
 
@@ -179,6 +188,15 @@ def register(ctx):
         logger.debug("Not running inside Hermes gateway — skipping platform registration")
         return
 
+    # The apply_yaml_config_fn keyword is itself gateway-version dependent:
+    # a context predating the YAML bridge would raise TypeError on an
+    # unknown kwarg, taking down registration with it. Send the hook only
+    # when the helper it depends on actually imported.
+    yaml_hook = (
+        {"apply_yaml_config_fn": _apply_yaml_config}
+        if _apply_yaml_bridge is not None
+        else {}
+    )
     ctx.register_platform(
         name="reticulum",
         label="Reticulum (LXMF)",
@@ -187,7 +205,7 @@ def register(ctx):
         validate_config=_validate_config,
         is_connected=_is_connected,
         env_enablement_fn=_env_enablement,
-        apply_yaml_config_fn=_apply_yaml_config,
+        **yaml_hook,
         required_env=[],
         install_hint="pip install hermes-reticulum",
         emoji="🛜",

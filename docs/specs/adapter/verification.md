@@ -135,18 +135,23 @@ gateway card — see the card record in `tasks.md`.
 | # | Acceptance criterion | Evidence | Result | Gap |
 |---|---|---|---|---|
 | 1 | `config.yaml` keys work without env vars | Unit-level, both halves of the acceptance: `test_yaml_display_name_satisfies_the_enablement_gate` starts with no `RETICULUM_*` env, `_env_enablement()` closed, calls the hook with only a YAML block, and the gate opens with the configured name — the adapter would register. `test_seeded_extra_reaches_the_transport` builds `ReticulumTransport(extra=seeded)` from the hook's return alone: `display_name == "Mesh Relay"`, `announce_interval_min == 20.0`, so the configured name and cadence land on the transport that announces. The autouse `_clean_env` fixture guarantees no operator env leaks into the hook | PASS | live row open: gateway start with YAML-only config not yet run on the box; deployment keeps the `.env` path |
+| 2 | Review conditions (senior's dedicated security review, 2026-11-28): raw YAML types must not kill the transport; announce-unfit names must be rejected; the hook's registration must be proven without skipping | `test_yaml_typo_types_are_coerced_not_fatal` (unquoted `display_name: 123` announces as `"123"`; the raw int reaching `extra` is itself pinned, per gateway contract), `test_yaml_bool_cadence_is_rejected_loudly` (`true` must not `float()` into a legitimate-looking 1-minute cadence), `test_yaml_name_is_stripped_before_announce`, `test_announce_unfit_names_are_rejected_at_construction` / `test_names_at_the_cap_survive_including_multibyte` / `test_runtime_rename_gets_the_same_hygiene` (control chars and >64-UTF-8-byte names raise `ValueError` at startup and at rename; the 64-byte cap and multibyte names pass), `test_register_passes_the_yaml_hook` (no `importorskip` — a fake registry module is injected so CI proves the wiring), `test_register_omits_the_hook_for_an_older_gateway` (version skew withholds the keyword instead of taking down all registration) | PASS | — |
 
 Red-before, recorded at branch base dev@`91f97f0` with the new tests added and
 `registration.py` untouched: 7 failed / 16 passed in the file — every new test
 fails with `AttributeError` on `_YAML_BRIDGE`/`_apply_yaml_config`, and
 `test_register_passes_the_yaml_hook` fails because the entry carries no
-`apply_yaml_config_fn`. Green after: file 23/23 real-base; 22 passed + 1 skipped
-CI-stub (the register test skips where `gateway.platform_registry` is
-deliberately absent). Full suite: real-base 673 → 680 passed / 4 skipped, delta
-exactly the 7 new tests, same single known `test_tool_emoji` parity red at base
-and head. CI-stub (fresh writable `$HOME`, scrubbed env): 669 → 675 passed /
-9 → 10 skipped. The stub `$HOME` gains only the known alive-writer and step-log
-paths, no `reticulum-gateway` storage dir.
+`apply_yaml_config_fn`. Green after the first round: file 23/23 real-base;
+22 passed + 1 skipped CI-stub. Senior's dedicated security review on this PR
+refused that skip — a test that vanishes on CI cannot prove the wiring it
+exists for — and found the raw-type and name-hygiene gaps above; all fixed in
+the same commit round. Green after that round: file 27/27 real-base and 27/27
+CI-stub (no skips in the file). Full suite real-base 687 passed / 4 skipped /
+1 failed — the failure is the known `test_tool_emoji` parity red, reproduced
+at base by the reviewer; CI-stub (fresh writable `$HOME`, scrubbed env) 683
+passed / 9 skipped — skip count down from 10 as the register test now runs.
+The stub `$HOME` gains only the known alive-writer and step-log paths, no
+`reticulum-gateway` storage dir.
 
 Test-honesty note: the conftest `_shared` stub gained a hand-written
 `apply_yaml_bridge` mirror, and the mirror documents where it is deliberately
