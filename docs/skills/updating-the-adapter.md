@@ -7,7 +7,8 @@ the gateway when it suits you.
 ## Why a pull and a restart are two separate steps
 
 The Hermes gateway does **not** carry a copy of the adapter. What lives in
-`~/.hermes/plugins/reticulum/` is a thin shim (`__init__.py`, `plugin.yaml`,
+`plugins/reticulum/` under the home you installed into (default install:
+`~/.hermes`) is a thin shim (`__init__.py`, `plugin.yaml`,
 `venv_path.txt`). At gateway start the shim reads `venv_path.txt` — written by
 `install.sh` with two roots, the repo venv and the repo `src/` — and prepends to
 `sys.path` whichever root actually contains the `hermes_reticulum` package, plus the
@@ -53,9 +54,9 @@ hermes gateway restart
 | Diff touches | What it needs beyond the pull |
 |---|---|
 | `src/hermes_reticulum/` (except `bridge/` and `mesh-tool-gate/`) | Gateway restart only — imported live from the checkout |
-| `pyproject.toml`, `requirements.txt` | Sync the installed venv first — the one named in `~/.hermes/plugins/reticulum/venv_path.txt` (default install: `venv/`; `--global` installs use `install.sh --global`) — then restart |
-| `plugins/reticulum/` (the shim itself, rare) | Re-copy the shim to `~/.hermes/plugins/reticulum/` (re-run `install.sh`), then restart |
-| `src/hermes_reticulum/mesh-tool-gate/` | Re-copy — this plugin **is** a copy, not a shim: replace `~/.hermes/plugins/mesh-tool-gate/` and clear its `__pycache__`, then restart |
+| `pyproject.toml`, `requirements.txt` | Sync the installed venv first — the one named in the `venv_path.txt` inside `plugins/reticulum/` under the home you installed into (`install.sh --check` lists installed homes and flags stale roots; default install: `venv/`; `--global` installs use `install.sh --global`) — then restart |
+| `plugins/reticulum/` (the shim itself, rare) | Re-copy the shim into `plugins/reticulum/` of the home you installed into (re-run `install.sh --hermes-home <home>`), then restart |
+| `src/hermes_reticulum/mesh-tool-gate/` | Re-copy — this plugin **is** a copy, not a shim: replace `plugins/mesh-tool-gate/` in the same home and clear its `__pycache__`, then restart |
 | docs, tests, `config/` only | Nothing — the gateway imports none of it |
 
 The asymmetry to remember: `reticulum` is a shim pointing at the checkout, while
@@ -63,6 +64,11 @@ The asymmetry to remember: `reticulum` is a shim pointing at the checkout, while
 re-copy leaves the gateway loading the stale copy.
 
 ## Restart and verify
+
+If the update needs a venv sync or a re-copy, note that the `install.sh` re-run
+rewrites the venv the live gateway is importing the adapter from (`install.sh` runs
+`pip install -e` into it) — run installs and `install.sh --check` outside live turns,
+and do the restart afterwards.
 
 ```bash
 hermes gateway restart
@@ -80,5 +86,6 @@ confirm the adapter came back:
 
 If the platform is missing entirely after a restart, the shim degraded to a no-op
 because `hermes_reticulum` or its deps were not importable — check that the checkout
-exists at the path written in `~/.hermes/plugins/reticulum/venv_path.txt` and that the
+exists at the path written in that home's `plugins/reticulum/venv_path.txt` (run
+`install.sh --check` to list installed homes and flag stale roots) and that the
 venv has the deps (`venv/bin/pip install -e .`).

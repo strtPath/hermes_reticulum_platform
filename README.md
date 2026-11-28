@@ -78,7 +78,21 @@ hermes gateway restart
 hermes gateway status    # reticulum should appear as an enabled platform
 ```
 
-`install.sh` does more than create the venv: it copies both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` **and** adds them to `plugins.enabled` in `~/.hermes/config.yaml`. Hermes directory plugins are opt-in, so an install that only copied the directories would never load them.
+`install.sh` does more than create the venv: it copies both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` — the **default** Hermes home — **and** adds them to `plugins.enabled` in `~/.hermes/config.yaml`. Hermes directory plugins are opt-in, so an install that only copied the directories would never load them.
+
+### Installing into a profile
+
+`~/.hermes` is only the default. To install the adapter into another Hermes home — a named profile's plugin dir and `config.yaml` — name that home:
+
+```bash
+bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
+```
+
+Precedence is `--hermes-home` flag > `HERMES_HOME` env > default home. The checkout's `venv/` and `src/` are shared across homes; each install writes that home's plugin shims, `venv_path.txt`, `mesh-tool-gate` copy and `plugins.enabled` entries. A named home that does not exist is refused by name (a typo'd home would bless a green install no gateway ever reads); the default home is still created when missing.
+
+`bash install.sh --check [ROOT]` is a read-only drift report: it lists every installed home under a root (default `$HOME/.hermes`, including its `profiles/`) and flags markers whose roots no longer exist. It never writes; run it after every install to confirm which homes point at this checkout.
+
+Operator caution: a re-run rewrites the venv the live gateway is importing the adapter from (`install.sh` runs `pip install -e` into the repo venv), so run installs and `--check` outside live turns; the gateway restart that follows ends the live session — in-flight chats end, pick the moment. The installer also skips enabling the archived standalone-bridge systemd unit for any non-default home, and prints a skip line saying why.
 
 The full walkthrough is [QUICKSTART.md](QUICKSTART.md). Remember the two configuration layers: the plugin reads the Hermes profile's `.env` and `config.yaml`; the repository `.env` belongs to the archived bridge only.
 
@@ -115,7 +129,7 @@ display:
   show_reasoning: false
 ```
 
-These are Hermes display settings, not adapter settings. To keep them on your local CLI, run the gateway with a dedicated Hermes profile (`HERMES_HOME`).
+These are Hermes display settings, not adapter settings. To keep them on your local CLI, run the gateway with a dedicated Hermes profile. Note that `HERMES_HOME` can name either the multiplex root (the home whose `profiles/` directory holds the other homes) or one profile's home directly (`<root>/profiles/<name>`) — set it to the home that gateway should read, and install the adapter into each home that runs it (see "Installing into a profile").
 
 ## Approvals and pre-execution gating
 
@@ -136,7 +150,7 @@ Optional Jev triage (`MESH_GATE_TRIAGE=allow_benign`, with an `OPENROUTER_API_KE
 
 ## Keeping the adapter up to date
 
-The gateway imports the adapter **live from this checkout** — the copy in `~/.hermes/plugins/reticulum/` is a thin shim that points `sys.path` at this repo's `src/`. Updating is two steps: `git pull` here, then a Hermes gateway restart to load the new code (imports bind at gateway start; there is no hot reload).
+The gateway imports the adapter **live from this checkout** — the copy in `plugins/reticulum/` under the home you installed into (default: `~/.hermes`) is a thin shim that points `sys.path` at this repo's `src/`. `bash install.sh --check` lists which homes have the adapter installed and flags ones whose marker roots no longer exist. Updating is two steps: `git pull` here, then a Hermes gateway restart to load the new code (imports bind at gateway start; there is no hot reload).
 
 `scripts/update-adapter.sh` does the pull and tells you what the diff actually needs (a plain restart, a venv sync if dependencies moved, a re-copy if `mesh-tool-gate` changed). Full explanation: [docs/skills/updating-the-adapter.md](docs/skills/updating-the-adapter.md).
 
