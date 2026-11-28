@@ -9,6 +9,12 @@
 #   bash install.sh --global     # Install globally (needs pip --break-system-packages)
 #   bash install.sh --service    # Also install the systemd user service
 #   bash install.sh --no-service # Skip the systemd service step (default: auto)
+#   bash install.sh --hermes-home PATH  # Install plugin/config into this Hermes
+#                               #   home (default: ~/.hermes; a profile home is
+#                               #   <root>/profiles/<name>)
+#   bash install.sh --check [ROOT]      # Read-only drift report of adapter
+#                               #   installs under ROOT (default ROOT:
+#                               #   $HERMES_HOME or ~/.hermes; writes nothing)
 #
 # The --service step renders config/hermes-reticulum.user.service against the
 # actual checkout path and current user — no manual path editing required.
@@ -22,6 +28,21 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV_DIR="${SCRIPT_DIR}/venv"
 INSTALL_MODE="venv"
 INSTALL_SERVICE="auto"
+HERMES_HOME_FLAG=""
+CHECK_MODE=""
+CHECK_ROOT=""
+
+# Mirror of the Hermes profile-root semantics (hermes_constants): a directory
+# is the Hermes root that holds homes when it is named .hermes, is the default
+# home, carries a Hermes-home marker file (config.yaml/.env/state.db), or has
+# a profiles/.deleted tombstone.
+_is_hermes_root() {
+    local root="${1%/}"
+    [[ "$root" == "${HOME}/.hermes" || "$(basename "$root")" == ".hermes" ]] && return 0
+    [[ -f "$root/config.yaml" || -f "$root/.env" || -f "$root/state.db" ]] && return 0
+    [[ -d "$root/profiles/.deleted" ]] && return 0
+    return 1
+}
 
 # Parse args
 while [[ $# -gt 0 ]]; do
@@ -43,12 +64,33 @@ while [[ $# -gt 0 ]]; do
             INSTALL_SERVICE="no"
             shift
             ;;
+        --hermes-home)
+            if [[ $# -lt 2 ]]; then
+                echo "--hermes-home requires a path"
+                exit 1
+            fi
+            HERMES_HOME_FLAG="$2"
+            shift 2
+            ;;
+        --check)
+            CHECK_MODE="yes"
+            # Optional positional ROOT: taken only if the next arg is not
+            # another flag.
+            if [[ $# -ge 2 && "${2:0:1}" != "-" ]]; then
+                CHECK_ROOT="$2"
+                shift 2
+            else
+                shift
+            fi
+            ;;
         --help|-h)
-            echo "Usage: bash install.sh [--venv DIR] [--global] [--service] [--no-service]"
+            echo "Usage: bash install.sh [--venv DIR] [--global] [--service] [--no-service] [--hermes-home HOME] [--check [ROOT]]"
             echo "  --venv DIR    Install into a virtual environment (default: ./venv)"
             echo "  --global      Install globally (needs --break-system-packages or pipx)"
             echo "  --service     Install the systemd user service (default: auto — only if systemd user session is available)"
             echo "  --no-service  Skip the systemd service step"
+            echo "  --hermes-home HOME  Install plugin/config into this Hermes home (default: \$HOME/.hermes; the HERMES_HOME env var is also honoured; a profile home is <root>/profiles/<name>)"
+            echo "  --check [ROOT]      Read-only drift report of adapter installs under ROOT (default: \$HERMES_HOME or \$HOME/.hermes); writes nothing"
             exit 0
             ;;
         *)
@@ -57,6 +99,103 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# ─── --check: read-only drift report (A21/D-4) ───
+# Branches out here — before the banner, the license notice and any install
+# step — because a check must not print a 20-line licensing wall and must
+# never touch an interpreter.
+if [[ -n "$CHECK_MODE" ]]; then
+    if [[ -n "$HERMES_HOME_FLAG" ]]; then
+        echo "✗ --check does not accept --hermes-home: --check scans a Hermes root for installed homes (it names none); --hermes-home selects one home to install into. Combine them by running: install.sh --check <home-as-root>"
+        exit 1
+    fi
+    CHECK_ROOT="${CHECK_ROOT:-${HERMES_HOME:-$HOME/.hermes}}"
+    if [[ ! -d "$CHECK_ROOT" ]]; then
+        echo "✗ --check: ROOT does not exist: $CHECK_ROOT"
+        exit 1
+    fi
+    if ! _is_hermes_root "$CHECK_ROOT"; then
+        echo "✗ --check: not a Hermes root: $CHECK_ROOT (no .hermes name, no config.yaml/.env/state.db, no profiles/.deleted tombstone)"
+        exit 1
+    fi
+    echo "Checking Hermes adapter installs under root: $CHECK_ROOT"
+    echo ""
+    echo "This check is read-only and has three limits:"
+    echo "  - Homes installed outside this ROOT (a --hermes-home PATH elsewhere, or a separate checkout's home) are not visible from here; run --check with that home as ROOT."
+    echo "  - A runtime HERMES_RETICULUM_VENV override replaces the marker at run time; this check reads markers, not the environment."
+    echo "  - Markers attest to paths, not freshness: a fresh marker next to a stale copied mesh-tool-gate reads green."
+    echo ""
+    _check_home() {
+        local h="$1"
+        if [[ ! -d "$h/plugins/reticulum" ]]; then
+            if [[ -d "$h/plugins" ]]; then
+                echo "  ○ adapter not installed: $h (plugins/ exists, plugins/reticulum/ does not)"
+            fi
+            return 0
+        fi
+        if [[ ! -f "$h/plugins/reticulum/venv_path.txt" ]]; then
+            echo "  ✗ broken install: $h has plugins/reticulum/ but no venv_path.txt — re-run: install.sh --hermes-home $h"
+            return 1
+        fi
+        local bad=0 line
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            [[ -z "$line" ]] && continue
+            if [[ ! -e "$line" ]]; then
+                echo "  ✗ stale marker root in $h/plugins/reticulum/venv_path.txt: $line"
+                bad=1
+            fi
+        done < "$h/plugins/reticulum/venv_path.txt"
+        if [[ "$bad" -ne 0 ]]; then
+            echo "    → remediation: a separate install run naming that home: install.sh --hermes-home $h"
+            return 1
+        fi
+        return 0
+    }
+    drift=0
+    _check_home "$CHECK_ROOT" || drift=$((drift+1))
+    if [[ -d "$CHECK_ROOT/profiles" ]]; then
+        for prof in "$CHECK_ROOT"/profiles/*/; do
+            [[ -d "$prof" ]] || continue
+            _check_home "${prof%/}" || drift=$((drift+1))
+        done
+    fi
+    if [[ "$drift" -gt 0 ]]; then
+        echo ""
+        echo "✗ $drift home(s) drifted or broken under $CHECK_ROOT."
+        exit 1
+    fi
+    echo "✓ No drift: every installed home under $CHECK_ROOT has marker roots that exist."
+    exit 0
+fi
+
+# ─── Resolve the target Hermes home (A21/D-1) ───
+# Precedence: --hermes-home flag > $HERMES_HOME env > ${HOME}/.hermes. A named
+# (flag/env) home must already exist — a typo must not fabricate a home no
+# gateway reads; the default home may be created by the install as before.
+HERMES_HOME_DEFAULT="${HOME}/.hermes"
+if [[ -n "$HERMES_HOME_FLAG" ]]; then
+    HERMES_HOME_TARGET="$HERMES_HOME_FLAG"
+    HERMES_HOME_NAMED="yes"
+elif [[ -n "${HERMES_HOME:-}" ]]; then
+    HERMES_HOME_TARGET="$HERMES_HOME"
+    HERMES_HOME_NAMED="yes"
+else
+    HERMES_HOME_TARGET="$HERMES_HOME_DEFAULT"
+    HERMES_HOME_NAMED="no"
+fi
+if [[ "$HERMES_HOME_TARGET" != "$HERMES_HOME_DEFAULT" ]]; then
+    if [[ "$(basename "${HERMES_HOME_TARGET%/}")" == "profiles" ]] && _is_hermes_root "$(dirname "${HERMES_HOME_TARGET%/}")"; then
+        echo "✗ Refusing --hermes-home: \"$HERMES_HOME_TARGET\" is a Hermes profiles container, not a profile home. Name the profile home itself (<root>/profiles/<name>)."
+        exit 1
+    fi
+    if [[ ! -d "$HERMES_HOME_TARGET" ]]; then
+        echo "✗ Refusing: Hermes home \"$HERMES_HOME_TARGET\" does not exist. A named home must exist first — refusing to fabricate one (check --hermes-home / HERMES_HOME for a typo)."
+        exit 1
+    fi
+fi
+if [[ "$HERMES_HOME_NAMED" == "yes" ]]; then
+    echo "Hermes home (named): $HERMES_HOME_TARGET"
+fi
 
 echo "═══ Hermes for Reticulum — Installer ═══"
 echo ""
@@ -160,11 +299,13 @@ if [[ ! -f "$ENV_FILE" && -f "$SCRIPT_DIR/config/env.example" ]]; then
     echo "    → Edit $ENV_FILE to customize"
 fi
 
-# ─── Copy plugins to ~/.hermes/plugins/ ───
+# ─── Copy plugins to the selected Hermes home's plugins/ ───
+# (A21: HERMES_HOME_TARGET resolved above — the default home unless
+# --hermes-home / HERMES_HOME named another.)
 echo ""
 echo "Setting up Hermes plugins..."
 
-HERMES_PLUGINS_DIR="${HOME}/.hermes/plugins"
+HERMES_PLUGINS_DIR="${HERMES_HOME_TARGET}/plugins"
 mkdir -p "$HERMES_PLUGINS_DIR"
 
 # Reticulum gateway platform plugin. This is a directory-plugin shim that
@@ -175,14 +316,23 @@ RETICULUM_PLUGIN_DST="$HERMES_PLUGINS_DIR/reticulum"
 if [[ -d "$RETICULUM_PLUGIN_SRC" ]]; then
     rm -rf "$RETICULUM_PLUGIN_DST"
     cp -r "$RETICULUM_PLUGIN_SRC" "$RETICULUM_PLUGIN_DST"
-    # Two roots: the venv (normal installs) and the repo src/ (editable
-    # installs, whose .pth finder is not run when sys.path is patched).
+    # Two roots in venv mode: the bridge venv (normal installs) and the repo
+    # src/ (editable installs, whose .pth finder is not run when sys.path is
+    # patched). In --global mode there is no venv for this run, so only src/
+    # is listed. The conditioning is on the mode this run used, never on path
+    # existence: a leftover default ${SCRIPT_DIR}/venv from an older default
+    # install is not a root this run used, and a foreign first root in the
+    # marker would shadow the real ones.
     {
-        printf '%s\n' "$VENV_DIR"
+        if [[ "$INSTALL_MODE" == "venv" ]]; then
+            printf '%s\n' "$VENV_DIR"
+        fi
         printf '%s\n' "$SCRIPT_DIR/src"
     } > "$RETICULUM_PLUGIN_DST/venv_path.txt"
     echo "  ✓ Installed reticulum plugin to $RETICULUM_PLUGIN_DST/"
-    echo "    → bridge venv for the shim: $VENV_DIR"
+    if [[ "$INSTALL_MODE" == "venv" ]]; then
+        echo "    → bridge venv for the shim: $VENV_DIR"
+    fi
 fi
 
 # Mesh tool gate plugin (pre-execution approval gate). Always refresh so
@@ -194,15 +344,17 @@ if [[ -d "$GATE_PLUGIN_SRC" ]]; then
     echo "  ✓ Installed mesh-tool-gate plugin to $HERMES_PLUGINS_DIR/mesh-tool-gate/"
 fi
 
-# ─── Enable the plugins in ~/.hermes/config.yaml ───
+# ─── Enable the plugins in the selected home's config.yaml ───
 # Hermes directory plugins are OPT-IN: a plugin only loads when its name is
 # listed under `plugins.enabled` in config.yaml. Copying the directories is
 # NOT enough — without this step both plugins install silently and never run.
 echo ""
 echo "Enabling Hermes plugins..."
 
-HERMES_CONFIG="${HOME}/.hermes/config.yaml"
-mkdir -p "${HOME}/.hermes"
+# (A21) Same HERMES_HOME_TARGET as the plugin copies — never a hardcoded
+# default home when --hermes-home named a profile.
+HERMES_CONFIG="${HERMES_HOME_TARGET}/config.yaml"
+mkdir -p "$HERMES_HOME_TARGET"
 
 PY_FOR_YAML=""
 if [[ -x "${VENV_DIR}/bin/python" ]]; then
@@ -366,6 +518,16 @@ else
     if [[ "$INSTALL_SERVICE" == "no" ]]; then
         echo "Skipping systemd service (requested via --no-service)"
         echo ""
+    elif [[ "$HERMES_HOME_TARGET" != "$HERMES_HOME_DEFAULT" ]]; then
+        # A21/D-6: the archived standalone bridge unit runs the bridge against
+        # whatever identity its HOME resolves to; enabling it for a profile's
+        # home would run it against a profile mesh identity. The comparison is
+        # against the RESOLVED target, so naming the default home explicitly
+        # (--hermes-home "$HOME/.hermes") is still a default install and still
+        # gets the unit. This branch precedes the auto-mode probe, so the named
+        # skip line prints even in auto mode.
+        echo "Skipping systemd service: the target Hermes home is not the default ($HERMES_HOME_DEFAULT); the archived bridge unit must not be enabled against a profile home ($HERMES_HOME_TARGET)."
+        echo ""
     elif [[ "$INSTALL_SERVICE" == "yes" ]] || [[ "$INSTALL_SERVICE" == "auto" ]]; then
         # Auto mode: only proceed if a systemd user manager is actually
         # reachable (headless/SSH/container sessions often have systemctl
@@ -452,8 +614,15 @@ echo ""
 echo "═══ Installation complete! ═══"
 echo ""
 echo "Next steps:"
+# (A21/D-7) Next-steps names the selected home; the no-flag default text is
+# unchanged, byte for byte.
+if [[ "$HERMES_HOME_TARGET" == "$HERMES_HOME_DEFAULT" ]]; then
+    NEXT_STEP_ENV="~/.hermes/.env (the Hermes profile .env)"
+else
+    NEXT_STEP_ENV="$HERMES_HOME_TARGET/.env (the selected Hermes home's .env)"
+fi
 echo "  1. Gateway plugin (supported path): put RETICULUM_* and HERMES_RETICULUM_*"
-echo "     in ~/.hermes/.env (the Hermes profile .env), then restart the gateway."
+echo "     in $NEXT_STEP_ENV, then restart the gateway."
 echo "     The plugin is DENY-BY-DEFAULT: set HERMES_RETICULUM_ALLOWED_USERS to the"
 echo "     LXMF hashes allowed to talk to the agent (or set"
 echo "     HERMES_RETICULUM_ALLOW_ALL=true to open it to any mesh peer)."
