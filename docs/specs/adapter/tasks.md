@@ -1458,5 +1458,12 @@ Build not started.
 - No card merges while a blocked-by card is unmerged.
 - Spec, code, and skill update together per card, except pure planning rounds (spec + skill
   only) - the standing peer rule.
+- No implementation before the card is ruled. A card lands in this file first, goes through
+  senior review, and the operator rules on the open decisions the card names. Code starts
+  only after that, and builds to the card's acceptance list.
+- Implementation runs in a fresh session. Do not write code in the session that drafted or
+  reviewed the card: old assumptions carry over, long contexts get compressed and start
+  inventing, and the review trail stops matching the diff. Open a clean session, read the
+  card, and build to it.
 
 ---
