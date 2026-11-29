@@ -15,9 +15,28 @@ import os
 import sys
 import types
 
+import pytest
+
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 if os.path.join(_ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(_ROOT, "src"))
+
+
+@pytest.fixture(autouse=True)
+def _clean_operator_env(monkeypatch):
+    """Hermetic test env: strip operator-scoped mesh variables.
+
+    A live Hermes agent shell exports RETICULUM_DISPLAY_NAME (and its
+    neighbours) for the running plugin, and they leak into every pytest
+    started from that shell. Since settings resolve env-first, a leaked
+    operator value silently outranks the extra/ctor inputs a test hands
+    in — precedence assertions then fail, or worse, pass for the wrong
+    reason. Tests that want an env var set it explicitly with
+    monkeypatch; everything inherited gets deleted here.
+    """
+    for _var in list(os.environ):
+        if _var.startswith("RETICULUM_") or _var.startswith("HERMES_RETICULUM_"):
+            monkeypatch.delenv(_var, raising=False)
 
 def _find_gateway_root():
     """Locate a directory that directly contains the gateway package

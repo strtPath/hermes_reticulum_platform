@@ -49,7 +49,12 @@ from hermes_reticulum.plugin.identity import (
     IdentityMap,
     is_valid_destination,
 )
-from hermes_reticulum.plugin.transport import ReticulumTransport
+from hermes_reticulum.plugin.transport import (
+    DEFAULT_ANNOUNCE_INTERVAL_MIN,
+    ReticulumTransport,
+    validate_announce_interval,
+    validate_display_name,
+)
 
 logger = logging.getLogger("hermes_reticulum.adapter")
 
@@ -289,17 +294,32 @@ class ReticulumPlatformAdapter(BasePlatformAdapter):
         extra = getattr(config, "extra", {}) or {}
 
         # Display name (spec section 12) — env is read through the scoped
-        # reader, never os.getenv, per spec section 2.
+        # reader, never os.getenv, per spec section 2. Env first (the
+        # gateway contract, spec section 17.5): a YAML key seeded into
+        # extra must not outrank the operator's .env. One validator with
+        # the transport — a bool or control-char name raises here at
+        # adapter construction, not half-parsed downstream.
+        raw_name = _get_scoped_secret("RETICULUM_DISPLAY_NAME")
+        if raw_name is None:
+            raw_name = extra.get("display_name")
         self.display_name = (
-            _get_scoped_secret("RETICULUM_DISPLAY_NAME")
-            or extra.get("display_name")
-            or "Hermes for Reticulum"
-        )
+            validate_display_name(raw_name, "display name")
+            if raw_name is not None
+            else ""
+        ) or "Hermes for Reticulum"
         # Announce interval, minutes; 0 disables periodic re-announce.
+        # Same validator as the transport: an announce_interval: true
+        # raises with the validator's wording instead of float() happily
+        # producing 1.0 minutes.
         raw_interval = _get_scoped_secret("RETICULUM_ANNOUNCE_INTERVAL")
         if raw_interval is None:
-            raw_interval = extra.get("announce_interval", 60)
-        self.announce_interval = float(raw_interval)
+            raw_interval = extra.get("announce_interval")
+        self.announce_interval = validate_announce_interval(
+            raw_interval
+            if raw_interval is not None
+            else DEFAULT_ANNOUNCE_INTERVAL_MIN,
+            "announce interval",
+        )
         self.home_channel = extra.get("home_channel")
 
         # The transport is a seam, but the DEFAULT must be the real one: the

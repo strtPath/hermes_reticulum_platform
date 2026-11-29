@@ -99,10 +99,49 @@ class TestConstruction:
         assert t.announce_interval_min == 60.0
         assert t.display_name == "Hermes for Reticulum"
 
-    def test_extra_overrides_env(self, scoped_env, monkeypatch):
+    def test_env_wins_over_extra(self, scoped_env, monkeypatch):
+        """Gateway contract (spec section 17.5): the YAML bridge seeds the
+        raw key into ``extra`` even when the operator already set the env
+        var, so the transport must read env first or a YAML key outranks
+        the operator's .env and contradicts the documented chain."""
         monkeypatch.setenv("RETICULUM_ANNOUNCE_INTERVAL", "90")
         t = transport_module.ReticulumTransport(extra={"announce_interval": 20})
+        assert t.announce_interval_min == 90.0
+
+    def test_mixed_source_pair_resolves_to_env(self, scoped_env, monkeypatch):
+        """One logical setting, two carriers: the bridge puts the display
+        name in env AND seeds extra. A pair that disagrees — operator env
+        plus a stale YAML key — must resolve to the operator's value, not
+        split the name across the adapter/transport join."""
+        monkeypatch.setenv("RETICULUM_DISPLAY_NAME", "From Env")
+        t = transport_module.ReticulumTransport(extra={"display_name": "From YAML"})
+        assert t.display_name == "From Env"
+
+    def test_extra_used_when_env_absent(self, scoped_env, monkeypatch):
+        monkeypatch.delenv("RETICULUM_ANNOUNCE_INTERVAL", raising=False)
+        t = transport_module.ReticulumTransport(extra={"announce_interval": 20})
         assert t.announce_interval_min == 20.0
+
+    def test_named_arguments_honoured_last_in_chain(self, scoped_env, monkeypatch):
+        """A7 fix: the named constructor arguments are real inputs, but
+        only when no operator source claims the key (env absent, extra
+        silent)."""
+        for var in ("RETICULUM_ANNOUNCE_INTERVAL", "RETICULUM_DISPLAY_NAME"):
+            monkeypatch.delenv(var, raising=False)
+        t = transport_module.ReticulumTransport(
+            display_name="Arg Name", announce_interval_min=30
+        )
+        assert t.display_name == "Arg Name"
+        assert t.announce_interval_min == 30.0
+
+    def test_env_still_wins_over_named_arguments(self, scoped_env, monkeypatch):
+        monkeypatch.setenv("RETICULUM_DISPLAY_NAME", "From Env")
+        monkeypatch.setenv("RETICULUM_ANNOUNCE_INTERVAL", "90")
+        t = transport_module.ReticulumTransport(
+            display_name="Arg Name", announce_interval_min=30
+        )
+        assert t.display_name == "From Env"
+        assert t.announce_interval_min == 90.0
 
     def test_env_fallback_used(self, scoped_env, monkeypatch):
         monkeypatch.setenv("RETICULUM_ANNOUNCE_INTERVAL", "90")
@@ -1128,6 +1167,67 @@ class TestDisplayName:
             transport_module.ReticulumTransport(
                 extra={"display_name": "x" * 65}
             )
+
+    def test_control_rejects_the_w3c_not_the_ascii_set(self):
+        """The ASCII-only check left every other C0/C1 control open: C1
+        (0x85 is a *newline class* in W3C space stripping), U+2028/9 line
+        and paragraph separators (forge log lines and are raw-valid in
+        JSON), DEL, and the bidi overrides that scramble a name's visual
+        order on every client. Unicode general categories Cc/Zl/Zp plus
+        the two explicit bidi ranges cover all of it in one rule."""
+        for bad in ("\x00", "\x7f", "\x85", "\u2028", "\u2029",
+                    "\u202e", "\u2066", "Hermes\u202e"):
+            with pytest.raises(ValueError, match="control characters"):
+                transport_module.ReticulumTransport(extra={"display_name": bad})
+
+    def test_format_chars_stay_allowed(self):
+        """Cf stays allowed on purpose: zero-width joiners are part of
+        emoji sequences, and an emoji name is legitimate mesh airtime."""
+        t = transport_module.ReticulumTransport(
+            extra={"display_name": "Z\u200dH \U0001f310"}
+        )
+        assert t.display_name == "Z\u200dH \U0001f310"
+
+    def test_byte_cap_discriminates_bytes_not_codepoints(self):
+        """The cap must be measured in UTF-8 bytes, and the test must be
+        able to tell that apart from a codepoint count: 32 u-umlauts are
+        exactly at the cap (64 bytes, 32 codepoints) and 40 u-umlauts are
+        over it (80 bytes, 40 codepoints). ASCII alone cannot tell the
+        two rules apart; the multibyte pair can."""
+        at_cap = transport_module.ReticulumTransport(
+            extra={"display_name": "\u00fc" * 32}
+        )
+        assert at_cap.display_name == "\u00fc" * 32
+        with pytest.raises(ValueError, match="80 UTF-8 bytes"):
+            transport_module.ReticulumTransport(
+                extra={"display_name": "\u00fc" * 40}
+            )
+
+    def test_bool_display_name_rejected_before_coercion(self):
+        """An unquoted ``display_name: true`` is a Python bool; str() would
+        air 'True' mesh-wide — plausible-looking, silently wrong, exactly
+        the ruling already made for cadences."""
+        for bad in (True, False):
+            with pytest.raises(ValueError, match="booleans"):
+                transport_module.ReticulumTransport(extra={"display_name": bad})
+
+    def test_zero_display_name_shows_its_value_not_the_default(self):
+        """``display_name: 0`` coerces like every other number — the
+        operator's (odd) value must be visible, not silently replaced by
+        the product default."""
+        t = transport_module.ReticulumTransport(extra={"display_name": 0})
+        assert t.display_name == "0"
+
+    def test_empty_runtime_rename_is_a_no_op(self, fake_rns, tmp_path, monkeypatch):
+        """An empty set_display_name is NOT a rename: keep the current name
+        and do not burn a LoRa announce (and peer battery) to change
+        nothing."""
+        self._stub_env(monkeypatch)
+        t = self._make_tested(fake_rns, tmp_path)
+        t.destination.announced = None
+        t.set_display_name("")
+        assert t.display_name == "Hermes for Reticulum"
+        assert t.destination.announced is None
 
     def test_names_at_the_cap_survive_including_multibyte(self):
         cap = transport_module.ReticulumTransport(extra={"display_name": "x" * 64})

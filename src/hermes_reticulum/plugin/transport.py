@@ -21,10 +21,14 @@ a real RNS/LXMF stack (RNS 1.5.x / LXMF 1.1.x):
   the final instance state (with the RNS version, which a shared
   instance couples by start order with no warning).
 
-Configuration is read from ``PlatformConfig.extra`` first, with the
-scoped env reader as fallback — never ``os.getenv`` (spec section 16:
-under multiplexing a raw env read silently returns the default
-profile's value).
+Configuration for the YAML-bridged keys (display_name, announce_interval)
+is read from the scoped env reader FIRST, then ``PlatformConfig.extra``,
+then the named constructor argument — never ``os.getenv`` (spec section
+16: under multiplexing a raw env read silently returns the default
+profile's value). Env-first is the gateway contract (spec section 17.5):
+an operator's ``.env`` value beats a YAML key even when the YAML bridge
+has also seeded that key into ``extra``. ``storage_path`` keeps its own
+older chain (extra > named argument > env, card A20).
 """
 
 import logging
@@ -32,6 +36,7 @@ import math
 import os
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from typing import Any
 
@@ -99,18 +104,44 @@ def validate_propagation_node(
 
 MAX_DISPLAY_NAME_BYTES = 64
 
+# Character classes a display name may never carry (see
+# validate_display_name). Cc covers C0/DEL/C1 controls — including
+# U+0085 NEL, a line break to several log consumers; Zl/Zp are U+2028
+# LINE SEPARATOR and U+2029 PARAGRAPH SEPARATOR, line breaks of their own.
+# Cf (zero-width joiners, marks) is deliberately ALLOWED: emoji names
+# depend on ZWJ. Bidi overrides are rejected by codepoint range instead
+# of category (they are Cf members we cannot afford to keep): a name
+# full of U+202E renders as something it isn't in a peer's contact list.
+_NAME_FORBIDDEN_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
+_BIDI_OVERRIDE_RANGES = ((0x202A, 0x202E), (0x2066, 0x2069))
+
+
+def _name_char_forbidden(ch: str) -> bool:
+    return (
+        unicodedata.category(ch) in _NAME_FORBIDDEN_CATEGORIES
+        or any(lo <= ord(ch) <= hi for lo, hi in _BIDI_OVERRIDE_RANGES)
+    )
+
 
 def validate_display_name(value: Any, source: str) -> str:
     """Coerce and police a display name before it is announced mesh-wide.
 
     The YAML bridge seeds the RAW config value into ``extra`` (gateway
     contract), so anything YAML can express can arrive here: an unquoted
-    ``123`` is an int, ``true`` a bool. Coerce to str and strip (the env
-    path already strips; the YAML path must not skip it), then reject:
+    ``123`` is an int, ``true`` a bool. Booleans raise before coercion —
+    the same ruling as cadences: a typo must not announce a silently
+    plausible value (``display_name: true`` would air "True"). Numbers
+    coerce (123 becomes "123"); a bare ``0`` is then the name "0", as
+    consistent as any other int. Coerce to str and strip (the env path
+    already strips; the YAML path must not skip it), then reject:
 
-    * control characters — the name is msgpacked into the LXMF announce
-      app_data and interpolated into log lines, so a newline forges log
-      output;
+    * control characters (Unicode category Cc — C0, DEL, and C1 controls
+      including U+0085 NEL), line/paragraph separators (Zl/Zp), and bidi
+      overrides (U+202A-U+202E, U+2066-U+2069) — the name is msgpacked
+      into the LXMF announce app_data and interpolated into log lines, so
+      a newline forges log output and a bidi override renders the name as
+      something it isn't. Format characters (Cf) stay allowed: emoji
+      names depend on zero-width joiners;
     * more than MAX_DISPLAY_NAME_BYTES UTF-8 bytes — every byte is airtime
       in every announce on a LoRa link, and there is no cap downstream.
 
@@ -120,15 +151,27 @@ def validate_display_name(value: Any, source: str) -> str:
     and is never trusted: it is a cosmetic label, not an identity
     (identity on the mesh is the destination hash).
     """
-    name = str(value).strip()
+    if isinstance(value, bool):
+        raise ValueError(
+            f"Invalid {source}={value!r}: booleans are not display names "
+            "(an unquoted YAML 'true' would air 'True' mesh-wide)."
+        )
+    raw = str(value)
+    # Scan BEFORE strip: C1 NEL and the line/paragraph separators are
+    # Python whitespace, so stripping first would erase them and let a
+    # hostile name silently fall through to the default — the swallow is
+    # the bug this ordering prevents. Legitimate padding ("  Mesh Relay  ")
+    # contains no forbidden char and still strips clean.
+    if any(_name_char_forbidden(ch) for ch in raw):
+        raise ValueError(
+            f"Invalid {source}={raw!r}: display names may not contain "
+            "control characters, line/paragraph separators, or bidi "
+            "overrides — they are announced mesh-wide and interpolated "
+            "into log lines."
+        )
+    name = raw.strip()
     if not name:
         return ""
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
-        raise ValueError(
-            f"Invalid {source}={name!r}: display names may not contain "
-            "control characters — they are announced mesh-wide and "
-            "interpolated into log lines."
-        )
     size = len(name.encode("utf-8"))
     if size > MAX_DISPLAY_NAME_BYTES:
         raise ValueError(
@@ -143,19 +186,28 @@ def validate_announce_interval(value: Any, source: str = "announce interval") ->
     """Validate an announce interval in minutes.
 
     Accepted: a finite number >= 0, where 0 disables periodic
-    re-announce. Rejected (ValueError, at startup): booleans (a YAML typo
-    like ``announce_interval: true`` would become ``float(True) == 1.0``
-    and silently buy the minimum cadence, while the env copy ``"True"``
-    dies loudly), non-numeric input, negatives, values strictly between 0
+    re-announce. Rejected (ValueError, at startup): booleans (a YAML
+    typo like ``announce_interval: true`` would become ``float(True)
+    == 1.0`` and silently buy the minimum cadence) and the SAME typo
+    arriving as the stringified env copy — ``"True"``/``"False"`` in
+    any case — because the two carriers must fail with the same
+    message; a reader who sees "expected a number of minutes" for a
+    value that reads like a boolean in config.yaml chases the wrong
+    bug; non-numeric input, negatives, values strictly between 0
     and MIN_ANNOUNCE_INTERVAL_MIN, and nan/inf/-inf (these pass a naive
-    range check — every comparison with nan is False — and then break the
-    scheduler).
+    range check — every comparison with nan is False — and then break
+    the scheduler).
 
     This mirrors the bridge's hard-won validation (core/bridge.py):
     invalid values fail loudly instead of silently substituting a
     different cadence.
     """
     if isinstance(value, bool):
+        raise ValueError(
+            f"Invalid {source}={value!r}: booleans are not cadences "
+            "(true would silently become a 1-minute announce floor)."
+        )
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
         raise ValueError(
             f"Invalid {source}={value!r}: booleans are not cadences "
             "(true would silently become a 1-minute announce floor)."
@@ -187,43 +239,63 @@ class ReticulumTransport:
 
     def __init__(
         self,
-        display_name: str = "Hermes for Reticulum",
-        announce_interval_min: Any = DEFAULT_ANNOUNCE_INTERVAL_MIN,
+        display_name: Any = None,
+        announce_interval_min: Any = None,
         storage_path: str | None = None,
         rns_config_path: str | None = None,
         require_shared_instance: bool | None = None,
         extra: dict | None = None,
     ):
-        """Build the transport. Settings come from ``extra`` (the adapter's
-        PlatformConfig.extra), then the scoped env reader, then defaults;
-        ``storage_path`` also honors its named argument, between ``extra``
-        and the env reader. Raises ValueError on an invalid announce
-        interval (fail loudly at startup)."""
+        """Build the transport. For the YAML-bridged keys settings come
+        from the scoped env reader first (the gateway contract, see
+        below), then ``extra`` (the adapter's PlatformConfig.extra),
+        then the named argument, then defaults; ``storage_path`` keeps
+        its own chain (``extra``, then its named argument, then the env
+        reader). Raises ValueError on an invalid announce
+        interval (fail loudly at startup).
+
+        Precedence for the YAML-bridged keys is the gateway contract
+        (spec section 17.5, card A7 ruling), not a free choice: the
+        bridge writes env only when the operator has NOT set the
+        variable, yet seeds the raw YAML value into ``extra``
+        regardless — so reading ``extra`` first here would let a YAML
+        key outrank the operator's .env and make the documented
+        contract a lie. Chain: scoped env reader > extra > named
+        argument > default."""
         extra = dict(extra or {})
         self._name_lock = threading.Lock()
         with self._name_lock:
-            raw_display = extra.get("display_name")
-            display_source = "extra['display_name']"
-            if not raw_display:
-                raw_display = _get_scoped_secret("RETICULUM_DISPLAY_NAME")
-                display_source = "RETICULUM_DISPLAY_NAME"
+            raw_display = _get_scoped_secret("RETICULUM_DISPLAY_NAME")
+            display_source = "RETICULUM_DISPLAY_NAME"
+            if raw_display is None:
+                raw_display = extra.get("display_name")
+                display_source = "extra['display_name']"
+            if raw_display is None:
+                raw_display = display_name
+                display_source = "display_name argument"
             # validate_display_name coerces the raw value the YAML bridge
-            # seeds into extra (an unquoted 123 is an int) and rejects
-            # content that cannot be announced; empty-after-strip falls
-            # through to the default.
+            # seeds into extra (an unquoted 123 is an int, true is a
+            # bool — bools raise, numbers coerce) and rejects content
+            # that cannot be announced; empty-after-strip falls through
+            # to the default.
             self._display_name = "Hermes for Reticulum"
-            if raw_display:
+            if raw_display is not None:
                 self._display_name = (
                     validate_display_name(raw_display, display_source)
                     or self._display_name
                 )
-        raw_interval = extra.get("announce_interval")
+        raw_interval = _get_scoped_secret("RETICULUM_ANNOUNCE_INTERVAL")
+        interval_source = "RETICULUM_ANNOUNCE_INTERVAL"
         if raw_interval is None:
-            raw_interval = _get_scoped_secret("RETICULUM_ANNOUNCE_INTERVAL")
+            raw_interval = extra.get("announce_interval")
+            interval_source = "extra['announce_interval']"
+        if raw_interval is None:
+            raw_interval = announce_interval_min
+            interval_source = "announce_interval_min argument"
         if raw_interval is None:
             raw_interval = DEFAULT_ANNOUNCE_INTERVAL_MIN
         self.announce_interval_min = validate_announce_interval(
-            raw_interval, "RETICULUM_ANNOUNCE_INTERVAL"
+            raw_interval, interval_source
         )
 
         self.storage_path = expand_path(
@@ -307,8 +379,14 @@ class ReticulumTransport:
         """
         # Same hygiene as at startup: a runtime rename is announced just
         # as loudly, so it goes through the same coercion and rejects
-        # control characters / over-long names with ValueError.
-        name = validate_display_name(name or "", "set_display_name") or self.display_name
+        # control characters / over-long names with ValueError. An
+        # empty name is NOT a rename: keep the current name and skip
+        # the re-announce — firing one would burn a LoRa announce (and
+        # peer battery) to change nothing.
+        validated = validate_display_name(name or "", "set_display_name")
+        if not validated:
+            return
+        name = validated
         with self._name_lock:
             self._display_name = name
         destination = self.destination

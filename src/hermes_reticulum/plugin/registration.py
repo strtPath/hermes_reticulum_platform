@@ -11,6 +11,7 @@ the ``check_fn`` that gates platform enablement); do not delete it without
 updating that shim.
 """
 
+import inspect
 import logging
 
 from gateway.platforms._shared import (
@@ -182,21 +183,28 @@ def register(ctx):
     # positional arg is `name: str`, and unknown keys such as optional_env
     # are not PlatformEntry fields).
     try:
-        from gateway.platform_registry import PlatformEntry  # noqa: F401
+        from gateway.platform_registry import PlatformEntry
     except ImportError:
         # If running standalone (not inside gateway), skip registration
         logger.debug("Not running inside Hermes gateway — skipping platform registration")
         return
 
-    # The apply_yaml_config_fn keyword is itself gateway-version dependent:
-    # a context predating the YAML bridge would raise TypeError on an
-    # unknown kwarg, taking down registration with it. Send the hook only
-    # when the helper it depends on actually imported.
-    yaml_hook = (
-        {"apply_yaml_config_fn": _apply_yaml_config}
-        if _apply_yaml_bridge is not None
-        else {}
-    )
+    # The apply_yaml_config_fn keyword is gateway-version dependent in
+    # two separate ways: the helper it delegates to must have imported
+    # at module load (a gateway predating the YAML bridge lacks it),
+    # AND the entry the context builds must actually carry the field —
+    # a gateway can ship apply_yaml_bridge before extending its entry
+    # dataclass, and the unknown kwarg would then raise TypeError inside
+    # entry construction, taking registration down with it. Ask the
+    # entry itself; an entry built with **kwargs also accepts it.
+    yaml_hook: dict = {}
+    if _apply_yaml_bridge is not None:
+        entry_params = inspect.signature(PlatformEntry).parameters
+        if "apply_yaml_config_fn" in entry_params or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD
+            for p in entry_params.values()
+        ):
+            yaml_hook = {"apply_yaml_config_fn": _apply_yaml_config}
     ctx.register_platform(
         name="reticulum",
         label="Reticulum (LXMF)",

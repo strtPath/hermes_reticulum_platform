@@ -290,9 +290,12 @@ def test_register_passes_the_yaml_hook(monkeypatch):
     """The entry must actually carry the hook, not just define it.
 
     No importorskip: a skipped test here means CI never proves the hook is
-    wired — the exact regression card A7 exists to prevent.
+    wired — the exact regression card A7 exists to prevent. The injected
+    entry is bridge-aware (declares the field) because the honest gate
+    asks the real signature; the field-less shape is pinned separately in
+    test_register_withholds_hook_when_entry_lacks_the_field.
     """
-    _fake_registry(monkeypatch)
+    _fake_registry_entry(monkeypatch, _BridgeAwareEntry)
 
     class _CapturingCtx:
         def __init__(self):
@@ -326,3 +329,70 @@ def test_register_omits_the_hook_for_an_older_gateway(monkeypatch):
     registration.register(ctx)
     assert ctx.kwargs is not None
     assert "apply_yaml_config_fn" not in ctx.kwargs
+
+
+def _fake_registry_entry(monkeypatch, entry_cls):
+    """Same injection as _fake_registry, but the entry type is the caller's
+    so the signature gate can be pinned per shape."""
+    import sys
+    import types
+
+    mod = types.ModuleType("gateway.platform_registry")
+    setattr(mod, "PlatformEntry", entry_cls)
+    monkeypatch.setitem(sys.modules, "gateway.platform_registry", mod)
+
+
+class _StrictEntry:
+    """A gateway that ships the bridge HELPER but has not extended its
+    entry dataclass — the field is unknown and there is no **kwargs."""
+
+    def __init__(self, name, enabled=None):
+        self.name = name
+
+
+class _BridgeAwareEntry:
+    def __init__(self, name, enabled=None, apply_yaml_config_fn=None):
+        self.name = name
+
+
+def test_register_withholds_hook_when_entry_lacks_the_field(monkeypatch):
+    """The honest gate: the entry the context will build is asked, not
+    assumed. Helper present + entry without the field and without
+    **kwargs = the unknown kwarg would raise TypeError in entry
+    construction; withhold it and register anyway."""
+    _fake_registry_entry(monkeypatch, _StrictEntry)
+
+    class _CapturingCtx:
+        def __init__(self):
+            self.kwargs = None
+
+        def register_platform(self, **kwargs):
+            self.kwargs = kwargs
+
+    ctx = _CapturingCtx()
+    registration.register(ctx)
+    assert ctx.kwargs is not None
+    assert "apply_yaml_config_fn" not in ctx.kwargs
+
+
+def test_register_passes_hook_when_entry_declares_the_field(monkeypatch):
+    _fake_registry_entry(monkeypatch, _BridgeAwareEntry)
+
+    class _CapturingCtx:
+        def __init__(self):
+            self.kwargs = None
+
+        def register_platform(self, **kwargs):
+            self.kwargs = kwargs
+
+    ctx = _CapturingCtx()
+    registration.register(ctx)
+    assert ctx.kwargs.get("apply_yaml_config_fn") is registration._apply_yaml_config
+
+
+def test_config_hook_returns_none_without_the_helper(monkeypatch):
+    """The guard the hook itself keeps: called directly on a base without
+    the bridge helper, it returns None (no partial env write, no
+    half-seeded extra)."""
+    monkeypatch.setattr(registration, "_apply_yaml_bridge", None)
+    assert registration._apply_yaml_config({}, {"display_name": "Mesh Relay"}) is None
