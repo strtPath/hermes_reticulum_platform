@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   whitespace trimmed, control characters and names over 64 UTF-8 bytes
   rejected at startup and at runtime rename — a newlined name forges peer
   log lines and an unbounded one buys open-ended announce airtime.
+- **Named constructor arguments are honoured**: `display_name`,
+  `announce_interval_min` and `rns_config_path` now fold into the resolution
+  chain (scoped env > extra > argument > default); previously all three were
+  accepted and ignored (issue #8). Validation errors name the source the
+  value came from.
 
 ## [0.3.1] — 2026-11-27
 

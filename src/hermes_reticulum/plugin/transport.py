@@ -294,6 +294,7 @@ class ReticulumTransport:
             interval_source = "announce_interval_min argument"
         if raw_interval is None:
             raw_interval = DEFAULT_ANNOUNCE_INTERVAL_MIN
+            interval_source = "the default announce interval"
         self.announce_interval_min = validate_announce_interval(
             raw_interval, interval_source
         )
@@ -304,13 +305,12 @@ class ReticulumTransport:
             or _get_scoped_secret("RETICULUM_STORAGE_PATH")
             or "~/.hermes/.reticulum-gateway/storage"
         )
-        self.rns_config_path = (
-            str(extra.get("rns_config_path")
-                or _get_scoped_secret("RETICULUM_RNS_CONFIG_PATH"))
-            if (extra.get("rns_config_path")
-                or _get_scoped_secret("RETICULUM_RNS_CONFIG_PATH"))
-            else None
+        raw_rns_config = (
+            extra.get("rns_config_path")
+            or rns_config_path
+            or _get_scoped_secret("RETICULUM_RNS_CONFIG_PATH")
         )
+        self.rns_config_path = str(raw_rns_config) if raw_rns_config else None
         # Propagation policy: who carries a reply when the peer has no path.
         # "auto" autopeers, "off" disables, or a 32-hex hash pins one node.
         raw_propagation = extra.get("propagation_node")

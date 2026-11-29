@@ -39,9 +39,19 @@ cd hermes_reticulum_platform
 bash install.sh
 ```
 
-`install.sh` creates the venv (RNS/LXMF live there), prepares `~/.lxmf/storage`, copies `config/reticulum.conf` to `~/.reticulum/config` when it does not exist yet, installs both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/`, and adds them to `plugins.enabled` in `~/.hermes/config.yaml`.
+`install.sh` creates the venv (RNS/LXMF live there), prepares `~/.lxmf/storage`, copies `config/reticulum.conf` to `~/.reticulum/config` when it does not exist yet, installs both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` — the **default home** — and adds them to `plugins.enabled` in that home's `config.yaml`. Installing into a different Hermes home is covered under "Installing into a profile" below.
 
 Hermes directory plugins are opt-in: a copied plugin only loads when its name is listed under `plugins.enabled`, so this step is not optional — and the gateway must be **restarted** afterwards before anything takes effect.
+
+### Installing into a profile
+
+The steps above target the default Hermes home. To install into a named profile's home instead:
+
+```bash
+bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
+```
+
+The flag beats the `HERMES_HOME` env, which beats the default home. A named home that does not exist yet is refused by name — create the profile first, then install. The checkout's `venv/` and `src/` are shared; each home gets its own plugin shim, `venv_path.txt` and config entries. Confirm which homes point at this checkout with the read-only drift report, `bash install.sh --check`. Run installs and `--check` outside live turns: a re-run rewrites the venv the live gateway imports the adapter from, and the restart that follows ends the live session (in-flight chats end).
 
 ## 2. Configure the Hermes profile
 
@@ -156,7 +166,7 @@ If nothing announces, check in order: is `reticulum` in `plugins.enabled`? Is `R
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| Platform missing from `hermes gateway status` | Plugin not in `plugins.enabled`, or no `RETICULUM_DISPLAY_NAME` | Re-run `install.sh`, or add both yourself; restart the gateway |
+| Platform missing from `hermes gateway status` | Plugin not in that home's `plugins.enabled`, or no `RETICULUM_DISPLAY_NAME` | Re-run `install.sh` naming the home (`--hermes-home <home>`; `install.sh --check` reports which homes are stale), or add both yourself; restart the gateway |
 | Message ignored, no reply | Sender not allowlisted (deny-by-default) | Add client hash to `HERMES_RETICULUM_ALLOWED_USERS` |
 | Client won't connect | No Reticulum path or blocked port | Check mesh peers, IP, port 37428, firewall, LoRa links |
 | Mesh floods with tiny status messages | Global `display.tool_progress` streaming onto a one-shot link | Set the per-platform overrides in step 3 |

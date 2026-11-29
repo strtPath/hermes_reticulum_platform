@@ -1,0 +1,760 @@
+"""Card A21 — install.sh profile-awareness (13 acceptance rows, one test per row).
+
+Per the acceptance preamble: every installer run goes against a temp ``HOME``
+and passes ``--venv <tmp>/venv --no-service``. Exactly two exceptions, each
+stated in its own test:
+
+- row 10 passes ``--service`` (plus a stubbed ``systemctl`` on PATH, because
+  ``systemctl --user`` would otherwise reach the operator's real user manager)
+  and still passes ``--venv <tmp>/venv``;
+- row 12 runs ``--global`` with NO ``--venv`` flag and a stubbed ``pip`` on
+  PATH (``--venv`` would set INSTALL_MODE=venv and test the wrong mode).
+
+Anything about the default checkout venv (``${SCRIPT_DIR}/venv``) is a static
+read of the script text, never an execution: that venv is a live gateway's
+import root on real boxes (A19's fence). All tmp paths are computed at
+runtime; no absolute home path is ever a literal in this file.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+INSTALL = REPO / "install.sh"
+SWEEP = REPO / "scripts" / "security-sweep.py"
+PLUGIN_SRC = REPO / "plugins" / "reticulum"
+SRC_DIR = REPO / "src"
+
+LICENSE_URL = "https://reticulum.network/manual/license.html"
+
+# A deterministic, minimal PATH for installer runs: the script's interpreter
+# scan (python3.13 → python3 → python3) must not pick up whatever pythons
+# the invoking shell happens to export.
+BASE_PATH = os.pathsep.join(
+    str(Path(p)) for p in ("/usr/local/bin", "/usr/bin", "/bin") if Path(p).is_dir()
+)
+
+# Variables this box exports that would change what the installer (or the
+# subprocess python doing the config edit) reads.
+POISON_PREFIXES = ("RETICULUM_", "HERMES_RETICULUM_", "MESH_GATE", "PIP_")
+POISON_KEYS = (
+    "HERMES_HOME",
+    "HERMES_GATEWAY_ROOT",
+    "HERMES_VENV_PATH",
+    "PYTHONPATH",
+    "VIRTUAL_ENV",
+    "PYTHONHOME",
+    "XDG_CACHE_HOME",
+)
+
+
+def installer_env(home: Path, path_prefix=(), env_extra=None):
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in POISON_KEYS and not k.startswith(POISON_PREFIXES)
+    }
+    env["HOME"] = str(home)
+    env["PATH"] = os.pathsep.join([*(str(p) for p in path_prefix), BASE_PATH])
+    env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+    # Keep pip's HTTP cache out of the temp HOME so the row-7 write guard
+    # sees only installer writes.
+    env["PIP_CACHE_DIR"] = str(_SESSION_TMP / "pipcache")
+    if env_extra:
+        env.update(env_extra)
+    return env
+
+
+def run_installer(home: Path, *args, path_prefix=(), env_extra=None, timeout=420):
+    env = installer_env(home, path_prefix=path_prefix, env_extra=env_extra)
+    return subprocess.run(
+        ["bash", str(INSTALL), *[str(a) for a in args]],
+        cwd=str(REPO),
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+    )
+
+
+def out_of(proc) -> str:
+    return proc.stdout + proc.stderr
+
+
+def _tree_snapshot(root: Path):
+    snap = {}
+    if not root.is_dir():
+        return snap
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames + filenames:
+            p = Path(dirpath) / name
+            try:
+                st = p.lstat()
+                snap[str(p.relative_to(root))] = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                pass
+    return snap
+
+
+def _changed_outside_allow(before, after, allow_prefixes):
+    """Paths created/modified/deleted outside the allow-set of row 7."""
+    offenders = []
+    for rel, val in after.items():
+        if before.get(rel) == val:
+            continue
+        allowed = any(
+            rel == p or rel.startswith(p + "/") or p.startswith(rel + "/")
+            for p in allow_prefixes
+        )
+        if not allowed:
+            offenders.append(rel)
+    for rel in before:
+        if rel not in after:
+            allowed = any(
+                rel == p or rel.startswith(p + "/") or p.startswith(rel + "/")
+                for p in allow_prefixes
+            )
+            if not allowed:
+                offenders.append(rel + " (deleted)")
+    return sorted(offenders)
+
+
+def _make_stub(bin_dir: Path, name: str, log: Path):
+    """A PATH stub that records its args and succeeds (exit 0)."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    stub = bin_dir / name
+    stub.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\nexit 0\n', encoding="utf-8")
+    stub.chmod(0o755)
+    return stub
+
+
+def _stub_log(log: Path) -> list[str]:
+    if not log.exists():
+        return []
+    return [ln for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+
+def _fixture_profile_config() -> str:
+    # Empty plugins.enabled: the slow-path config editor (yaml round-trip).
+    return "plugins:\n  enabled: []\n"
+
+
+def _fixture_user_config() -> str:
+    return (
+        "approvals:\n"
+        "  timeout: 300\n"
+        "plugins:\n"
+        "  enabled:\n"
+        "    - unrelated-plugin\n"
+    )
+
+
+# ``installer_env`` needs a session tmp for pip's cache before the fixture
+# graph starts. An autouse session fixture binds it from tmp_path_factory on
+# every run — the old module-global fallback silently used the system temp
+# dir whenever a single test ran alone.
+_SESSION_TMP = Path(tempfile.gettempdir())  # always rebound below
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _bind_session_tmp(tmp_path_factory):
+    global _SESSION_TMP
+    _SESSION_TMP = Path(tmp_path_factory.getbasetemp())
+
+
+# ─── Shared install fixtures (real runs against temp HOMEs only) ───
+
+
+@pytest.fixture(scope="module")
+def profile_install(tmp_path_factory):
+    """Rows 1, 2, 7, 8: one profile-home install with a pre-existing default
+    home whose plugins/ dir existed beforehand (the untouched-directory
+    assertion then proves something about a directory that existed)."""
+    home = tmp_path_factory.mktemp("row1-home")
+    default_plugins = home / ".hermes" / "plugins"
+    (default_plugins / "reticulum").mkdir(parents=True)
+    (default_plugins / "sentinel.txt").write_text("pre-existing\n", encoding="utf-8")
+    (default_plugins / "reticulum" / "venv_path.txt").write_text(
+        "/stale/pre-existing/root\n", encoding="utf-8"
+    )
+    target = home / ".hermes" / "profiles" / "p2"
+    target.mkdir(parents=True)
+    (target / "config.yaml").write_text(_fixture_profile_config(), encoding="utf-8")
+    venv = home / "venv"
+    before = _tree_snapshot(home)
+    ref = home / "find-ref"
+    ref.write_text("", encoding="utf-8")
+    proc = run_installer(
+        home, "--no-service", "--hermes-home", target, "--venv", venv
+    )
+    after = _tree_snapshot(home)
+    return {
+        "home": home,
+        "target": target,
+        "venv": venv,
+        "proc": proc,
+        "ref": ref,
+        "before": before,
+        "after": after,
+    }
+
+
+@pytest.fixture(scope="module")
+def default_install(tmp_path_factory):
+    """Row 4: no flag, no env — the D-2 back-compat run. Also records the
+    checkout venv's stat before/after (must not be executed or created)."""
+    home = tmp_path_factory.mktemp("row4-home")
+    venv = home / "venv"
+
+    def venv_stat():
+        try:
+            st = (REPO / "venv").lstat()
+            return (st.st_mtime_ns, st.st_size)
+        except FileNotFoundError:
+            return None
+
+    stat_before = venv_stat()
+    proc = run_installer(home, "--no-service", "--venv", venv)
+    stat_after = venv_stat()
+    return {
+        "home": home,
+        "venv": venv,
+        "proc": proc,
+        # None on a fresh checkout: the pin then proves the run never
+        # CREATED ${SCRIPT_DIR}/venv rather than comparing two Nones.
+        "venv_before": stat_before,
+        "venv_after": stat_after,
+    }
+
+
+@pytest.fixture(scope="module")
+def root_tree(tmp_path_factory):
+    """Rows 5/6: a multiplex root built by real install runs, then mutated
+    per --check case. Root home + p2 (marker mutated stale) + p3 (plugin dir
+    removed) + p4 (marker removed) + a profiles/.deleted tombstone holding a
+    deliberately stale marker that --check must never read."""
+    home = tmp_path_factory.mktemp("row6-home")
+    root = home / ".hermes"
+    root.mkdir()
+    (root / "profiles").mkdir()
+    root_proc = run_installer(
+        home, "--no-service", "--hermes-home", root, "--venv", home / "venv"
+    )
+    installs = {}
+    for name in ("p2", "p3", "p4"):
+        prof = root / "profiles" / name
+        prof.mkdir()
+        installs[name] = run_installer(
+            home, "--no-service", "--hermes-home", prof, "--venv", home / "venv"
+        )
+    # Mutate per case.
+    gone = home / "gone-venv"  # never created -> stale root
+    (root / "profiles" / "p2" / "plugins" / "reticulum" / "venv_path.txt").write_text(
+        f"{gone}\n{SRC_DIR}\n", encoding="utf-8"
+    )
+    (root / "profiles" / "p3" / "plugins" / "reticulum").rename(
+        root / "profiles" / "p3-removed-reticulum"
+    )
+    (root / "profiles" / "p4" / "plugins" / "reticulum" / "venv_path.txt").unlink()
+    p5 = root / "profiles" / "p5"
+    p5.mkdir()
+    installs["p5"] = run_installer(
+        home, "--no-service", "--hermes-home", p5, "--venv", home / "venv"
+    )
+    # A zero-byte marker is a real drift state: the shim reads zero roots and
+    # registers nothing, yet every line of it is vacuously "current".
+    (p5 / "plugins" / "reticulum" / "venv_path.txt").write_text("", encoding="utf-8")
+    tomb = root / "profiles" / ".deleted"
+    (tomb / "plugins" / "reticulum").mkdir(parents=True)
+    (tomb / "plugins" / "reticulum" / "venv_path.txt").write_text(
+        f"{gone}\n{gone}\n", encoding="utf-8"
+    )
+    plain = home / "plain-dir"
+    plain.mkdir()
+    return {
+        "home": home,
+        "root": root,
+        "gone": gone,
+        "plain": plain,
+        "root_proc": root_proc,
+        "installs": installs,
+    }
+
+
+# ─── Row tests ───
+
+
+def test_row01_named_home_gets_plugin_copies_default_home_untouched(profile_install):
+    """Row 1: plugin copies land in the named home; the default home's
+    pre-existing plugins/ dir is untouched."""
+    d = profile_install
+    assert d["proc"].returncode == 0, out_of(d["proc"])
+    target = d["target"]
+    diff = subprocess.run(
+        [
+            "diff", "-r",
+            "--exclude=venv_path.txt",
+            "--exclude=__pycache__",
+            str(PLUGIN_SRC),
+            str(target / "plugins" / "reticulum"),
+        ],
+        text=True,
+        capture_output=True,
+    )
+    assert diff.returncode == 0, diff.stdout + diff.stderr
+    assert (target / "plugins" / "mesh-tool-gate").is_dir()
+    marker = (target / "plugins" / "reticulum" / "venv_path.txt").read_text()
+    assert marker.splitlines() == [str(d["venv"]), str(SRC_DIR)]
+    # Default home untouched: nothing under its plugins/ dir newer than the
+    # reference file written just before the run, and the pre-existing
+    # sentinel/marker still read their original content.
+    found = subprocess.run(
+        ["find", str(d["home"] / ".hermes" / "plugins"), "-newer", str(d["ref"])],
+        text=True,
+        capture_output=True,
+    )
+    # profiles/ lives under .hermes but NOT under .hermes/plugins — the find
+    # root above is the plugins dir itself.
+    assert found.stdout.strip() == "", found.stdout
+    assert (
+        d["home"] / ".hermes" / "plugins" / "sentinel.txt"
+    ).read_text() == "pre-existing\n"
+    assert (
+        d["home"] / ".hermes" / "plugins" / "reticulum" / "venv_path.txt"
+    ).read_text() == "/stale/pre-existing/root\n"
+
+
+def test_row02_named_home_config_yaml_enabled_and_timeout(profile_install):
+    """Row 2: the named home's config.yaml parses as YAML with exactly one
+    top-level plugins: key, both plugin names enabled, approvals.timeout 900."""
+    d = profile_install
+    assert d["proc"].returncode == 0, out_of(d["proc"])
+    text = (d["target"] / "config.yaml").read_text(encoding="utf-8")
+    top = [ln for ln in text.splitlines() if ln.startswith("plugins:")]
+    assert len(top) == 1, text
+    import yaml
+
+    cfg = yaml.safe_load(text)
+    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
+    assert cfg["approvals"]["timeout"] == 900
+
+
+def test_row03_user_config_values_survive_at_value_level(tmp_path_factory):
+    """Row 3: an existing approvals.timeout and an unrelated plugin survive
+    (value level); no duplicate top-level key; exit 0. Asserted with the
+    system python3, not the fixture venv's PyYAML (foreign-ABI risk)."""
+    home = tmp_path_factory.mktemp("row3-home")
+    target = home / ".hermes" / "profiles" / "p9"
+    target.mkdir(parents=True)
+    (target / "config.yaml").write_text(_fixture_user_config(), encoding="utf-8")
+    proc = run_installer(
+        home, "--no-service", "--hermes-home", target, "--venv", home / "venv"
+    )
+    assert proc.returncode == 0, out_of(proc)
+    cfg_path = target / "config.yaml"
+    parse_code = "import json,sys,yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1]))))"
+    parsed = None
+    for cand in ("/usr/bin/python3", "/usr/local/bin/python3"):
+        r = subprocess.run(
+            [cand, "-c", parse_code, str(cfg_path)], text=True, capture_output=True
+        )
+        if r.returncode == 0:
+            parsed = json.loads(r.stdout)
+            break
+    assert parsed is not None, "no system python3 with PyYAML to assert against"
+    assert parsed["approvals"]["timeout"] == 300
+    assert set(parsed["plugins"]["enabled"]) == {
+        "unrelated-plugin",
+        "mesh-tool-gate",
+        "reticulum",
+    }
+    text = cfg_path.read_text(encoding="utf-8")
+    assert sum(1 for ln in text.splitlines() if ln.startswith("plugins:")) == 1
+    assert sum(1 for ln in text.splitlines() if ln.startswith("approvals:")) == 1
+
+
+def test_row04_no_flag_default_run_back_compat(default_install):
+    """Row 4 (D-2): no flag, no env — the same home-scoped file set lands
+    under <tmp>/.hermes. The default checkout venv is a static read only."""
+    d = default_install
+    assert d["proc"].returncode == 0, out_of(d["proc"])
+    hermes = d["home"] / ".hermes"
+    diff = subprocess.run(
+        [
+            "diff", "-r",
+            "--exclude=venv_path.txt",
+            "--exclude=__pycache__",
+            str(PLUGIN_SRC),
+            str(hermes / "plugins" / "reticulum"),
+        ],
+        text=True,
+        capture_output=True,
+    )
+    assert diff.returncode == 0, diff.stdout + diff.stderr
+    marker = (hermes / "plugins" / "reticulum" / "venv_path.txt").read_text()
+    assert marker.splitlines() == [str(d["venv"]), str(SRC_DIR)]
+    assert (hermes / "plugins" / "mesh-tool-gate").is_dir()
+    text = (hermes / "config.yaml").read_text(encoding="utf-8")
+    assert "mesh-tool-gate" in text and "timeout: 900" in text
+    # Static reads of the VENV_DIR assignment and creation lines — the
+    # default venv location stays checkout-scoped. The run pin is two-sided:
+    # with a ${SCRIPT_DIR}/venv present it must be byte-identical after;
+    # on a fresh checkout (None before) the run must never CREATE it.
+    script = INSTALL.read_text(encoding="utf-8")
+    assert 'VENV_DIR="${SCRIPT_DIR}/venv"' in script
+    assert '"$PYTHON" -m venv "$VENV_DIR"' in script
+    if d["venv_before"] is None:
+        assert d["venv_after"] is None, (
+            "the run created the checkout's default venv on a fresh checkout"
+        )
+    else:
+        assert d["venv_after"] == d["venv_before"], (
+            "the run touched the checkout's default venv"
+        )
+
+
+def test_row05_resolution_matrix(root_tree, tmp_path_factory):
+    """Row 5: env target wins over default; nonexistent named home refused;
+    env-named default created on a fresh box; profiles-container refused;
+    a home merely containing profiles/ accepted; flag beats env; trailing
+    slash spellings resolve to the same home everywhere."""
+    # (a) HERMES_HOME=<tmp>/alt (existing) -> target is alt; no .hermes made.
+    home = tmp_path_factory.mktemp("row5-alt-home")
+    alt = home / "alt"
+    alt.mkdir()
+    proc = run_installer(
+        home, "--no-service", "--venv", home / "venv",
+        env_extra={"HERMES_HOME": str(alt)},
+    )
+    assert proc.returncode == 0, out_of(proc)
+    assert (alt / "plugins" / "reticulum").is_dir()
+    assert not (home / ".hermes").exists(), "the default-home mkdir must follow the selected home"
+
+    # (b) HERMES_HOME=${HOME}/.hermes on a fresh box -> created, not refused.
+    home2 = tmp_path_factory.mktemp("row5-fresh-home")
+    proc2 = run_installer(
+        home2, "--no-service", "--venv", home2 / "venv",
+        env_extra={"HERMES_HOME": str(home2 / ".hermes")},
+    )
+    assert proc2.returncode == 0, out_of(proc2)
+    assert (home2 / ".hermes" / "plugins" / "reticulum").is_dir()
+
+    # (c) nonexistent named home refused by name, creates nothing.
+    home3 = tmp_path_factory.mktemp("row5-refuse-home")
+    missing = home3 / "no-such-dir"
+    proc3 = run_installer(
+        home3, "--no-service", "--hermes-home", missing, "--venv", home3 / "venv"
+    )
+    assert proc3.returncode != 0
+    assert str(missing) in out_of(proc3)
+    assert not missing.exists()
+    assert not (home3 / "venv").exists(), "refusal must precede any venv/pip work"
+    assert not (home3 / ".hermes").exists()
+
+    # (d) a home that merely CONTAINS a profiles/ subdirectory is accepted:
+    # the root install of the row6 fixture named <tmp>/.hermes with a
+    # pre-existing profiles/ dir.
+    assert root_tree["root_proc"].returncode == 0, out_of(root_tree["root_proc"])
+    assert (root_tree["root"] / "plugins" / "reticulum").is_dir()
+
+    # (e) --hermes-home <root>/profiles under a Hermes root is refused by name.
+    proc4 = run_installer(
+        home3, "--no-service", "--hermes-home", root_tree["root"] / "profiles",
+        "--venv", home3 / "venv2",
+    )
+    assert proc4.returncode != 0
+    # Pin the refusal by its reason, not by the substring "profiles" — that
+    # word appears in ordinary install chatter and would survive a wrong
+    # refusal (or a plain nonexistent-path error).
+    assert "profiles container" in out_of(proc4)
+
+    # (f) flag beats env: both named, both existing -> the flag home installed.
+    home5 = tmp_path_factory.mktemp("row5-precedence-home")
+    flag_home = home5 / "flag-home"
+    env_home = home5 / "env-home"
+    flag_home.mkdir(parents=True)
+    env_home.mkdir(parents=True)
+    proc5 = run_installer(
+        home5, "--no-service", "--hermes-home", flag_home, "--venv", home5 / "venv",
+        env_extra={"HERMES_HOME": str(env_home)},
+    )
+    assert proc5.returncode == 0, out_of(proc5)
+    assert (flag_home / "plugins" / "reticulum").is_dir()
+    assert (flag_home / "config.yaml").is_file()
+    assert not (env_home / "plugins").exists()
+
+    # (g) spelling normalization: HERMES_HOME=<alt>/ (what tab completion
+    # appends) is the same home; it must resolve, install, and ECHO as one
+    # normalized spelling.
+    home6 = tmp_path_factory.mktemp("row5-slash-home")
+    alt6 = home6 / "alt6"
+    alt6.mkdir()
+    proc6 = run_installer(
+        home6, "--no-service", "--venv", home6 / "venv",
+        env_extra={"HERMES_HOME": f"{alt6}/"},
+    )
+    assert proc6.returncode == 0, out_of(proc6)
+    assert (alt6 / "plugins" / "reticulum").is_dir()
+    assert not (home6 / ".hermes").exists()
+    assert f"Hermes home (named): {alt6}\n" in proc6.stdout, (
+        "the echo must name the resolved (normalized) home"
+    )
+    assert f"{alt6}/\n" not in proc6.stdout
+
+
+def test_row06_check_drift_report(root_tree):
+    """Row 6 (D-4): read-only drift report — stale roots nonzero, broken
+    install nonzero, not-installed informational, HERMES_HOME as ROOT default,
+    bad ROOTs nonzero, --hermes-home combination refused, three limitations
+    printed, tombstone silent."""
+    d = root_tree
+    assert all(p.returncode == 0 for p in d["installs"].values())
+    before = _tree_snapshot(d["home"])
+
+    check = run_installer(d["home"], "--check", d["root"])
+    out = out_of(check)
+    assert check.returncode != 0
+    p2 = d["root"] / "profiles" / "p2"
+    assert str(p2) in out and str(d["gone"]) in out
+    p3 = d["root"] / "profiles" / "p3"
+    assert str(p3) in out and "not installed" in out
+    p4 = d["root"] / "profiles" / "p4"
+    assert str(p4) in out and "broken install" in out
+    p5 = d["root"] / "profiles" / "p5"
+    assert str(p5) in out and "empty venv_path.txt" in out
+    assert ".deleted" not in out, "tombstone must produce no output line"
+    # All three stated limitations.
+    assert "outside this ROOT" in out
+    assert "HERMES_RETICULUM_VENV" in out
+    assert "mesh-tool-gate" in out and "reads green" in out
+    # --check branches out before the A19 license notice.
+    assert LICENSE_URL not in out
+    # Read-only: nothing written anywhere in the tree.
+    after = _tree_snapshot(d["home"])
+    assert before == after
+
+    # HERMES_HOME set, no ROOT argument -> scans that root.
+    check2 = run_installer(d["home"], "--check", env_extra={"HERMES_HOME": str(d["root"])})
+    assert check2.returncode != 0
+    assert str(p2) in out_of(check2)
+
+    # Nonexistent ROOT exits nonzero naming it.
+    check3 = run_installer(d["home"], "--check", d["home"] / "no-such-root")
+    assert check3.returncode != 0
+    assert "no-such-root" in out_of(check3)
+
+    # Existing ROOT failing the root predicate -> "not a Hermes root", nonzero.
+    check4 = run_installer(d["home"], "--check", d["plain"])
+    assert check4.returncode != 0
+    assert "not a Hermes root" in out_of(check4)
+
+    # --check --hermes-home <anything> refused by name.
+    check5 = run_installer(d["home"], "--check", "--hermes-home", d["root"])
+    assert check5.returncode != 0
+    combo = out_of(check5)
+    assert "--check" in combo and "--hermes-home" in combo
+
+    # Remediation for a drifted home is a separate install run naming it,
+    # and then the home reads green again (mutation first, then re-check).
+    fix = run_installer(
+        d["home"], "--no-service", "--hermes-home", p2, "--venv", d["home"] / "venv"
+    )
+    assert fix.returncode == 0, out_of(fix)
+    recheck = run_installer(d["home"], "--check", d["root"])
+    # p2 is green now; the exit stays nonzero on p4's missing marker and
+    # p5's empty one — the code is part of the contract, not a suggestion.
+    assert recheck.returncode != 0
+    assert str(p2) not in out_of(recheck)
+
+
+def test_row06b_never_installed_profile_reported_on_green_tree(tmp_path_factory):
+    """Row 6(b), isolated: on an otherwise-green tree a profile home that was
+    never installed must print the informational line (silence read as
+    'nothing to see') without failing the exit code."""
+    home = tmp_path_factory.mktemp("row6b-home")
+    stubs = home / "stubs"
+    log = home / "pip.log"
+    _make_stub(stubs, "pip", log)
+    proc = run_installer(home, "--global", "--no-service", path_prefix=(stubs,))
+    assert proc.returncode == 0, out_of(proc)
+    (home / ".hermes" / "profiles" / "never").mkdir(parents=True)
+    check = run_installer(home, "--check", home / ".hermes")
+    assert check.returncode == 0, out_of(check)
+    assert "adapter not installed" in out_of(check)
+    assert "profiles/never" in out_of(check)
+
+
+def test_row07_write_allow_set_guard(profile_install):
+    """Row 7: every write lands inside selected home ∪ $SCRIPT_DIR ∪ the
+    explicit --venv ∪ ${HOME}/.reticulum ∪ ${HOME}/.lxmf/storage. A stray
+    write into the default home during a profile install must fail here."""
+    d = profile_install
+    assert d["proc"].returncode == 0, out_of(d["proc"])
+    allow = [
+        ".hermes/profiles/p2",  # selected home
+        "venv",                 # explicit --venv target
+        ".reticulum",
+        ".lxmf",
+        "find-ref",             # this test's own reference file
+    ]
+    offenders = _changed_outside_allow(d["before"], d["after"], allow)
+    assert not offenders, f"installer wrote outside the allow-set: {offenders}"
+
+
+def test_row08_next_steps_names_selected_home(profile_install):
+    """Row 8: next-steps names the selected home's .env, not ~/.hermes/.env."""
+    d = profile_install
+    out = d["proc"].stdout
+    assert f"{d['target']}/.env" in out, out
+    assert "~/.hermes/.env" not in out
+
+
+def test_row09_pii_sweep_and_no_literal_home_paths():
+    """Row 9: the sweep is clean over the changed files, and the script adds
+    no literal absolute home path."""
+    r = subprocess.run(
+        [sys.executable, str(SWEEP), "install.sh", "tests/test_install_sh.py"],
+        cwd=str(REPO),
+        text=True,
+        capture_output=True,
+    )
+    assert r.returncode == 0, out_of(r)
+    script = INSTALL.read_text(encoding="utf-8")
+    assert "/home/" not in script
+    assert "/Users/" not in script
+
+
+def test_row10_service_skipped_for_non_default_home(tmp_path_factory):
+    """Row 10 (D-6): non-default home skips the service step with the named
+    skip line in --service AND auto mode, stub systemctl never invoked; the
+    resolved default named via the flag is NOT skipped."""
+    home = tmp_path_factory.mktemp("row10-home")
+    stubs = home / "stubs"
+    log = home / "systemctl.log"
+    _make_stub(stubs, "systemctl", log)
+    target = home / ".hermes" / "profiles" / "p2"
+    target.mkdir(parents=True)
+
+    # Explicit --service against a profile home.
+    proc = run_installer(
+        home, "--service", "--hermes-home", target, "--venv", home / "venv",
+        path_prefix=(stubs,),
+    )
+    assert proc.returncode == 0, out_of(proc)
+    assert _stub_log(log) == [], "stub systemctl invoked for a non-default home"
+    assert not (home / ".config").exists()
+    out = out_of(proc)
+    assert "Skipping systemd service" in out
+    assert "must not be enabled against a profile" in out
+
+    # Auto mode: same skip line, still no systemctl call.
+    proc2 = run_installer(
+        home, "--hermes-home", target, "--venv", home / "venv2",
+        path_prefix=(stubs,),
+    )
+    assert proc2.returncode == 0, out_of(proc2)
+    assert _stub_log(log) == []
+    assert "Skipping systemd service" in out_of(proc2)
+
+    # Negative half: the RESOLVED default named via the flag is not skipped.
+    default_home = home / ".hermes"
+    proc3 = run_installer(
+        home, "--service", "--hermes-home", default_home, "--venv", home / "venv",
+        path_prefix=(stubs,),
+    )
+    assert proc3.returncode == 0, out_of(proc3)
+    calls = _stub_log(log)
+    assert calls, "systemctl stub never invoked for the resolved default home"
+    assert any("daemon-reload" in c for c in calls)
+    assert "Skipping systemd service" not in out_of(proc3)
+    assert (home / ".config" / "systemd" / "user" / "hermes-reticulum.service").is_file()
+
+    # Spelling variants of the resolved default are the resolved default:
+    # "${default}/" is what tab completion appends and "${default}/." is the
+    # same directory spelled long — neither may fall into the skip branch.
+    for spelling in (f"{default_home}/", f"{default_home}/."):
+        before = len(_stub_log(log))
+        proc4 = run_installer(
+            home, "--service", "--hermes-home", spelling, "--venv", home / "venv",
+            path_prefix=(stubs,),
+        )
+        assert proc4.returncode == 0, out_of(proc4)
+        assert "Skipping systemd service" not in out_of(proc4), spelling
+        assert len(_stub_log(log)) > before, f"systemctl never invoked for {spelling}"
+
+
+def test_row11_docs_generalised_to_the_selected_home():
+    """Row 11 (D-7): profile section, generalised default-home references,
+    README:118 disambiguated, caution leads with the venv mutation and the
+    restart second, no stronger peer-visible claims."""
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    quick = (REPO / "QUICKSTART.md").read_text(encoding="utf-8")
+    skill = (REPO / "docs" / "skills" / "updating-the-adapter.md").read_text(
+        encoding="utf-8"
+    )
+    # Profile sections exist and show the flag.
+    assert "--hermes-home" in readme and "--check" in readme
+    assert "--hermes-home" in quick and "--check" in quick
+    assert "installing into a profile" in readme.lower()
+    assert "installing into a profile" in quick.lower()
+    # The skill no longer names only the default home's plugin dir, and
+    # points at --check for finding installed homes.
+    assert "~/.hermes/plugins" not in skill
+    assert "--check" in skill
+    assert "home you installed into" in skill
+    # QUICKSTART's remedy names the home; :42 generalised.
+    assert "naming the home" in quick or "--hermes-home" in quick.split("Common issues")[1]
+    assert "default home" in quick
+    # README:118 disambiguated (root vs one profile's home).
+    assert "one profile's home" in readme
+    # Caution: mutation first, restart second, outside live turns.
+    assert "rewrites the venv" in readme and "outside live turns" in readme
+    assert readme.index("rewrites the venv") < readme.index("ends the live session")
+
+
+def test_row12_global_marker_lists_only_used_roots(tmp_path_factory):
+    """Row 12: --global (no --venv, stub pip) writes a marker with no venv
+    line; --check on that home reads green; no mode other than venv can put
+    a venv root in the marker."""
+    home = tmp_path_factory.mktemp("row12-home")
+    stubs = home / "stubs"
+    log = home / "pip.log"
+    _make_stub(stubs, "pip", log)
+    proc = run_installer(home, "--global", "--no-service", path_prefix=(stubs,))
+    assert proc.returncode == 0, out_of(proc)
+    calls = _stub_log(log)
+    assert any("--break-system-packages" in c for c in calls), calls
+    marker = (home / ".hermes" / "plugins" / "reticulum" / "venv_path.txt")
+    lines = marker.read_text(encoding="utf-8").splitlines()
+    assert lines == [str(SRC_DIR)], lines
+    check = run_installer(home, "--check", home / ".hermes")
+    assert check.returncode == 0, out_of(check)
+    # Static: the marker write is INSTALL_MODE-conditioned, not path-existence
+    # conditioned (the default ${SCRIPT_DIR}/venv exists on boxes that ever
+    # took a default install).
+    script = INSTALL.read_text(encoding="utf-8")
+    block = script.split("# Two roots", 1)[1].split("venv_path.txt", 1)[0]
+    assert 'INSTALL_MODE" == "venv"' in block
+    assert " -d " not in block and " -e " not in block, (
+        "marker roots must not be conditioned on path existence"
+    )
+
+
+def test_row13_help_and_usage_list_new_flags():
+    """Row 13: --help and the usage banner both list --hermes-home --check."""
+    # HOME=/tmp is deliberate and exempt: --help exits before the resolution
+    # block, writes nothing under HOME, and names no real home from a test.
+    proc = run_installer(Path("/tmp"), "--help")
+    assert proc.returncode == 0, out_of(proc)
+    out = out_of(proc)
+    assert "--hermes-home" in out and "--check" in out
+    head = "\n".join(INSTALL.read_text(encoding="utf-8").splitlines()[:25])
+    assert "--hermes-home" in head and "--check" in head
