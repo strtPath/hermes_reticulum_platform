@@ -37,7 +37,7 @@ Off-grid mesh nodes can move data. They usually cannot reach a capable AI withou
 - **End-to-end encryption** — Curve25519 key exchange + AES-128; Ed25519 message signatures
 - **No central messaging server** — identity-based LXMF delivery across autonomous peers
 - **Internet where it belongs** — the gateway node (often a VPS or home gateway) reaches LLM APIs; mesh clients do not need a direct ISP link
-- **Access control by LXMF identity hash** — allowlist or blocklist senders before they reach Hermes
+- **Access control by LXMF identity hash** — allowlist or blocklist senders before they reach Hermes, applied only to messages whose Ed25519 signature actually verified
 
 ## Real-world scenarios
 
@@ -148,6 +148,8 @@ These are Hermes display settings, not adapter settings. To keep them on your lo
 ## Approvals and pre-execution gating
 
 On the plugin path, dangerous commands go through **Hermes' own approval system** — the same one every other gateway platform uses — and `install.sh` ships `approvals.timeout: 900` so a LoRa round-trip plus an AFK operator fits inside it. The adapter also enforces the sender allowlist **before** any turn starts (deny-by-default), which is the access control most deployments need.
+
+Both inbound paths drop any message whose Ed25519 signature did not validate **before** the allowlist is consulted. The LXMF `source_hash` is an unauthenticated header field and LXMF's router still delivers unverified messages, so hash membership only means something once the signature check has passed. A peer whose identity is not in the local store cannot be verified and is dropped even when allowlisted: it must have announced at least once on a path this node can hear (any Reticulum client announces on startup), after which the key is cached in `~/.reticulum/storage/identities` and its messages verify normally.
 
 The separate `mesh-tool-gate` plugin implements a mesh-side approve/deny gate (`/approve`, `/deny` over LXMF) for the **archived bridge's** sessions: it recognises turns by the bridge's `mesh-*` session titles and posts to the bridge's control server on port 8471. On native gateway sessions it is inert — `_is_mesh_session()` requires a `mesh-` title, and there is no control server unless the bridge is running. It installs enabled for both paths so existing bridge deployments keep working; if you run the plugin path only, its settings below do not apply to your traffic.
 

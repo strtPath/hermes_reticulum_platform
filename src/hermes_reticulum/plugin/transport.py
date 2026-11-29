@@ -1082,8 +1082,30 @@ class ReticulumTransport:
     @staticmethod
     def _extract_inbound(message) -> tuple:
         """(source_hash, text) for the adapter's drain loop; (None, None)
-        to drop. Mirrors the bridge's inbound normalization."""
+        to drop. Mirrors the bridge's inbound normalization.
+
+        A message whose signature did not validate is dropped here, before
+        the ACL ever sees it. ``source_hash`` is an unauthenticated header
+        field — any sender can put any 16 bytes there — and LXMF only
+        *reports* the outcome of the signature check in
+        ``signature_validated``/``unverified_reason``; its router still
+        hands unverified messages to the delivery callback. Matching that
+        hash against the allowlist authenticates the sender only once the
+        hash is known to be bound to the key that signed the payload, so a
+        forged header would otherwise walk straight through the gate.
+        """
         try:
+            if not getattr(message, "signature_validated", False):
+                src = getattr(message, "source_hash", b"") or b""
+                src_hex = (
+                    src.hex() if isinstance(src, (bytes, bytearray)) else str(src)
+                )
+                logger.warning(
+                    "Dropping LXMF with unverified signature from %s (%s)",
+                    src_hex,
+                    getattr(message, "unverified_reason", None),
+                )
+                return (None, None)
             content = (
                 message.content_as_string()
                 if hasattr(message, "content_as_string")

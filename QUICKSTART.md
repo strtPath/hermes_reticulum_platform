@@ -168,6 +168,7 @@ If nothing announces, check in order: is `reticulum` in `plugins.enabled`? Is `R
 |---------|--------------|-----|
 | Platform missing from `hermes gateway status` | Plugin not in that home's `plugins.enabled`, or no `RETICULUM_DISPLAY_NAME` | Re-run `install.sh` naming the home (`--hermes-home <home>`; `install.sh --check` reports which homes are stale), or add both yourself; restart the gateway |
 | Message ignored, no reply | Sender not allowlisted (deny-by-default) | Add client hash to `HERMES_RETICULUM_ALLOWED_USERS` |
+| Allowlisted client rejected; log says `unverified signature` | The peer's identity is not in this node's store, so the signature could not be checked | Have the client announce on a path the gateway can hear (open Sideband, send once); the identity is then cached in `~/.reticulum/storage/identities` |
 | Client won't connect | No Reticulum path or blocked port | Check mesh peers, IP, port 37428, firewall, LoRa links |
 | Mesh floods with tiny status messages | Global `display.tool_progress` streaming onto a one-shot link | Set the per-platform overrides in step 3 |
 | LXMF identity error | Corrupted local identity store | Delete `~/.lxmf/storage` **only** if you can regenerate contacts |

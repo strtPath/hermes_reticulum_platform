@@ -427,6 +427,19 @@ class LXMFBridge:
     def _on_lxmf_message(self, message):
         """Callback for incoming LXMF messages (runs in RNS event loop thread)."""
         try:
+            # The source hash is a plain header field: any sender can put any
+            # 16 bytes there, and LXMF's router hands unverified messages to
+            # this callback anyway. The ACL matches on that hash, so a forged
+            # header would authenticate as an allowlisted peer. Drop unverified
+            # messages before anything reads the contents.
+            if not getattr(message, "signature_validated", False):
+                logger.warning(
+                    "Dropping LXMF with unverified signature from %s (%s)",
+                    RNS.prettyhexrep(message.source_hash),
+                    getattr(message, "unverified_reason", None),
+                )
+                return
+
             if hasattr(message, "content_as_string"):
                 content = message.content_as_string()
             else:
