@@ -465,6 +465,36 @@ class ReticulumTransport:
             f"{self.storage_path}/gateway_identity"
         )
 
+        # RNS refuses to register a second destination with the same hash.
+        # If an earlier connect attempt left this profile's delivery
+        # destination registered on a reused RNS singleton — a partially
+        # failed attempt, or a reconnect that rebuilt the LXMF layer — the
+        # fresh router's register call dies with
+        # KeyError('Attempt to register an already registered destination.'),
+        # and the gateway reconnect loop can never recover. The previous
+        # router instance is gone by now, so its destination must not stay
+        # registered: drop the stale entry before re-registering.
+        pub_hash = None
+        identity = self.identity
+        if identity is not None:
+            try:
+                pub_hash = RNS.Identity.full_hash(identity.get_public_key())
+            except Exception:
+                pub_hash = None
+        if isinstance(pub_hash, bytes):
+            for stale in [
+                d
+                for d in getattr(RNS.Transport, "destinations", [])
+                if getattr(d, "hash", None)
+                and d.hash == pub_hash[: len(d.hash)]
+            ]:
+                logger.warning(
+                    "deregistering stale delivery destination %s left by a "
+                    "previous connect on the reused RNS instance",
+                    RNS.hexrep(stale.hash, delimit=False),
+                )
+                RNS.Transport.deregister_destination(stale)
+
         self.destination = self.router.register_delivery_identity(
             self.identity,
             display_name=self.display_name,
@@ -488,19 +518,26 @@ class ReticulumTransport:
         # messages (the adapter drains them into its queue).
         self.router.register_delivery_callback(self._on_router_delivery)
 
-        # The transport thread is the stack lifecycle, and only the process
-        # that OWNS the RNS instance may start it. Attached to a shared
-        # instance the daemon already runs Transport, so starting it here
-        # re-registers its internal destinations and raises KeyError. The
-        # production bridge never starts it, for the same reason (spec
-        # section 11: do not fight the shared instance).
-        if not self.reticulum.is_connected_to_shared_instance:
-            RNS.Transport.start(self.reticulum)
-        else:
+        # The transport thread is the stack lifecycle. RNS >= 1.6 starts the
+        # transport daemon INSIDE RNS.Reticulum.__init__ itself (Reticulum.py
+        # calls RNS.Transport.start(self)); calling start() a second time
+        # re-creates the daemon's internal path/tunnel destinations and dies
+        # with KeyError('Attempt to register an already registered
+        # destination.') — the symptom that killed every embedded (no shared
+        # rnsd) deployment on first connect. Transport.owner is set by the
+        # first start, whoever performed it, so skip when the constructor
+        # already started it, and skip when attached to a shared instance
+        # (the daemon owns the thread there; the production bridge never
+        # starts it, for the same reason — spec section 11).
+        if self.reticulum is None:  # defensive; start() assigns it above
+            raise RuntimeError("start() lost its Reticulum instance")
+        if self.reticulum.is_connected_to_shared_instance:
             logger.info(
                 "Attached to a shared RNS instance; the daemon owns the "
                 "transport thread, so it is not started here"
             )
+        elif getattr(RNS.Transport, "owner", None) is not self.reticulum:
+            RNS.Transport.start(self.reticulum)
 
         self._started = True
 

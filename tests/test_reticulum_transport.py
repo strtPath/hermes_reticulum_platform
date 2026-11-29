@@ -1193,6 +1193,59 @@ class TestLifecycle:
         t.stop()
         assert holder.exit_calls == 1  # exit_handler fired exactly once
 
+    def test_constructor_started_transport_is_not_started_again(
+        self, fake_rns, tmp_path
+    ):
+        # RNS >= 1.6 runs Transport.start(self) inside RNS.Reticulum()'s
+        # constructor, which sets Transport.owner. Calling start() a second
+        # time re-creates the daemon's internal path/tunnel destinations and
+        # raises KeyError('Attempt to register an already registered
+        # destination.') — the symptom that killed embedded (no shared rnsd)
+        # deployments on first connect. start() must defer to the owner.
+        holder = FakeTransportHolder
+        t = self._make(tmp_path)
+        t.start()
+        started_instance = holder.started_with
+        assert started_instance is not None
+        fake_rns.Transport.owner = started_instance  # constructor started it
+        t.stop()
+        fake_rns.Transport.start = mock.Mock()
+        t.start()
+        fake_rns.Transport.start.assert_not_called()
+        assert t.is_running is True
+
+    def test_embedded_start_without_owner_still_starts_transport(
+        self, fake_rns, tmp_path
+    ):
+        # Older RNS (pre-1.6) does not start the daemon in the constructor;
+        # the owner guard must not strand an embedded stack that nobody has
+        # started yet.
+        holder = FakeTransportHolder
+        t = self._make(tmp_path)
+        t.start()
+        assert holder.started_with is not None
+        assert t.is_running is True
+
+    def test_stale_delivery_destination_is_dropped_before_reregistration(
+        self, fake_rns, tmp_path
+    ):
+        # A partially failed connect leaves the delivery destination
+        # registered on the reused RNS singleton. register_delivery_identity
+        # on the fresh router then dies with
+        # KeyError('Attempt to register an already registered destination.')
+        # and the reconnect loop never recovers — start() must deregister
+        # the stale entry first.
+        stale_hash = b"\xab" * 16  # placeholder hash (PII rule)
+        fake_rns.Identity.full_hash = mock.Mock(return_value=stale_hash)
+        fake_rns.hexrep = mock.Mock(return_value="ab" * 16)
+        stale = mock.Mock(hash=stale_hash)
+        fake_rns.Transport.destinations = [stale]
+        fake_rns.Transport.deregister_destination = mock.Mock()
+        t = self._make(tmp_path)
+        t.start()
+        fake_rns.Transport.deregister_destination.assert_called_once_with(stale)
+        assert t.is_running is True
+
 
 # ── Corrupt ratchet quarantine ────────────────────────────────────────
 

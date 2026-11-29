@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **Embedded (no shared `rnsd`) hosts can actually connect.** RNS >= 1.6
+  starts the transport daemon inside `RNS.Reticulum()` itself, so the
+  adapter's extra `Transport.start()` call re-registered the daemon's
+  internal destinations and died with
+  `KeyError('Attempt to register an already registered destination.')` on
+  first connect; the throw landed after the delivery destination had been
+  registered, so every retry collided on that stale entry instead.
+  `start()` now defers to whoever owns the transport and clears stale
+  delivery registrations before re-registering
+  (docs/mesh-bridge-findings-2026-11-29-embedded-double-transport-start.md).
+
 ### Added
 - **Behaviour settings in `config.yaml`** (card A7, PR #15): `display_name`
   and `announce_interval` under the platform's plugin config now reach the
