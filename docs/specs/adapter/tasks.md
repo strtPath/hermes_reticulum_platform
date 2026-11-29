@@ -43,6 +43,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A19 | License close-out per ADR-0002: pyproject still declares ranges (`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`) where the ADR decided exact pins, and the Reticulum License's field-of-use terms appear nowhere a user actually meets them — README's License section says only "MIT", install.sh never shows them, and the PyPI wheels carry no terms text. Vendoring audit 2026-11-21: zero RNS/LXMF source blobs across every committed path and object — re-runnable as `git log --remotes --name-only --pretty=format:` (paths only) or `git rev-list --objects --remotes`, each piped to the vendoring names grep spelled out in the acceptance list below → 0 — and across every local ref; keep it that way. | - | pins match uv.lock under `uv lock --check` plus a test; suite at the pinned pair with only the two named known reds; README and install.sh state the terms verbatim, test-grepped; both vendoring nets in the acceptance list below (content grep and names grep) stay empty | merged 2026-11-23 (PR #5, squash e75e6b0; senior GO 4/5 round 2, greptile 5/5; card landed 2026-11-21 in PR #4): pins applied as rns==1.6.1 / lxmf==1.3.1, terms in README + install.sh, both vendoring nets empty |
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
 | A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): build not started |
+| A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -1378,6 +1379,73 @@ started. Line references to `tasks.md` inside this card are coordinates as of de
 where they were measured. Evidence rows: `verification.md` § Card A21.
 
 
+## Card A23: embedded transport lifecycle, close the seams PR #20 left
+
+**Build:** Gate `start()` on `Transport._should_run`, pin the shared-instance
+`stop()` contract with a test, make the RNS fake match 1.6.1 (plain `Lock`,
+dotted `expand_name` that rejects dots, a constructor that starts the
+transport), and name the storage path in the stale-destination warning.
+
+**Spec basis:** §11 (do not fight the shared instance) for the shared-instance
+case. The rest is test honesty, the same class as A15/A20: a green suite that
+does not exercise the shape the pinned install actually produces. The card
+authors no spec text.
+
+These are the non-blocking follow-ups from the PR #20 senior review (GO 4/5,
+round 2, 2026-11-29). The code references below were measured at the squash
+commit `be69bd0` on dev.
+
+- `Transport.exit_handler` sets `_should_run = False` (`Transport.py:4980`)
+  and nothing in RNS ever sets it back. `start()` already refuses a foreign
+  `owner` and an unset `Transport.ready`, but a daemon stopped by the exit
+  handler keeps both set while its loops are dead, so a later `start()` would
+  pass both checks and report connected on a stack that processes nothing.
+- No test drives `stop()` with `is_connected_to_shared_instance = True`, which
+  is the desktop deployment shape. The embedded path is covered end to end;
+  the shared-instance contract (deregister only our destination, never call
+  the exit handler, leave the daemon alone) is not exercised anywhere.
+- Fake fidelity: `_FakeTransport.destinations_lock` is a
+  `threading.RLock()` where RNS uses a plain `Lock` (`Transport.py:288`). The
+  sweep is deadlock-safe only because it deregisters outside the lock; with a
+  reentrant lock a future edit could move the deregistration inside the block,
+  pass the suite, and deadlock in RNS. `_FakeDestination.expand_name` joins
+  names with `"/"` and validates nothing, while RNS joins with `"."` and
+  raises `ValueError` on a dot in the app name or any aspect
+  (`Destination.py:98-112`). `_make_ret` never calls `Transport.start`, so
+  every lifecycle test except the constructor-started one runs against an
+  owner-less transport shape that the pinned 1.6.1 never produces.
+- `_drop_stale_delivery_destination`'s warning does not name the storage path,
+  so on a multi-profile host sharing one log the swept destination cannot be
+  attributed to a profile.
+
+**Blocked by:** nothing.
+
+**Acceptance:**
+
+1. Given `Transport._should_run` is False (an exit handler ran in this
+   process), When `start()` runs, Then it raises and names the restart remedy,
+   and the message is pinned by a test. Red at `be69bd0`, where `start()`
+   reports connected.
+2. Given a shared-instance client (`is_connected_to_shared_instance` True),
+   When the adapter stops and starts again, Then `stop()` deregisters only its
+   own delivery destination, never calls `Transport.exit_handler`, and the
+   shared transport keeps `owner`/`ready` untouched.
+3. Given the test fakes, Then `destinations_lock` is a non-reentrant lock,
+   `expand_name` joins with `"."` and raises on a dotted app name or aspect
+   (mirroring `Destination.py:98-112`), and the fake `Reticulum` constructor
+   calls `Transport.start`, so the lifecycle tests run against the 1.6.1 shape
+   by construction rather than by pre-setting `owner`.
+4. Given an isolated storage path, Then the stale-destination warning names it
+   (asserted on the log record), so a multi-profile host can attribute a sweep.
+5. Nit batch: QUICKSTART's "(this PR)" reference is replaced with the PR
+   number that carries the fix, and the fake's `self.hash = self.hash(...)`
+   is renamed so it stops reading as self-assignment.
+6. Full suite unchanged from `be69bd0` (734 passed, 4 skipped, the known
+   `test_tool_emoji` parity drift) except for the new tests.
+
+**Status:** open, proposed 2026-11-29, from PR #20 senior round 2 (GO 4/5).
+Build not started.
+
 ## Branch and PR workflow
 
 - `dev` is the integration branch every card merges into (squash; see PRs #13-18).
@@ -1390,5 +1458,13 @@ where they were measured. Evidence rows: `verification.md` § Card A21.
 - No card merges while a blocked-by card is unmerged.
 - Spec, code, and skill update together per card, except pure planning rounds (spec + skill
   only) - the standing peer rule.
+- No implementation before the card is ruled. A card lands in this file first, and the
+  operator rules on the open decisions it names. Senior review of the card happens when the
+  operator asks for one: review runs cost real time and tokens, so they are never dispatched
+  unprompted. Code starts after that, and builds to the card's acceptance list.
+- Implementation runs in a fresh session. Do not write code in the session that drafted or
+  reviewed the card: old assumptions carry over, long contexts get compressed and start
+  inventing, and the review trail stops matching the diff. Open a clean session, read the
+  card, and build to it.
 
 ---
