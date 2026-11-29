@@ -158,11 +158,13 @@ def _fixture_user_config() -> str:
 
 
 # ``installer_env`` needs a session tmp for pip's cache before the fixture
-# graph starts; bind it from each fixture's tmp_path_factory as soon as one
-# is available (pip only ever writes the cache dir we point it at).
-_SESSION_TMP = Path(tempfile.gettempdir())
+# graph starts. An autouse session fixture binds it from tmp_path_factory on
+# every run — the old module-global fallback silently used the system temp
+# dir whenever a single test ran alone.
+_SESSION_TMP = Path(tempfile.gettempdir())  # always rebound below
 
 
+@pytest.fixture(scope="session", autouse=True)
 def _bind_session_tmp(tmp_path_factory):
     global _SESSION_TMP
     _SESSION_TMP = Path(tmp_path_factory.getbasetemp())
@@ -176,7 +178,6 @@ def profile_install(tmp_path_factory):
     """Rows 1, 2, 7, 8: one profile-home install with a pre-existing default
     home whose plugins/ dir existed beforehand (the untouched-directory
     assertion then proves something about a directory that existed)."""
-    _bind_session_tmp(tmp_path_factory)
     home = tmp_path_factory.mktemp("row1-home")
     default_plugins = home / ".hermes" / "plugins"
     (default_plugins / "reticulum").mkdir(parents=True)
@@ -210,7 +211,6 @@ def profile_install(tmp_path_factory):
 def default_install(tmp_path_factory):
     """Row 4: no flag, no env — the D-2 back-compat run. Also records the
     checkout venv's stat before/after (must not be executed or created)."""
-    _bind_session_tmp(tmp_path_factory)
     home = tmp_path_factory.mktemp("row4-home")
     venv = home / "venv"
 
@@ -223,11 +223,15 @@ def default_install(tmp_path_factory):
 
     stat_before = venv_stat()
     proc = run_installer(home, "--no-service", "--venv", venv)
+    stat_after = venv_stat()
     return {
         "home": home,
         "venv": venv,
         "proc": proc,
-        "venv_unchanged": venv_stat() == stat_before,
+        # None on a fresh checkout: the pin then proves the run never
+        # CREATED ${SCRIPT_DIR}/venv rather than comparing two Nones.
+        "venv_before": stat_before,
+        "venv_after": stat_after,
     }
 
 
@@ -237,7 +241,6 @@ def root_tree(tmp_path_factory):
     per --check case. Root home + p2 (marker mutated stale) + p3 (plugin dir
     removed) + p4 (marker removed) + a profiles/.deleted tombstone holding a
     deliberately stale marker that --check must never read."""
-    _bind_session_tmp(tmp_path_factory)
     home = tmp_path_factory.mktemp("row6-home")
     root = home / ".hermes"
     root.mkdir()
@@ -261,6 +264,14 @@ def root_tree(tmp_path_factory):
         root / "profiles" / "p3-removed-reticulum"
     )
     (root / "profiles" / "p4" / "plugins" / "reticulum" / "venv_path.txt").unlink()
+    p5 = root / "profiles" / "p5"
+    p5.mkdir()
+    installs["p5"] = run_installer(
+        home, "--no-service", "--hermes-home", p5, "--venv", home / "venv"
+    )
+    # A zero-byte marker is a real drift state: the shim reads zero roots and
+    # registers nothing, yet every line of it is vacuously "current".
+    (p5 / "plugins" / "reticulum" / "venv_path.txt").write_text("", encoding="utf-8")
     tomb = root / "profiles" / ".deleted"
     (tomb / "plugins" / "reticulum").mkdir(parents=True)
     (tomb / "plugins" / "reticulum" / "venv_path.txt").write_text(
@@ -340,7 +351,6 @@ def test_row03_user_config_values_survive_at_value_level(tmp_path_factory):
     """Row 3: an existing approvals.timeout and an unrelated plugin survive
     (value level); no duplicate top-level key; exit 0. Asserted with the
     system python3, not the fixture venv's PyYAML (foreign-ABI risk)."""
-    _bind_session_tmp(tmp_path_factory)
     home = tmp_path_factory.mktemp("row3-home")
     target = home / ".hermes" / "profiles" / "p9"
     target.mkdir(parents=True)
@@ -394,21 +404,30 @@ def test_row04_no_flag_default_run_back_compat(default_install):
     assert (hermes / "plugins" / "mesh-tool-gate").is_dir()
     text = (hermes / "config.yaml").read_text(encoding="utf-8")
     assert "mesh-tool-gate" in text and "timeout: 900" in text
-    # Static reads of :22/:110 — the default venv location stays checkout-
-    # scoped, and this run neither created nor touched ${SCRIPT_DIR}/venv.
+    # Static reads of the VENV_DIR assignment and creation lines — the
+    # default venv location stays checkout-scoped. The run pin is two-sided:
+    # with a ${SCRIPT_DIR}/venv present it must be byte-identical after;
+    # on a fresh checkout (None before) the run must never CREATE it.
     script = INSTALL.read_text(encoding="utf-8")
     assert 'VENV_DIR="${SCRIPT_DIR}/venv"' in script
     assert '"$PYTHON" -m venv "$VENV_DIR"' in script
-    assert d["venv_unchanged"], "the run touched the checkout's default venv"
+    if d["venv_before"] is None:
+        assert d["venv_after"] is None, (
+            "the run created the checkout's default venv on a fresh checkout"
+        )
+    else:
+        assert d["venv_after"] == d["venv_before"], (
+            "the run touched the checkout's default venv"
+        )
 
 
-def test_row05_resolution_matrix(root_tree):
+def test_row05_resolution_matrix(root_tree, tmp_path_factory):
     """Row 5: env target wins over default; nonexistent named home refused;
     env-named default created on a fresh box; profiles-container refused;
-    a home merely containing profiles/ accepted; flag beats env."""
+    a home merely containing profiles/ accepted; flag beats env; trailing
+    slash spellings resolve to the same home everywhere."""
     # (a) HERMES_HOME=<tmp>/alt (existing) -> target is alt; no .hermes made.
-    home = _SESSION_TMP / "row5-alt"
-    home.mkdir()
+    home = tmp_path_factory.mktemp("row5-alt-home")
     alt = home / "alt"
     alt.mkdir()
     proc = run_installer(
@@ -417,11 +436,10 @@ def test_row05_resolution_matrix(root_tree):
     )
     assert proc.returncode == 0, out_of(proc)
     assert (alt / "plugins" / "reticulum").is_dir()
-    assert not (home / ".hermes").exists(), ":205 mkdir did not follow the selected home"
+    assert not (home / ".hermes").exists(), "the default-home mkdir must follow the selected home"
 
     # (b) HERMES_HOME=${HOME}/.hermes on a fresh box -> created, not refused.
-    home2 = _SESSION_TMP / "row5-fresh"
-    home2.mkdir()
+    home2 = tmp_path_factory.mktemp("row5-fresh-home")
     proc2 = run_installer(
         home2, "--no-service", "--venv", home2 / "venv",
         env_extra={"HERMES_HOME": str(home2 / ".hermes")},
@@ -430,8 +448,7 @@ def test_row05_resolution_matrix(root_tree):
     assert (home2 / ".hermes" / "plugins" / "reticulum").is_dir()
 
     # (c) nonexistent named home refused by name, creates nothing.
-    home3 = _SESSION_TMP / "row5-refuse"
-    home3.mkdir()
+    home3 = tmp_path_factory.mktemp("row5-refuse-home")
     missing = home3 / "no-such-dir"
     proc3 = run_installer(
         home3, "--no-service", "--hermes-home", missing, "--venv", home3 / "venv"
@@ -454,10 +471,13 @@ def test_row05_resolution_matrix(root_tree):
         "--venv", home3 / "venv2",
     )
     assert proc4.returncode != 0
-    assert "profiles" in out_of(proc4)
+    # Pin the refusal by its reason, not by the substring "profiles" — that
+    # word appears in ordinary install chatter and would survive a wrong
+    # refusal (or a plain nonexistent-path error).
+    assert "profiles container" in out_of(proc4)
 
     # (f) flag beats env: both named, both existing -> the flag home installed.
-    home5 = _SESSION_TMP / "row5-precedence"
+    home5 = tmp_path_factory.mktemp("row5-precedence-home")
     flag_home = home5 / "flag-home"
     env_home = home5 / "env-home"
     flag_home.mkdir(parents=True)
@@ -470,6 +490,24 @@ def test_row05_resolution_matrix(root_tree):
     assert (flag_home / "plugins" / "reticulum").is_dir()
     assert (flag_home / "config.yaml").is_file()
     assert not (env_home / "plugins").exists()
+
+    # (g) spelling normalization: HERMES_HOME=<alt>/ (what tab completion
+    # appends) is the same home; it must resolve, install, and ECHO as one
+    # normalized spelling.
+    home6 = tmp_path_factory.mktemp("row5-slash-home")
+    alt6 = home6 / "alt6"
+    alt6.mkdir()
+    proc6 = run_installer(
+        home6, "--no-service", "--venv", home6 / "venv",
+        env_extra={"HERMES_HOME": f"{alt6}/"},
+    )
+    assert proc6.returncode == 0, out_of(proc6)
+    assert (alt6 / "plugins" / "reticulum").is_dir()
+    assert not (home6 / ".hermes").exists()
+    assert f"Hermes home (named): {alt6}\n" in proc6.stdout, (
+        "the echo must name the resolved (normalized) home"
+    )
+    assert f"{alt6}/\n" not in proc6.stdout
 
 
 def test_row06_check_drift_report(root_tree):
@@ -490,6 +528,8 @@ def test_row06_check_drift_report(root_tree):
     assert str(p3) in out and "not installed" in out
     p4 = d["root"] / "profiles" / "p4"
     assert str(p4) in out and "broken install" in out
+    p5 = d["root"] / "profiles" / "p5"
+    assert str(p5) in out and "empty venv_path.txt" in out
     assert ".deleted" not in out, "tombstone must produce no output line"
     # All three stated limitations.
     assert "outside this ROOT" in out
@@ -529,8 +569,27 @@ def test_row06_check_drift_report(root_tree):
     )
     assert fix.returncode == 0, out_of(fix)
     recheck = run_installer(d["home"], "--check", d["root"])
-    # p2 is green now; remaining nonzero can only come from p4 (broken marker).
+    # p2 is green now; the exit stays nonzero on p4's missing marker and
+    # p5's empty one — the code is part of the contract, not a suggestion.
+    assert recheck.returncode != 0
     assert str(p2) not in out_of(recheck)
+
+
+def test_row06b_never_installed_profile_reported_on_green_tree(tmp_path_factory):
+    """Row 6(b), isolated: on an otherwise-green tree a profile home that was
+    never installed must print the informational line (silence read as
+    'nothing to see') without failing the exit code."""
+    home = tmp_path_factory.mktemp("row6b-home")
+    stubs = home / "stubs"
+    log = home / "pip.log"
+    _make_stub(stubs, "pip", log)
+    proc = run_installer(home, "--global", "--no-service", path_prefix=(stubs,))
+    assert proc.returncode == 0, out_of(proc)
+    (home / ".hermes" / "profiles" / "never").mkdir(parents=True)
+    check = run_installer(home, "--check", home / ".hermes")
+    assert check.returncode == 0, out_of(check)
+    assert "adapter not installed" in out_of(check)
+    assert "profiles/never" in out_of(check)
 
 
 def test_row07_write_allow_set_guard(profile_install):
@@ -577,7 +636,6 @@ def test_row10_service_skipped_for_non_default_home(tmp_path_factory):
     """Row 10 (D-6): non-default home skips the service step with the named
     skip line in --service AND auto mode, stub systemctl never invoked; the
     resolved default named via the flag is NOT skipped."""
-    _bind_session_tmp(tmp_path_factory)
     home = tmp_path_factory.mktemp("row10-home")
     stubs = home / "stubs"
     log = home / "systemctl.log"
@@ -619,6 +677,19 @@ def test_row10_service_skipped_for_non_default_home(tmp_path_factory):
     assert "Skipping systemd service" not in out_of(proc3)
     assert (home / ".config" / "systemd" / "user" / "hermes-reticulum.service").is_file()
 
+    # Spelling variants of the resolved default are the resolved default:
+    # "${default}/" is what tab completion appends and "${default}/." is the
+    # same directory spelled long — neither may fall into the skip branch.
+    for spelling in (f"{default_home}/", f"{default_home}/."):
+        before = len(_stub_log(log))
+        proc4 = run_installer(
+            home, "--service", "--hermes-home", spelling, "--venv", home / "venv",
+            path_prefix=(stubs,),
+        )
+        assert proc4.returncode == 0, out_of(proc4)
+        assert "Skipping systemd service" not in out_of(proc4), spelling
+        assert len(_stub_log(log)) > before, f"systemctl never invoked for {spelling}"
+
 
 def test_row11_docs_generalised_to_the_selected_home():
     """Row 11 (D-7): profile section, generalised default-home references,
@@ -653,7 +724,6 @@ def test_row12_global_marker_lists_only_used_roots(tmp_path_factory):
     """Row 12: --global (no --venv, stub pip) writes a marker with no venv
     line; --check on that home reads green; no mode other than venv can put
     a venv root in the marker."""
-    _bind_session_tmp(tmp_path_factory)
     home = tmp_path_factory.mktemp("row12-home")
     stubs = home / "stubs"
     log = home / "pip.log"
@@ -680,6 +750,8 @@ def test_row12_global_marker_lists_only_used_roots(tmp_path_factory):
 
 def test_row13_help_and_usage_list_new_flags():
     """Row 13: --help and the usage banner both list --hermes-home --check."""
+    # HOME=/tmp is deliberate and exempt: --help exits before the resolution
+    # block, writes nothing under HOME, and names no real home from a test.
     proc = run_installer(Path("/tmp"), "--help")
     assert proc.returncode == 0, out_of(proc)
     out = out_of(proc)

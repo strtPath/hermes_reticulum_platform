@@ -10,7 +10,8 @@ The Hermes gateway does **not** carry a copy of the adapter. What lives in
 `plugins/reticulum/` under the home you installed into (default install:
 `~/.hermes`) is a thin shim (`__init__.py`, `plugin.yaml`,
 `venv_path.txt`). At gateway start the shim reads `venv_path.txt` — written by
-`install.sh` with two roots, the repo venv and the repo `src/` — and prepends to
+`install.sh` with the roots that mode actually uses — a venv install writes the
+repo venv and the repo `src/`, a `--global` install writes `src/` only — and prepends to
 `sys.path` whichever root actually contains the `hermes_reticulum` package, plus the
 venv's `site-packages` (where RNS/LXMF live). The adapter is then imported **live from
 this checkout**.

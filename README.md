@@ -90,7 +90,7 @@ bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
 
 Precedence is `--hermes-home` flag > `HERMES_HOME` env > default home. The checkout's `venv/` and `src/` are shared across homes; each install writes that home's plugin shims, `venv_path.txt`, `mesh-tool-gate` copy and `plugins.enabled` entries. A named home that does not exist is refused by name (a typo'd home would bless a green install no gateway ever reads); the default home is still created when missing.
 
-`bash install.sh --check [ROOT]` is a read-only drift report: it lists every installed home under a root (default `$HOME/.hermes`, including its `profiles/`) and flags markers whose roots no longer exist. It never writes; run it after every install to confirm which homes point at this checkout.
+`bash install.sh --check [ROOT]` is a read-only drift report: it lists every installed home under a root (default `$HERMES_HOME` if set, else `$HOME/.hermes`, including its `profiles/`) and flags markers whose roots no longer exist or are empty. It never writes; run it after every install to confirm which homes point at this checkout.
 
 Operator caution: a re-run rewrites the venv the live gateway is importing the adapter from (`install.sh` runs `pip install -e` into the repo venv), so run installs and `--check` outside live turns; the gateway restart that follows ends the live session — in-flight chats end, pick the moment. The installer also skips enabling the archived standalone-bridge systemd unit for any non-default home, and prints a skip line saying why.
 

@@ -128,13 +128,22 @@ if [[ -n "$CHECK_MODE" ]]; then
     _check_home() {
         local h="$1"
         if [[ ! -d "$h/plugins/reticulum" ]]; then
-            if [[ -d "$h/plugins" ]]; then
-                echo "  ○ adapter not installed: $h (plugins/ exists, plugins/reticulum/ does not)"
-            fi
+            # No guard on plugins/ itself: a home that has no plugins/ at
+            # all is the same informational fact for the operator, and
+            # silence there read as "nothing to see" on a never-installed
+            # profile.
+            echo "  ○ adapter not installed: $h (no plugins/reticulum/ under it)"
             return 0
         fi
         if [[ ! -f "$h/plugins/reticulum/venv_path.txt" ]]; then
             echo "  ✗ broken install: $h has plugins/reticulum/ but no venv_path.txt — re-run: install.sh --hermes-home $h"
+            return 1
+        fi
+        if [[ ! -s "$h/plugins/reticulum/venv_path.txt" ]]; then
+            # A zero-byte marker passes a line-by-line staleness read as
+            # green while the shim finds no roots and registers nothing:
+            # green check, dead adapter.
+            echo "  ✗ empty venv_path.txt in $h — the shim reads no roots and registers nothing; re-run: install.sh --hermes-home $h"
             return 1
         fi
         local bad=0 line
@@ -172,12 +181,25 @@ fi
 # Precedence: --hermes-home flag > $HERMES_HOME env > ${HOME}/.hermes. A named
 # (flag/env) home must already exist — a typo must not fabricate a home no
 # gateway reads; the default home may be created by the install as before.
-HERMES_HOME_DEFAULT="${HOME}/.hermes"
+# Tab completion appends a trailing slash and "X/." is one directory spelled
+# two ways; comparing the raw spellings made --hermes-home "$HOME/.hermes/"
+# look like a non-default home, so the service-skip and the next-steps .env
+# pointer resolved wrong (D-1/D-6 resolved-value rule). Normalise once at
+# resolution: every comparison, marker and echo below sees one spelling.
+_normalize_home() {
+    local p="$1"
+    while [[ "$p" == */ || "$p" == */. ]]; do
+        if [[ "$p" == */ ]]; then p="${p%/}"; else p="${p%/.}"; fi
+    done
+    [[ -n "$p" ]] || p="/"
+    printf '%s\n' "$p"
+}
+HERMES_HOME_DEFAULT="$(_normalize_home "${HOME}/.hermes")"
 if [[ -n "$HERMES_HOME_FLAG" ]]; then
-    HERMES_HOME_TARGET="$HERMES_HOME_FLAG"
+    HERMES_HOME_TARGET="$(_normalize_home "$HERMES_HOME_FLAG")"
     HERMES_HOME_NAMED="yes"
 elif [[ -n "${HERMES_HOME:-}" ]]; then
-    HERMES_HOME_TARGET="$HERMES_HOME"
+    HERMES_HOME_TARGET="$(_normalize_home "$HERMES_HOME")"
     HERMES_HOME_NAMED="yes"
 else
     HERMES_HOME_TARGET="$HERMES_HOME_DEFAULT"
