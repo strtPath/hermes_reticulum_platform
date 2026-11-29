@@ -33,8 +33,12 @@ class _Clock:
 
 
 def _logger(window=60.0, max_sources=None, max_lines=None):
-    """Omitted bounds fall through to the production defaults, so the flood
-    tests fail if the shipped budget is ever raised."""
+    """Omitted bounds fall through to the production defaults.
+
+    The flood tests assert against ``DropLogger.MAX_LINES_PER_WINDOW`` *and*
+    against a magnitude cap, so raising the shipped budget fails them instead
+    of moving the goalposts with the code.
+    """
     recorder = _Recorder()
     clock = _Clock()
     kwargs = {}
@@ -52,7 +56,17 @@ def test_first_drop_is_logged_immediately_with_hash_and_reason():
     assert len(rec.lines) == 1
     assert "a" * 32 in rec.lines[0]
     assert "unverified signature" in rec.lines[0]
-    assert "(2)" in rec.lines[0]
+    assert "SIGNATURE_INVALID" in rec.lines[0]
+
+
+def test_a_missing_source_hash_reads_the_same_on_both_paths():
+    """The plugin and the bridge used to print '' and 'None' for the same gap."""
+    first, rec_a, _ = _logger()
+    first.drop(None, 2)
+    second, rec_b, _ = _logger()
+    second.drop(b"", 2)
+    assert " from unknown " in rec_a.lines[0], rec_a.lines
+    assert " from unknown " in rec_b.lines[0], rec_b.lines
 
 
 def test_repeats_inside_the_window_are_counted_not_logged():
@@ -71,8 +85,9 @@ def test_the_suppressed_count_appears_once_the_window_turns():
         log.drop("a" * 32, 2)      # suppressed, counted
     clock.now += 60.0
     log.drop("a" * 32, 2)          # window turned: reports the 9
-    assert len(rec.lines) == 2
-    assert "9 more" in rec.lines[1]
+    assert len(rec.lines) == 3
+    assert any(line.startswith("Suppressed 9 more") for line in rec.lines)
+    assert "9 more" in rec.lines[-1]
 
 
 def test_each_source_gets_its_own_line_within_the_budget():
@@ -94,6 +109,10 @@ def test_rotating_hashes_cannot_exceed_the_line_budget():
         log.drop(f"{i:032x}", 2)
     assert len(rec.lines) == DropLogger.MAX_LINES_PER_WINDOW
     assert log._lines == DropLogger.MAX_LINES_PER_WINDOW
+    # The equality alone is magnitude-blind: raising the constant to 5,000
+    # would satisfy it while the docs still promise ten. The ceiling is the
+    # operator promise, so it is pinned here too.
+    assert DropLogger.MAX_LINES_PER_WINDOW <= 20, "the budget is the operator promise"
 
 
 def test_map_is_bounded_under_a_flood_of_distinct_hashes():
@@ -115,8 +134,44 @@ def test_a_flood_is_reported_to_the_operator_when_the_window_turns():
 
     clock.now += 60.0
     log.drop(f"{99:032x}", 2)      # turns the window: summary + this line
-    assert any("Suppressed 17 more" in line for line in rec.lines), rec.lines
-    assert any("distinct sources" in line for line in rec.lines)
+    summaries = [line for line in rec.lines if line.startswith("Suppressed")]
+    assert len(summaries) == 1, rec.lines
+    assert "Suppressed 17 more" in summaries[0]
+    assert "17 distinct sources" in summaries[0]
+
+
+def test_the_summary_counts_packets_not_source_windows():
+    """5,000 packets from one suppressed hash must not read as one drop.
+
+    The per-source repeat counter never reaches the summary when the budget
+    stays saturated, so the suppressed total has to count packets.
+    """
+    log, rec, clock = _logger(max_lines=1)
+    log.drop("a" * 32, 2)                       # the one line this window allows
+    for _ in range(5_000):
+        log.drop("b" * 32, 2)                   # same source, never logged
+    clock.now += 60.0
+    log.drop("c" * 32, 2)                       # turns the window
+
+    summaries = [line for line in rec.lines if line.startswith("Suppressed")]
+    assert len(summaries) == 1, rec.lines
+    assert "Suppressed 5000 more" in summaries[0], summaries
+    assert "1 distinct source" in summaries[0]
+
+
+def test_the_summary_says_at_least_when_the_source_map_is_capped():
+    """A cap printed as an exact number understates the attack."""
+    log, rec, clock = _logger(max_lines=1, max_sources=8)
+    log.drop("a" * 32, 2)
+    for i in range(5_000):
+        log.drop(f"{i:032x}", 2)                # all distinct, all suppressed
+    clock.now += 60.0
+    log.drop("f" * 32, 2)
+
+    summaries = [line for line in rec.lines if line.startswith("Suppressed")]
+    assert len(summaries) == 1, rec.lines
+    assert "Suppressed 5000 more" in summaries[0]
+    assert "at least 8 distinct sources" in summaries[0], summaries
 
 
 def test_sources_are_tracked_independently_of_reason():

@@ -438,11 +438,10 @@ class LXMFBridge:
             # header would authenticate as an allowlisted peer. Drop unverified
             # messages before anything reads the contents.
             if not getattr(message, "signature_validated", False):
-                src = getattr(message, "source_hash", None)
-                src_hex = (
-                    src.hex() if isinstance(src, (bytes, bytearray)) else str(src)
+                _drop_log.drop(
+                    getattr(message, "source_hash", None),
+                    getattr(message, "unverified_reason", None),
                 )
-                _drop_log.drop(src_hex, getattr(message, "unverified_reason", None))
                 return
 
             if hasattr(message, "content_as_string"):

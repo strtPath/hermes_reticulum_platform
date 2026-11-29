@@ -47,10 +47,13 @@ the content or consults the ACL:
 so the object is False only because `__init__` set it that way, `:173`. The gate
 reads the attribute with a False default, which is why it holds either way.)
 The drop logs at WARNING through `core/drop_log.py`: one line per source per
-window inside an overall budget of ten lines a window, with a suppressed count
-and a summary when the window turns. Both bounds are needed — a sender varies
-the 16 header bytes it controls, so per-source throttling alone still costs one
-line per packet.
+window inside an overall budget of ten drop lines plus one flood summary per
+window, and every suppressed *packet* is counted (not every source, which would
+report a 5,000-packet flood as one drop). The summary is carried by the first
+drop of the next window — there is no timer, so a flood that stops dead leaves
+its last window's count unprinted. Both bounds are needed: a sender varies the
+16 header bytes it controls, so per-source throttling alone still costs one line
+per packet.
 
 ## What operators will notice
 
@@ -89,6 +92,10 @@ Consequences, both documented in README and QUICKSTART:
   does not buy you freshness. For an agent that executes commands, an old signed
   command relayed again is inside the trust boundary; timestamp/expiry checks
   would be a separate feature, not a property of this gate.
+- **The budget is first-come.** Under a sustained flood the ten named lines are
+  taken at the top of each window, so one specific peer's hash may never be
+  named even though its drops are happening; the summary still reports the
+  suppressed total, and says "at least" when its source count is capped.
 - **The ACL authorises an identity, not a human.** After this fix "allowed"
   means "signed by the key behind this hash", which is what an allowlist can
   honestly promise.

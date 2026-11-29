@@ -70,6 +70,32 @@ class _VerifiedMessage:
 # ── plugin transport (the gateway adapter path) ─────────────────────────
 
 
+class _DropRecorder:
+    def __init__(self):
+        self.lines = []
+
+    def warning(self, fmt, *args):
+        self.lines.append(fmt % args)
+
+
+@pytest.fixture(autouse=True)
+def drops(monkeypatch):
+    """Keep the plugin path's module-level DropLogger out of every test.
+
+    It remembers sources for 60 s, so without this any test that drops the
+    same hash would inherit the state of the test before it (the trap that
+    made the bridge test a hostage in the previous round), and the suite would
+    litter the real singleton.
+    """
+    from hermes_reticulum.plugin import transport as transport_module
+
+    recorder = _DropRecorder()
+    monkeypatch.setattr(
+        transport_module, "_drop_log", DropLogger(recorder, clock=lambda: 0.0)
+    )
+    return recorder
+
+
 def test_forged_source_hash_is_dropped_before_the_acl():
     from hermes_reticulum.plugin.transport import ReticulumTransport
 
@@ -134,24 +160,15 @@ def test_forged_message_never_reaches_the_agent():
     ]
 
 
-def test_drop_is_logged_with_the_reason(monkeypatch):
+def test_drop_is_logged_with_the_reason(drops):
     """An operator must be able to see the drop and why it happened."""
-    from hermes_reticulum.plugin import transport as transport_module
+    from hermes_reticulum.plugin.transport import ReticulumTransport
 
-    seen = []
-    monkeypatch.setattr(
-        transport_module,
-        "_drop_log",
-        type(
-            "D",
-            (),
-            {"drop": staticmethod(lambda src, reason: seen.append((src, reason)))},
-        )(),
-    )
+    ReticulumTransport._extract_inbound(_ForgedMessage())
 
-    transport_module.ReticulumTransport._extract_inbound(_ForgedMessage())
-
-    assert seen == [(ALLOWED, SIGNATURE_INVALID)]
+    assert len(drops.lines) == 1
+    assert ALLOWED in drops.lines[0]
+    assert "SIGNATURE_INVALID" in drops.lines[0]
 
 
 # ── the real library: the packet format and the flag it sets ────────────
