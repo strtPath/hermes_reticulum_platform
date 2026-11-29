@@ -465,35 +465,16 @@ class ReticulumTransport:
             f"{self.storage_path}/gateway_identity"
         )
 
-        # RNS refuses to register a second destination with the same hash.
-        # If an earlier connect attempt left this profile's delivery
-        # destination registered on a reused RNS singleton — a partially
-        # failed attempt, or a reconnect that rebuilt the LXMF layer — the
-        # fresh router's register call dies with
+        # RNS refuses to register a second destination with the same hash
+        # (Transport.register_destination raises KeyError for any duplicate
+        # IN destination). If an earlier connect attempt left this profile's
+        # delivery destination registered on the reused RNS singleton — a
+        # partially failed attempt, or a reconnect that rebuilt the LXMF
+        # layer — the fresh router's register call dies with
         # KeyError('Attempt to register an already registered destination.'),
-        # and the gateway reconnect loop can never recover. The previous
-        # router instance is gone by now, so its destination must not stay
-        # registered: drop the stale entry before re-registering.
-        pub_hash = None
-        identity = self.identity
-        if identity is not None:
-            try:
-                pub_hash = RNS.Identity.full_hash(identity.get_public_key())
-            except Exception:
-                pub_hash = None
-        if isinstance(pub_hash, bytes):
-            for stale in [
-                d
-                for d in getattr(RNS.Transport, "destinations", [])
-                if getattr(d, "hash", None)
-                and d.hash == pub_hash[: len(d.hash)]
-            ]:
-                logger.warning(
-                    "deregistering stale delivery destination %s left by a "
-                    "previous connect on the reused RNS instance",
-                    RNS.hexrep(stale.hash, delimit=False),
-                )
-                RNS.Transport.deregister_destination(stale)
+        # and the gateway reconnect loop can never recover. Drop the stale
+        # entry before re-registering.
+        self._drop_stale_delivery_destination()
 
         self.destination = self.router.register_delivery_identity(
             self.identity,
@@ -520,24 +501,41 @@ class ReticulumTransport:
 
         # The transport thread is the stack lifecycle. RNS >= 1.6 starts the
         # transport daemon INSIDE RNS.Reticulum.__init__ itself (Reticulum.py
-        # calls RNS.Transport.start(self)); calling start() a second time
-        # re-creates the daemon's internal path/tunnel destinations and dies
-        # with KeyError('Attempt to register an already registered
-        # destination.') — the symptom that killed every embedded (no shared
-        # rnsd) deployment on first connect. Transport.owner is set by the
-        # first start, whoever performed it, so skip when the constructor
-        # already started it, and skip when attached to a shared instance
-        # (the daemon owns the thread there; the production bridge never
-        # starts it, for the same reason — spec section 11).
-        if self.reticulum is None:  # defensive; start() assigns it above
-            raise RuntimeError("start() lost its Reticulum instance")
-        if self.reticulum.is_connected_to_shared_instance:
+        # calls RNS.Transport.start(self) unconditionally); calling start() a
+        # second time re-creates the daemon's internal path/tunnel
+        # destinations and dies with KeyError('Attempt to register an
+        # already registered destination.') — the symptom that killed every
+        # embedded (no shared rnsd) deployment on first connect.
+        # Transport.start() is not idempotent, so never call it on a guess:
+        # start only when nobody owns the transport yet, and refuse to report
+        # "connected" over a daemon that is not actually running.
+        reticulum = self.reticulum
+        assert reticulum is not None  # assigned in both branches above
+        if reticulum.is_connected_to_shared_instance:
             logger.info(
                 "Attached to a shared RNS instance; the daemon owns the "
                 "transport thread, so it is not started here"
             )
-        elif getattr(RNS.Transport, "owner", None) is not self.reticulum:
-            RNS.Transport.start(self.reticulum)
+        else:
+            owner = getattr(RNS.Transport, "owner", None)
+            if owner is not None and owner is not reticulum:
+                raise RuntimeError(
+                    "RNS Transport is already owned by another instance; "
+                    "Transport.start() is not idempotent, so it cannot be "
+                    "restarted here — restart the gateway process"
+                )
+            if owner is None:
+                RNS.Transport.start(reticulum)
+            if not getattr(RNS.Transport, "ready", False):
+                # A start that died partway leaves owner set and ready unset.
+                # Proceeding would report "connected" on a stack that never
+                # finished starting, and RNS has no stop/re-arm path, so the
+                # process cannot recover in place.
+                raise RuntimeError(
+                    "RNS Transport is not ready (an earlier start did not "
+                    "complete); this process cannot recover in place — "
+                    "restart the gateway"
+                )
 
         self._started = True
 
@@ -685,27 +683,73 @@ class ReticulumTransport:
             except OSError:
                 logger.exception("Failed to inspect LXMF ratchet %s", path)
 
-    def stop(self) -> None:
-        """Stop the stack. Safe before start and safe to call twice.
+    def _drop_stale_delivery_destination(self) -> None:
+        """Deregister this profile's delivery destination if a dead attempt
+        left it registered on the process-wide RNS transport.
 
-        Teardown mirrors the RNS exit path: the transport stops running
-        and persists its data (Transport.exit_handler), and the router is
-        dropped so a later ``start()`` re-initialises cleanly.
+        The delivery destination hash is
+        ``Destination.hash(identity, "lxmf", "delivery")`` — SHA-256 over the
+        name material concatenated with ``identity.hash``, truncated to 16
+        bytes — NOT a slice of the identity's ``full_hash``. Comparing against
+        the identity hash never matches and silently leaves reconnect
+        poisoned, so compute it exactly the way LXMF/RNS do.
+        """
+        if self.identity is None:
+            return
+        try:
+            stale_hash = RNS.Destination.hash(
+                self.identity, "lxmf", "delivery"
+            )
+        except Exception:
+            logger.exception(
+                "Could not compute the delivery destination hash; skipping "
+                "the stale-destination sweep"
+            )
+            return
+        with RNS.Transport.destinations_lock:
+            stale = [
+                destination
+                for destination in RNS.Transport.destinations
+                if getattr(destination, "hash", None) == stale_hash
+            ]
+        for destination in stale:
+            logger.warning(
+                "Deregistering stale delivery destination %s left by a "
+                "previous connect on the reused RNS instance",
+                RNS.hexrep(destination.hash, delimit=False)[:8],
+            )
+            RNS.Transport.deregister_destination(destination)
+
+    def stop(self) -> None:
+        """Stop the adapter's stack layer. Safe before start and idempotent.
+
+        Deliberately does NOT call ``RNS.Transport.exit_handler()``: in a
+        process that hosts its own transport daemon (no shared rnsd) that
+        stops the daemon for the rest of the process — ``Transport.ready``
+        goes False and ``Transport._should_run`` False, and nothing in RNS
+        ever re-arms either — so the next ``start()`` would come back as a
+        silent zombie (no jobloop, no inbound workers, no messages) while
+        still reporting "connected". RNS registers its own exit handler with
+        atexit, so path-table and announce-cache persistence still happens at
+        process exit. What this class owns is its delivery destination:
+        deregister it so a later ``start()`` cannot collide with its own
+        registration.
         """
         self._probe_stop.set()
         if not self._started and self.reticulum is None:
             return
         self._stop_announce_timer()
-        try:
-            RNS.Transport.exit_handler()
-        except Exception as e:
-            if self.reticulum is not None:
-                logger.warning("Transport exit handler failed: %s", e)
-            # exit_handler before start() is a no-op by design
+        destination = self.destination
+        if destination is not None:
+            try:
+                RNS.Transport.deregister_destination(destination)
+            except Exception as e:
+                logger.warning(
+                    "Failed to deregister delivery destination: %s", e
+                )
         self.reticulum = None
         self.destination = None
         self.identity = None
-        self.reticulum = None
         self._started = False
         logger.info("LXMF transport stopped")
 

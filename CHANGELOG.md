@@ -12,11 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   starts the transport daemon inside `RNS.Reticulum()` itself, so the
   adapter's extra `Transport.start()` call re-registered the daemon's
   internal destinations and died with
-  `KeyError('Attempt to register an already registered destination.')` on
-  first connect; the throw landed after the delivery destination had been
-  registered, so every retry collided on that stale entry instead.
-  `start()` now defers to whoever owns the transport and clears stale
-  delivery registrations before re-registering
+  `KeyError('Attempt to register an already registered destination.')`
+  on first connect; on a retry the same call collided on the delivery
+  destination the failed attempt had already registered. `start()` now
+  defers to whoever owns the transport, refuses to report connected over a
+  daemon that never finished starting, and clears stale delivery
+  registrations before re-registering; `stop()` deregisters its own
+  destination instead of stopping the process-wide transport (which RNS
+  cannot restart, and which left reconnect running with no workers)
   (docs/mesh-bridge-findings-2026-11-29-embedded-double-transport-start.md).
 
 ### Added
