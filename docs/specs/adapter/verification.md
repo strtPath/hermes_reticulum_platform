@@ -393,7 +393,7 @@ out-of-card rule.
 | 7 | Docs name the store the keys actually live in and do not overpromise recovery | README "Approvals and pre-execution gating", QUICKSTART Common issues row: `~/.reticulum/storage/known_destinations.db`, the ~7-day path lifetime, and the propagation-only peer case | PASS | - |
 
 Evidence at the review-fixes head, 2026-11-29:
-`.venv/bin/python -m pytest tests/test_inbound_authenticity.py tests/test_drop_log.py -q` → 25 passed.
+`.venv/bin/python -m pytest tests/test_inbound_authenticity.py tests/test_drop_log.py -q` → 26 passed.
 Red-before, recorded by deleting the gate: plugin 8 of 13 red, bridge 2 red (the
 first bridge test version stayed green — it is now driven through a wired pool and
 counts content reads).

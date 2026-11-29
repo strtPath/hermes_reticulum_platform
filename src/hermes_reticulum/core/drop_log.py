@@ -124,10 +124,12 @@ class DropLogger:
                 entry[2] = True
                 emit = (label, reason_label, suppressed_before)
             else:
-                # Every packet the operator will not see, counted once each.
+                # Every packet the operator will not see, counted once each,
+                # and its source counted with it: repeats of a source that did
+                # get a line are still suppressed packets, so their source is
+                # still one of the sources the summary is talking about.
                 self._suppressed += 1
-                if not entry[2]:
-                    self._note_suppressed_source(label)
+                self._note_suppressed_source(label)
 
         if summary is not None:
             self._emit_summary(summary)

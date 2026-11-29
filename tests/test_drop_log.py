@@ -159,6 +159,26 @@ def test_the_summary_counts_packets_not_source_windows():
     assert "1 distinct source" in summaries[0]
 
 
+def test_a_retrying_peer_is_one_distinct_source_not_zero():
+    """The common case, not the exotic one: one allowlisted peer retrying.
+
+    Its first drop gets a line, so the repeats are the only suppressed
+    packets — and the source must still be named, or the line reads
+    "49 drops from 0 distinct sources".
+    """
+    log, rec, clock = _logger()
+    log.drop("d" * 32, 2)
+    for _ in range(49):
+        log.drop("d" * 32, 2)
+    clock.now += 60.0
+    log.drop("d" * 32, 2)
+
+    summaries = [line for line in rec.lines if line.startswith("Suppressed")]
+    assert len(summaries) == 1, rec.lines
+    assert "Suppressed 49 more" in summaries[0]
+    assert "1 distinct source" in summaries[0], summaries
+
+
 def test_the_summary_says_at_least_when_the_source_map_is_capped():
     """A cap printed as an exact number understates the attack."""
     log, rec, clock = _logger(max_lines=1, max_sources=8)
