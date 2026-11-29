@@ -44,10 +44,15 @@ import LXMF
 import RNS
 from gateway.platforms._shared import get_scoped_secret as _get_scoped_secret
 
+from hermes_reticulum.core.drop_log import DropLogger
 from hermes_reticulum.plugin import delivery
 from hermes_reticulum.utils import expand_path
 
 logger = logging.getLogger("hermes_reticulum.transport")
+
+# One WARNING per source per minute for dropped inbound messages: the volume
+# is attacker-controlled and these lines are written on the RNS thread.
+_drop_log = DropLogger(logger)
 
 # Floor for the periodic re-announce cadence (minutes), matching
 # core/bridge.py: below this the re-announce broadcast becomes a spam
@@ -1163,8 +1168,25 @@ class ReticulumTransport:
     @staticmethod
     def _extract_inbound(message) -> tuple:
         """(source_hash, text) for the adapter's drain loop; (None, None)
-        to drop. Mirrors the bridge's inbound normalization."""
+        to drop. Mirrors the bridge's inbound normalization.
+
+        A message whose signature did not validate is dropped here, before
+        the ACL ever sees it. ``source_hash`` is an unauthenticated header
+        field — any sender can put any 16 bytes there — and LXMF only
+        *reports* the outcome of the signature check in
+        ``signature_validated``/``unverified_reason``; its router still
+        hands unverified messages to the delivery callback. Matching that
+        hash against the allowlist authenticates the sender only once the
+        hash is known to be bound to the key that signed the payload, so a
+        forged header would otherwise walk straight through the gate.
+        """
         try:
+            if not getattr(message, "signature_validated", False):
+                _drop_log.drop(
+                    getattr(message, "source_hash", None),
+                    getattr(message, "unverified_reason", None),
+                )
+                return (None, None)
             content = (
                 message.content_as_string()
                 if hasattr(message, "content_as_string")

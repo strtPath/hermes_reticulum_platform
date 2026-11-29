@@ -29,6 +29,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   still winning; a cadence-only block does not enable the platform.
 
 ### Fixed
+- **Allowlisted hashes are only trusted once the signature verifies**: both
+  inbound paths now drop messages whose LXMF signature did not validate
+  *before* the ACL sees them. `source_hash` is an unauthenticated header
+  field — LXMF only records the check result in `signature_validated` and its
+  router delivers unverified messages anyway — so a forged header could
+  previously present itself as an allowlisted peer. Peers whose key is not in
+  the local store (`SOURCE_UNKNOWN`) fail closed: RNS keeps peer keys in
+  `known_destinations.db` for about a week after the last announce it heard,
+  so a peer that has been quiet longer, or that only reaches the node through
+  a propagation node, is dropped until it announces again. Drops are logged
+  at WARNING with the reason: one line per source a minute, capped at ten drop
+  lines plus one flood summary per minute on each inbound path. The summary
+  counts every suppressed packet (not every source) and rides on the first
+  drop of the next window.
 - **Config typos fail loudly instead of killing or fooling the transport**:
   an unquoted `display_name: 123` (raw int from YAML, per the gateway's
   `extra` contract) is coerced instead of crashing the announce encoder,

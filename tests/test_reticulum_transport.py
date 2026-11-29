@@ -720,6 +720,7 @@ class TestSendTo:
         # A genuine inbound message arrives on the ROUTER callback instead.
         class _FakeInbound:
             source_hash = bytes.fromhex(FAKE_HASH2)
+            signature_validated = True
 
             def content_as_string(self):
                 return "ping"

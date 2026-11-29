@@ -34,6 +34,10 @@ EXCLUDED_MODULES = {
     # Identity tests decode a real announce payload via RNS's msgpack vendor
     # shim (no radio involved).
     "test_reticulum_identity",
+    # The signature gate is only proven against the stack itself: these tests
+    # unpack real LXMF packets to pin where signature_validated is set, and a
+    # fake cannot go red when a future lxmf bump renames or drops the flag.
+    "test_inbound_authenticity",
 }
 
 
