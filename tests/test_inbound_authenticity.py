@@ -31,6 +31,8 @@ import RNS
 import RNS.vendor.umsgpack as umsgpack
 from LXMF import LXMessage
 
+from hermes_reticulum.core.drop_log import DropLogger
+
 # Placeholder 32-hex hashes — never real identities.
 ALLOWED = "a" * 32
 SIGNATURE_INVALID = LXMessage.SIGNATURE_INVALID
@@ -200,7 +202,10 @@ def peers():
     try:
         yield victim, stranger
     finally:
-        RNS.Identity.known_destinations.pop(victim.hash, None)
+        # The store is shared module state; take its lock so this fixture stays
+        # safe to copy into a test that ever has a live Reticulum instance.
+        with RNS.Identity.known_destinations_lock:
+            RNS.Identity.known_destinations.pop(victim.hash, None)
 
 
 def test_real_forged_packet_carries_the_victims_hash_and_is_dropped(peers):
@@ -283,8 +288,19 @@ def _wired_bridge(monkeypatch):
     Without a pool and profiler the callback dies in its own try/except, which
     made an empty-handler assertion true whether the gate ran or not — the
     first version of this test passed with the gate deleted.
+
+    The drop logger is replaced with a fresh, fixed-clock one for the same
+    reason: the module singleton remembers sources for 60 s, so a test that
+    relied on it would pass or fail depending on what ran a minute earlier.
     """
     from hermes_reticulum.bridge import bridge as bridge_module
+
+    class _Drops:
+        def __init__(self):
+            self.lines = []
+
+        def warning(self, fmt, *args):
+            self.lines.append(fmt % args)
 
     bridge = bridge_module.LXMFBridge.__new__(bridge_module.LXMFBridge)
     submitted = []
@@ -298,11 +314,17 @@ def _wired_bridge(monkeypatch):
     monkeypatch.setattr(
         bridge_module.ChannelMetrics, "from_lxmessage", staticmethod(lambda m: None)
     )
-    return bridge, submitted
+    drops = _Drops()
+    monkeypatch.setattr(
+        bridge_module,
+        "_drop_log",
+        DropLogger(drops, clock=lambda: 0.0),
+    )
+    return bridge, submitted, drops
 
 
 def test_bridge_drops_unverified_before_reading_the_content(monkeypatch):
-    bridge, submitted = _wired_bridge(monkeypatch)
+    bridge, submitted, drops = _wired_bridge(monkeypatch)
 
     msg = _ForgedMessage()
     bridge._on_lxmf_message(msg)
@@ -312,7 +334,7 @@ def test_bridge_drops_unverified_before_reading_the_content(monkeypatch):
 
 
 def test_bridge_passes_verified_messages_through(monkeypatch):
-    bridge, submitted = _wired_bridge(monkeypatch)
+    bridge, submitted, drops = _wired_bridge(monkeypatch)
 
     msg = _VerifiedMessage()
     bridge._on_lxmf_message(msg)
@@ -322,19 +344,17 @@ def test_bridge_passes_verified_messages_through(monkeypatch):
     assert submitted[0][1] == "hello"
 
 
-def test_bridge_drop_survives_a_message_without_a_usable_hash(monkeypatch, caplog):
+def test_bridge_drop_survives_a_message_without_a_usable_hash(monkeypatch):
     """The drop line is what an operator greps for; it must not be replaced by
     a callback error when the source hash is missing or malformed."""
-    import logging
-
-    bridge, submitted = _wired_bridge(monkeypatch)
+    bridge, submitted, drops = _wired_bridge(monkeypatch)
 
     class _NoHash:
         signature_validated = False
         unverified_reason = SIGNATURE_INVALID
 
-    with caplog.at_level(logging.WARNING, logger="hermes_reticulum.bridge"):
-        bridge._on_lxmf_message(_NoHash())
+    bridge._on_lxmf_message(_NoHash())
 
     assert submitted == []
-    assert any("unverified signature" in rec.getMessage() for rec in caplog.records)
+    assert len(drops.lines) == 1
+    assert "unverified signature" in drops.lines[0]

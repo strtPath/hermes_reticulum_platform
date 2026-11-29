@@ -42,9 +42,15 @@ the content or consults the ACL:
 - `bridge/bridge.py::_on_lxmf_message` — the archived bridge, still shipped.
 
 `SOURCE_UNKNOWN` fails closed: an unverifiable sender is not a verified one.
-The drop logs at WARNING through `core/drop_log.py`, one line per source per
-minute with a suppressed count, because the volume is attacker-chosen and the
-line is written on the RNS thread.
+(The library's own SOURCE_UNKNOWN branch assigns a *local*
+`signature_validated = False` rather than the attribute — `LXMessage.py:845` —
+so the object is False only because `__init__` set it that way, `:173`. The gate
+reads the attribute with a False default, which is why it holds either way.)
+The drop logs at WARNING through `core/drop_log.py`: one line per source per
+window inside an overall budget of ten lines a window, with a suppressed count
+and a summary when the window turns. Both bounds are needed — a sender varies
+the 16 header bytes it controls, so per-source throttling alone still costs one
+line per packet.
 
 ## What operators will notice
 
@@ -66,16 +72,29 @@ Consequences, both documented in README and QUICKSTART:
 
 ## Residual risks, stated rather than hidden
 
-- **Transport nodes are trusted for path resolution.** RNS accepts the public
-  key in a path response for a destination hash it has no other evidence for,
-  so an attacker in a transport role could bind a key of its choosing to a
-  victim's hash and then sign as them. This is inherent to RNS path resolution,
-  not to the gate; the ACL is not an answer to a compromised transport.
+- **A transport node can deny, not forge.** Peer keys arrive in announces, and
+  a path response is a rebroadcast announce (`Transport.py:986-987`); every
+  received announce goes through `Identity.validate_announce`, which checks the
+  signature over the announce data (`Identity.py:909`), recomputes
+  `full_hash(name_hash + identity.hash)[:16]` and drops the announce unless it
+  equals the destination hash (`:915-916`), and rejects a key that differs from
+  the one already known for that hash (`:923-927`). A malicious transport
+  therefore cannot slide its own key under a victim's hash. What it can do is
+  withhold announces and path responses: the allowlisted peer's key never
+  reaches the store and its messages are dropped — the same fail-closed state a
+  quiet peer lands in, arrived at adversarially.
+- **Replay.** A captured, validly signed packet can be re-sent by anyone who saw
+  it. LXMF dedupes on delivered message hashes (`conditionally_claim_delivered`,
+  `LXMRouter.py:2239`), but that is a cache that can be culled, so the allowlist
+  does not buy you freshness. For an agent that executes commands, an old signed
+  command relayed again is inside the trust boundary; timestamp/expiry checks
+  would be a separate feature, not a property of this gate.
 - **The ACL authorises an identity, not a human.** After this fix "allowed"
   means "signed by the key behind this hash", which is what an allowlist can
   honestly promise.
 - **Future import surfaces need the same gate.** There is no paper-message or
   `unpack_from_uri` / `unpack_from_file` path in `src/` today. Anything that
   later turns a string into an `LXMessage` must apply the same check.
-- The drop line is rate-limited per source, so a flood of distinct hashes can
-  still produce up to `MAX_SOURCES` (128) lines per minute.
+- The drop line is bounded in both dimensions now (one line per source per
+  window, ten lines a window overall, with a summary), so a flood costs log
+  volume proportional to minutes, not packets.

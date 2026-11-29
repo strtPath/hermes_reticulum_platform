@@ -440,9 +440,7 @@ class LXMFBridge:
             if not getattr(message, "signature_validated", False):
                 src = getattr(message, "source_hash", None)
                 src_hex = (
-                    RNS.prettyhexrep(src)
-                    if isinstance(src, (bytes, bytearray))
-                    else str(src)
+                    src.hex() if isinstance(src, (bytes, bytearray)) else str(src)
                 )
                 _drop_log.drop(src_hex, getattr(message, "unverified_reason", None))
                 return

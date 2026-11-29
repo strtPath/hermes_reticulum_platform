@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `known_destinations.db` for about a week after the last announce it heard,
   so a peer that has been quiet longer, or that only reaches the node through
   a propagation node, is dropped until it announces again. Drops are logged
-  at WARNING, once a minute per source.
+  at WARNING with a suppressed count: one line per source a minute, capped at
+  ten lines a minute overall, with a summary when the window turns.
 - **Config typos fail loudly instead of killing or fooling the transport**:
   an unquoted `display_name: 123` (raw int from YAML, per the gateway's
   `extra` contract) is coerced instead of crashing the announce encoder,
