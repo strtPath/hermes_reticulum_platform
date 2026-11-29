@@ -8,9 +8,11 @@ part of the ticket. What is NOT covered here: real packet delivery,
 real announces, real shared-instance behaviour — all need a live mesh.
 """
 
+import hashlib
 import math
 import os
 import sys
+import threading
 import types
 from unittest import mock
 
@@ -23,6 +25,10 @@ from hermes_reticulum.plugin import transport as transport_module
 # Obvious placeholder hashes only (PII rule for the public repo).
 FAKE_HASH = "0" * 32
 FAKE_HASH2 = "1" * 32
+# Deterministic placeholder key material for the fake identities (PII rule:
+# not derived from any real key).
+FAKE_IDENTITY_HASH = bytes.fromhex("11" * 16)
+FAKE_PUBLIC_KEY = bytes.fromhex("22" * 32)
 
 
 # ── Interval validation (real code, no stubs) ─────────────────────────
@@ -247,9 +253,43 @@ class _FakeDestination:
     IN = "IN"
     SINGLE = "SINGLE"
 
-    def __init__(self, *args):
-        self.args = args
+    def __init__(self, identity=None, direction=None, destination_type=None,
+                 app_name=None, *aspects):
+        self.identity = identity
+        self.direction = direction
+        self.type = destination_type
+        self.app_name = app_name
+        self.hash = self.hash(identity, app_name, *aspects)
         self.display_name = None
+
+    @staticmethod
+    def expand_name(expansion_context, app_name, *aspects):
+        # Mirror RNS/Destination.expand_name: "/app/aspect1/aspect2"...
+        name = "/" + (app_name or "")
+        for aspect in aspects:
+            name = name + "/" + aspect
+        return name
+
+    @staticmethod
+    def hash(identity, app_name, *aspects):
+        """Mirror RNS/Destination.py: full_hash(name_hash ‖ identity.hash)[:16].
+
+        The name material is part of the hash input, which is exactly what
+        the pre-fix sweep got wrong — it compared against a slice of
+        full_hash(public_key) and could never match.
+        """
+        name = _FakeDestination.expand_name(None, app_name, *aspects)
+        name_hash = hashlib.sha256(name.encode()).digest()[:10]
+        material = name_hash
+        if identity is not None:
+            identity_hash = getattr(identity, "hash", None)
+            if not isinstance(identity_hash, bytes):
+                # The send-path tests recall a bare Mock identity with no key
+                # material. The hash value is irrelevant there; keep
+                # destination construction total.
+                identity_hash = b"\x00" * 16
+            material += identity_hash
+        return hashlib.sha256(material).digest()[:16]
 
     def set_default_app_data(self, app_data):
         self.default_app_data = app_data
@@ -271,10 +311,27 @@ class _FakeRouter:
         self.outbound_propagation_node = None
 
     def register_delivery_identity(self, identity, display_name=None, stamp_cost=None):
-        # Mirror the real router: it sets delivery_destination.display_name
-        # from the argument (LXMRouter.py:360).
-        dest = _FakeDestination()
+        # Mirror the real router: it creates the lxmf/delivery SINGLE
+        # destination, registers it with Transport (which raises on a
+        # duplicate hash — the collision this PR is about), and sets
+        # display_name from the argument (LXMRouter.py:360).
+        dest = _FakeDestination(
+            identity,
+            _FakeDestination.IN,
+            _FakeDestination.SINGLE,
+            "lxmf",
+            "delivery",
+        )
         dest.display_name = display_name
+        transport = transport_module.RNS.Transport
+        if getattr(transport, "_is_fake", False):
+            with transport.destinations_lock:
+                if any(d.hash == dest.hash for d in transport.destinations):
+                    raise KeyError(
+                        "Attempt to register an already registered "
+                        "destination."
+                    )
+                transport.destinations.append(dest)
         return dest
 
     def register_delivery_callback(self, cb):
@@ -293,25 +350,49 @@ class _FakeRouter:
 class _FakeTransport:
     """Stands in for RNS.Transport.
 
+    Models the RNS >= 1.6 lifecycle bits the adapter depends on: ``start``
+    sets ``owner`` (first start wins) and flips ``ready`` only when it
+    completes, ``exit_handler`` kills the loop for good (RNS never re-arms
+    it), and ``destinations``/``destinations_lock`` hold the registered
+    destinations that duplicate-registration collides with.
+
     The path methods are per-instance Mocks, not staticmethods, so a test can
     assert whether a path was requested and control what has_path answers. A
     staticmethod here would make ``assert_not_called`` meaningless.
     """
 
+    _is_fake = True
+
     def __init__(self):
         self.started_with = None
+        self.start_calls = 0
         self.exit_calls = 0
+        self.owner = None
+        self.ready = False
+        self.destinations = []
+        self.destinations_lock = threading.RLock()
         self.has_path = mock.Mock(return_value=False)
         self.hops_to = mock.Mock(return_value=128)
         self.request_path = mock.Mock(return_value=None)
 
-    @staticmethod
-    def start(reticulum_instance):
+    def start(self, reticulum_instance):
+        self.start_calls += 1
+        self.owner = reticulum_instance
+        self.ready = True
+        self.started_with = reticulum_instance
         FakeTransportHolder.started_with = reticulum_instance
 
-    @staticmethod
-    def exit_handler():
+    def exit_handler(self):
+        self.exit_calls += 1
+        # Mirror RNS: exit_handler sets Transport._should_run = False and
+        # nothing ever sets it back — the loops stop for the life of the
+        # process. That is the zombie stop() must not create.
         FakeTransportHolder.exit_calls += 1
+
+    def deregister_destination(self, destination):
+        with self.destinations_lock:
+            if destination in self.destinations:
+                self.destinations.remove(destination)
 
 
 class FakeTransportHolder:
@@ -338,7 +419,7 @@ def fake_rns(monkeypatch):
     identity.recall = mock.Mock(return_value=None)
 
     fake_rns_mod = types.ModuleType("RNS")
-    fake_rns_mod.__version__ = "1.5.4"
+    fake_rns_mod.__version__ = "1.6.1"
 
     # Model RNS's strict process singleton: get_instance() returns None until
     # the constructor has run once, then the latest constructed instance.
@@ -366,8 +447,23 @@ def fake_rns(monkeypatch):
     # target. Assigning the class would expose unbound mocks and make
     # assert_not_called on request_path meaningless.
     fake_rns_mod.Transport = _FakeTransport()
-    fake_rns_mod.Identity = mock.Mock()
+
+    def _new_identity(*args, **kwargs):
+        # Identities carry a real 16-byte hash: the delivery destination hash
+        # is full_hash(name_hash ‖ identity.hash)[:16] (Destination.py), so a
+        # Mock attribute here would make the destination-hash math untestable
+        # and hide a broken comparator.
+        identity_obj = mock.Mock()
+        identity_obj.hash = FAKE_IDENTITY_HASH
+        identity_obj.get_public_key=mock.Mock(return_value=FAKE_PUBLIC_KEY)
+        return identity_obj
+
+    fake_rns_mod.Identity = mock.Mock(side_effect=_new_identity)
     fake_rns_mod.Identity.recall = mock.Mock(return_value=None)
+    fake_rns_mod.Identity.from_file = mock.Mock(return_value=None)
+    fake_rns_mod.hexrep = lambda data, delimit=True: (
+        data.hex() if isinstance(data, bytes) else str(data)
+    )
 
     fake_lxmf_mod = types.ModuleType("LXMF")
     fake_lxmf_mod.APP_NAME = "lxmf"
@@ -1150,9 +1246,17 @@ class TestLifecycle:
         t.start()
         first_router = t.router
         first_ret = holder.started_with
+        first_destination = t.destination
         t.stop()
         assert t.is_running is False
-        assert holder.exit_calls == 1
+        # stop() must NOT fire the transport exit handler on an embedded
+        # host: that kills the in-process daemon for good (RNS never re-arms
+        # Transport._should_run), and the next connect would report
+        # "connected" over a stack with no jobloop or inbound workers. RNS
+        # registers its own exit handler with atexit for persistence.
+        assert holder.exit_calls == 0
+        assert fake_rns.Transport.owner is first_ret  # daemon still owned
+        assert first_destination not in fake_rns.Transport.destinations
         t.start()
         assert t.is_running is True
         # RNS cannot be re-constructed in-process (strict singleton; even
@@ -1160,6 +1264,10 @@ class TestLifecycle:
         # instance but rebuilds the LXMF layer from a clean slate.
         assert holder.started_with is first_ret
         assert t.router is not first_router
+        # The rebuilt destination is the same hash and is registered again —
+        # without the deregistration above this would be a KeyError.
+        assert t.destination.hash == first_destination.hash
+        assert t.destination in fake_rns.Transport.destinations
 
     def test_start_reuses_an_already_running_rns_instance(self, fake_rns, tmp_path):
         # A connect that failed after RNS init (e.g. the LXMF router died on
@@ -1191,7 +1299,111 @@ class TestLifecycle:
         t.start()
         t.stop()
         t.stop()
-        assert holder.exit_calls == 1  # exit_handler fired exactly once
+        assert holder.exit_calls == 0  # stop() never fires the exit handler
+
+    def test_constructor_started_transport_is_not_started_again(
+        self, fake_rns, tmp_path
+    ):
+        # RNS >= 1.6 runs Transport.start(self) inside RNS.Reticulum()'s
+        # constructor, which sets Transport.owner and Transport.ready.
+        # Calling start() a second time re-creates the daemon's internal
+        # path/tunnel destinations and raises KeyError('Attempt to register
+        # an already registered destination.') — the symptom that killed
+        # embedded (no shared rnsd) deployments on first connect. The
+        # constructor's start happens BEFORE ours; model that real sequence.
+        t = self._make(tmp_path)
+        constructor_instance = mock.Mock(
+            is_shared_instance=True,
+            is_connected_to_shared_instance=False,
+            is_standalone_instance=False,
+            internal_identity=mock.Mock(return_value=None),
+        )
+        fake_rns.Reticulum.get_instance = lambda: constructor_instance
+        fake_rns.Transport.start(constructor_instance)  # the constructor did it
+        starts_before = fake_rns.Transport.start_calls
+        t.start()
+        assert fake_rns.Transport.start_calls == starts_before  # not restarted
+        assert t.reticulum is constructor_instance
+        assert t.is_running is True
+
+    def test_embedded_start_without_owner_starts_transport(
+        self, fake_rns, tmp_path
+    ):
+        # Nobody started the daemon (older RNS, or a fresh instance): the
+        # adapter must start it, and only report running once it is ready.
+        t = self._make(tmp_path)
+        t.start()
+        assert fake_rns.Transport.start_calls == 1
+        assert fake_rns.Transport.owner is t.reticulum
+        assert fake_rns.Transport.ready is True
+        assert t.is_running is True
+
+    def test_transport_owned_by_another_instance_is_refused(
+        self, fake_rns, tmp_path
+    ):
+        # Transport.start() is not idempotent — it re-creates control
+        # destinations against the live registry. Starting it on a foreign
+        # owner would re-run the exact KeyError this guard exists to
+        # prevent, so start() must refuse instead of guessing.
+        t = self._make(tmp_path)
+        instance = mock.Mock(
+            is_shared_instance=True,
+            is_connected_to_shared_instance=False,
+            is_standalone_instance=False,
+            internal_identity=mock.Mock(return_value=None),
+        )
+        fake_rns.Reticulum.get_instance = lambda: instance
+        fake_rns.Transport.owner = mock.Mock()  # somebody else started it
+        fake_rns.Transport.ready = True
+        with pytest.raises(RuntimeError, match="owned by another instance"):
+            t.start()
+        assert fake_rns.Transport.start_calls == 0
+
+    def test_half_started_transport_is_reported_not_hidden(
+        self, fake_rns, tmp_path
+    ):
+        # owner set but ready never flipped: an earlier start died partway.
+        # RNS has no re-arm path, so skipping start and reporting
+        # "connected" would hand the gateway a stack with no jobloop and no
+        # inbound workers — the silent zombie. Refuse loudly instead.
+        t = self._make(tmp_path)
+        instance = mock.Mock(
+            is_shared_instance=True,
+            is_connected_to_shared_instance=False,
+            is_standalone_instance=False,
+            internal_identity=mock.Mock(return_value=None),
+        )
+        fake_rns.Reticulum.get_instance = lambda: instance
+        fake_rns.Transport.owner = instance
+        fake_rns.Transport.ready = False
+        with pytest.raises(RuntimeError, match="not ready"):
+            t.start()
+
+    def test_stale_delivery_destination_from_a_crashed_attempt_is_swept(
+        self, fake_rns, tmp_path
+    ):
+        # A connect that died after register_delivery_identity leaves the
+        # destination registered on the process-wide transport. The next
+        # start() must deregister it before re-registering, or
+        # register_delivery_identity raises KeyError and the reconnect loop
+        # never recovers. The fake raises on a duplicate hash (like RNS), so
+        # a green start() here proves the sweep matched the real destination
+        # hash — Destination.hash(identity, "lxmf", "delivery") — and not a
+        # truncation of full_hash(public_key), which can never match.
+        t = self._make(tmp_path)
+        t.start()
+        stale = t.destination
+        assert stale in fake_rns.Transport.destinations
+
+        # Simulate the crashed attempt: the registration survives, the
+        # adapter layer does not. A fresh transport on the same storage
+        # rebuilds the same identity, hence the same delivery hash.
+        rebuilt = self._make(tmp_path)
+        rebuilt.start()
+        assert stale not in fake_rns.Transport.destinations
+        assert rebuilt.is_running is True
+        assert rebuilt.destination.hash == stale.hash
+        assert rebuilt.destination in fake_rns.Transport.destinations
 
 
 # ── Corrupt ratchet quarantine ────────────────────────────────────────
