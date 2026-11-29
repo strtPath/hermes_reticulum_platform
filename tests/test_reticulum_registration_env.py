@@ -7,6 +7,8 @@ platform entirely.
 """
 
 
+import os
+
 import pytest
 
 from hermes_reticulum.plugin import registration
@@ -22,6 +24,10 @@ def _clean_env(monkeypatch):
         "RETICULUM_RNS_CONFIG_PATH",
         "RETICULUM_HOME_CHANNEL",
         "RETICULUM_HOME_CHANNEL_NAME",
+        # The real bridge writes an ownership marker per bridged name; a
+        # leftover from another test would make a later bridge skip.
+        "HERMES_BRIDGED_RETICULUM_DISPLAY_NAME",
+        "HERMES_BRIDGED_RETICULUM_ANNOUNCE_INTERVAL",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -179,3 +185,214 @@ def test_platform_hint_covers_clients_without_markdown_rendering():
     hint = registration._PLATFORM_HINT.lower()
     assert "raw text" in hint
     assert "without formatting" in hint
+
+
+class TestYamlConfigBridge:
+    """Card A7: ``config.yaml`` keys under ``platforms.reticulum`` reach the
+    adapter through the ``apply_yaml_config_fn`` hook (spec sections 12
+    and 17.5 closed the env-only gap)."""
+
+    def test_yaml_table_covers_the_carded_keys(self):
+        keys = {row[0] for row in registration._YAML_BRIDGE}
+        assert keys == {"display_name", "announce_interval"}
+
+    def test_hook_seeds_extra_and_bridges_env(self):
+        seeded = registration._apply_yaml_config(
+            {}, {"display_name": "Mesh Relay", "announce_interval": 20}
+        )
+        assert seeded == {"display_name": "Mesh Relay", "announce_interval": 20}
+        assert os.environ["RETICULUM_DISPLAY_NAME"] == "Mesh Relay"
+        assert os.environ["RETICULUM_ANNOUNCE_INTERVAL"] == "20"
+
+    def test_no_yaml_keys_yields_nothing(self):
+        assert registration._apply_yaml_config({}, {}) is None
+        assert "RETICULUM_DISPLAY_NAME" not in os.environ
+
+    def test_seeded_extra_reaches_the_transport(self):
+        """The acceptance shape: config.yaml values, no env, land on the
+        transport that announces."""
+        from hermes_reticulum.plugin import transport as transport_module
+
+        seeded = registration._apply_yaml_config(
+            {}, {"display_name": "Mesh Relay", "announce_interval": 20}
+        )
+        t = transport_module.ReticulumTransport(extra=seeded)
+        assert t.display_name == "Mesh Relay"
+        assert t.announce_interval_min == 20.0
+
+    def test_yaml_typo_types_are_coerced_not_fatal(self):
+        """The bridge seeds the RAW YAML value (gateway contract), so an
+        unquoted ``display_name: 123`` lands as an int. The transport must
+        coerce it, not carry the int into ``display_name.encode()`` during
+        the LXMF announce (that AttributeError once killed the transport
+        at startup)."""
+        from hermes_reticulum.plugin import transport as transport_module
+
+        seeded = registration._apply_yaml_config({}, {"display_name": 123})
+        assert seeded is not None
+        assert seeded["display_name"] == 123  # extra is raw, per contract
+        t = transport_module.ReticulumTransport(extra=seeded)
+        assert t.display_name == "123"
+
+    def test_yaml_bool_cadence_is_rejected_loudly(self):
+        """``announce_interval: true`` would ``float(True) == 1.0`` into a
+        legitimate-looking 1-minute cadence, while the env copy "True"
+        dies loudly. The asymmetry is the bug: reject the bool too."""
+        from hermes_reticulum.plugin import transport as transport_module
+
+        seeded = registration._apply_yaml_config({}, {"announce_interval": True})
+        with pytest.raises(ValueError, match="boolean"):
+            transport_module.ReticulumTransport(extra=seeded)
+
+    def test_yaml_name_is_stripped_before_announce(self):
+        """The env path strips; the YAML path must not skip it."""
+        from hermes_reticulum.plugin import transport as transport_module
+
+        seeded = registration._apply_yaml_config({}, {"display_name": "  Mesh Relay  "})
+        t = transport_module.ReticulumTransport(extra=seeded)
+        assert t.display_name == "Mesh Relay"
+
+    def test_yaml_display_name_satisfies_the_enablement_gate(self):
+        """The bridged name opens the D1 gate: the YAML key enables the
+        platform precisely because it bridges RETICULUM_DISPLAY_NAME."""
+        assert registration._env_enablement() is None
+        registration._apply_yaml_config({}, {"display_name": "Mesh Relay"})
+        extra = registration._env_enablement()
+        assert extra is not None
+        assert extra["display_name"] == "Mesh Relay"
+
+    def test_announce_interval_alone_does_not_enable_the_platform(self):
+        """D1 stays ruled: the display name is the enable switch. A cadence
+        key without a name bridges its env but never registers the node."""
+        seeded = registration._apply_yaml_config({}, {"announce_interval": 20})
+        assert seeded == {"announce_interval": 20}
+        assert os.environ["RETICULUM_ANNOUNCE_INTERVAL"] == "20"
+        assert registration._env_enablement() is None
+
+
+def _fake_registry(monkeypatch):
+    """Make registration.register proceed without the real gateway.
+
+    registration guards its PlatformEntry import and returns silently when
+    it fails — under the CI stubs that would silently skip the very
+    regression this test exists for (the hook never reaching the entry).
+    Inject a module shell so the guard passes on every base, real or stub.
+    """
+    import sys
+    import types
+
+    mod = types.ModuleType("gateway.platform_registry")
+    setattr(mod, "PlatformEntry", type("PlatformEntry", (), {}))
+    monkeypatch.setitem(sys.modules, "gateway.platform_registry", mod)
+
+
+def test_register_passes_the_yaml_hook(monkeypatch):
+    """The entry must actually carry the hook, not just define it.
+
+    No importorskip: a skipped test here means CI never proves the hook is
+    wired — the exact regression card A7 exists to prevent. The injected
+    entry is bridge-aware (declares the field) because the honest gate
+    asks the real signature; the field-less shape is pinned separately in
+    test_register_withholds_hook_when_entry_lacks_the_field.
+    """
+    _fake_registry_entry(monkeypatch, _BridgeAwareEntry)
+
+    class _CapturingCtx:
+        def __init__(self):
+            self.kwargs = None
+
+        def register_platform(self, **kwargs):
+            self.kwargs = kwargs
+
+    ctx = _CapturingCtx()
+    registration.register(ctx)
+    assert ctx.kwargs is not None
+    assert ctx.kwargs.get("apply_yaml_config_fn") is registration._apply_yaml_config
+
+
+def test_register_omits_the_hook_for_an_older_gateway(monkeypatch):
+    """A gateway predating the bridge helper rejects the unknown kwarg
+    with TypeError, which would take down ALL registration. When the
+    helper import failed, the keyword must be withheld — the platform
+    still registers, it just keeps the env-only path."""
+    _fake_registry(monkeypatch)
+    monkeypatch.setattr(registration, "_apply_yaml_bridge", None)
+
+    class _CapturingCtx:
+        def __init__(self):
+            self.kwargs = None
+
+        def register_platform(self, **kwargs):
+            self.kwargs = kwargs
+
+    ctx = _CapturingCtx()
+    registration.register(ctx)
+    assert ctx.kwargs is not None
+    assert "apply_yaml_config_fn" not in ctx.kwargs
+
+
+def _fake_registry_entry(monkeypatch, entry_cls):
+    """Same injection as _fake_registry, but the entry type is the caller's
+    so the signature gate can be pinned per shape."""
+    import sys
+    import types
+
+    mod = types.ModuleType("gateway.platform_registry")
+    setattr(mod, "PlatformEntry", entry_cls)
+    monkeypatch.setitem(sys.modules, "gateway.platform_registry", mod)
+
+
+class _StrictEntry:
+    """A gateway that ships the bridge HELPER but has not extended its
+    entry dataclass — the field is unknown and there is no **kwargs."""
+
+    def __init__(self, name, enabled=None):
+        self.name = name
+
+
+class _BridgeAwareEntry:
+    def __init__(self, name, enabled=None, apply_yaml_config_fn=None):
+        self.name = name
+
+
+def test_register_withholds_hook_when_entry_lacks_the_field(monkeypatch):
+    """The honest gate: the entry the context will build is asked, not
+    assumed. Helper present + entry without the field and without
+    **kwargs = the unknown kwarg would raise TypeError in entry
+    construction; withhold it and register anyway."""
+    _fake_registry_entry(monkeypatch, _StrictEntry)
+
+    class _CapturingCtx:
+        def __init__(self):
+            self.kwargs = None
+
+        def register_platform(self, **kwargs):
+            self.kwargs = kwargs
+
+    ctx = _CapturingCtx()
+    registration.register(ctx)
+    assert ctx.kwargs is not None
+    assert "apply_yaml_config_fn" not in ctx.kwargs
+
+
+def test_register_passes_hook_when_entry_declares_the_field(monkeypatch):
+    _fake_registry_entry(monkeypatch, _BridgeAwareEntry)
+
+    class _CapturingCtx:
+        def __init__(self):
+            self.kwargs = None
+
+        def register_platform(self, **kwargs):
+            self.kwargs = kwargs
+
+    ctx = _CapturingCtx()
+    registration.register(ctx)
+    assert ctx.kwargs.get("apply_yaml_config_fn") is registration._apply_yaml_config
+
+
+def test_config_hook_returns_none_without_the_helper(monkeypatch):
+    """The guard the hook itself keeps: called directly on a base without
+    the bridge helper, it returns None (no partial env write, no
+    half-seeded extra)."""
+    monkeypatch.setattr(registration, "_apply_yaml_bridge", None)
+    assert registration._apply_yaml_config({}, {"display_name": "Mesh Relay"}) is None
