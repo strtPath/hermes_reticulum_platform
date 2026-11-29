@@ -373,3 +373,27 @@ the docs-skill marker sentence names roots per install mode instead of always "t
 D-8 tracker note: upstream issue #11 covers A21 and A22 together — split or
 reference-and-close it when both land, recording there that #11's `--profile` sugar ask is
 explicitly declined by D-1.
+
+---
+
+## Finding F1: inbound signature gate (PR #19)
+
+Findings record: `docs/specs/adapter/findings-inbound-signature.md`. Not a card:
+this is a defect found while reviewing the ACL design, filed under the repo's
+out-of-card rule.
+
+| # | Acceptance criterion | Evidence | Result | Gap |
+|---|---|---|---|---|
+| 1 | A forged source hash never reaches the ACL on the plugin path | `tests/test_inbound_authenticity.py::test_forged_source_hash_is_dropped_before_the_acl`, `::test_forged_message_never_reaches_the_agent`; gate at `plugin/transport.py:1103-1110` before `content_as_string` | PASS | - |
+| 2 | The same holds on the bridge path, and the payload is not read | `::test_bridge_drops_unverified_before_reading_the_content` (counts `content_as_string` calls; red with the gate deleted) | PASS | - |
+| 3 | An unverifiable source (`SOURCE_UNKNOWN`) fails closed | `::test_unknown_source_identity_is_dropped_too`, `::test_real_packet_from_unknown_identity_is_source_unknown` | PASS | - |
+| 4 | The gate is on the library's own packet contract, not our assumption about it | `::test_real_forged_packet_carries_the_victims_hash_and_is_dropped`, `::test_real_packet_signed_by_another_key_is_dropped`, `::test_real_properly_signed_packet_passes` — real `LXMessage.unpack_from_bytes` over bytes built in the pinned format | PASS | - |
+| 5 | No inbound route reaches the adapter without passing the gate | All four `lxmf_delivery` call sites converge on one delivery callback (`LXMRouter.py:2287, 2331, 2863`, callback at `:2251`); plugin registers one delivery callback (`transport.py:494`); bridge one (`bridge.py:317`). Re-grep with `grep -n lxmf_delivery` and `grep -n __delivery_callback` after any LXMF bump | PASS | - |
+| 6 | The drop is visible to an operator but cannot be used to flood the log | `tests/test_drop_log.py` (first line immediate, repeats counted, map bounded at 128) and `::test_drop_is_logged_with_the_reason`; `core/drop_log.py` | PASS | - |
+| 7 | Docs name the store the keys actually live in and do not overpromise recovery | README "Approvals and pre-execution gating", QUICKSTART Common issues row: `~/.reticulum/storage/known_destinations.db`, the ~7-day path lifetime, and the propagation-only peer case | PASS | - |
+
+Evidence run at head `3fe7b04` + review fixes, 2026-11-29:
+`.venv/bin/python -m pytest tests/test_inbound_authenticity.py tests/test_drop_log.py -q` → 19 passed.
+Red-before, recorded by deleting the gate: plugin 8 of 13 red, bridge 2 red (the
+first bridge test version stayed green — it is now driven through a wired pool and
+counts content reads).

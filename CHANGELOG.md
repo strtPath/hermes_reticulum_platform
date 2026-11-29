@@ -19,9 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   *before* the ACL sees them. `source_hash` is an unauthenticated header
   field — LXMF only records the check result in `signature_validated` and its
   router delivers unverified messages anyway — so a forged header could
-  previously present itself as an allowlisted peer. Peers whose identity is
-  not yet in the local store (`SOURCE_UNKNOWN`) fail closed; they verify
-  normally once they have announced.
+  previously present itself as an allowlisted peer. Peers whose key is not in
+  the local store (`SOURCE_UNKNOWN`) fail closed: RNS keeps peer keys in
+  `known_destinations.db` for about a week after the last announce it heard,
+  so a peer that has been quiet longer, or that only reaches the node through
+  a propagation node, is dropped until it announces again. Drops are logged
+  at WARNING, once a minute per source.
 - **Config typos fail loudly instead of killing or fooling the transport**:
   an unquoted `display_name: 123` (raw int from YAML, per the gateway's
   `extra` contract) is coerced instead of crashing the announce encoder,

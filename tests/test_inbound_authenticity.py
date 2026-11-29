@@ -7,17 +7,34 @@ delivers messages whose signature did not validate anyway, setting only
 victim's hash into the header would therefore authenticate as that peer, so
 both inbound entry points drop unverified messages themselves.
 
+The tests exist at two levels on purpose:
+
+* hand-built objects drive the gate on both code paths (fast, and they can
+  assert the payload was never read), and
+* real packets are unpacked by the pinned ``lxmf`` library itself, so a future
+  LXMF bump that renames or repurposes the flag goes red here instead of
+  quietly reopening the hole. Those need no Reticulum instance and no network:
+  the packet is ``destination_hash | source_hash | signature |
+  msgpack(timestamp, title, content, fields)``, signed over everything but the
+  signature.
+
 Run with: venv/bin/python -m pytest tests/test_inbound_authenticity.py -q
 """
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+import pytest
+import RNS
+import RNS.vendor.umsgpack as umsgpack
+from LXMF import LXMessage
+
 # Placeholder 32-hex hashes — never real identities.
 ALLOWED = "a" * 32
-SIGNATURE_INVALID = 0x02
-SOURCE_UNKNOWN = 0x01
+SIGNATURE_INVALID = LXMessage.SIGNATURE_INVALID
+SOURCE_UNKNOWN = LXMessage.SOURCE_UNKNOWN
 
 
 class _ForgedMessage:
@@ -27,10 +44,12 @@ class _ForgedMessage:
         self.source_hash = bytes.fromhex(source_hash)
         self.signature_validated = False
         self.unverified_reason = reason
+        self.content_reads = 0
         for key, value in attrs.items():
             setattr(self, key, value)
 
     def content_as_string(self):
+        self.content_reads += 1
         return "delete the log files"
 
 
@@ -39,8 +58,10 @@ class _VerifiedMessage:
         self.source_hash = bytes.fromhex(source_hash)
         self.signature_validated = True
         self.unverified_reason = None
+        self.content_reads = 0
 
     def content_as_string(self):
+        self.content_reads += 1
         return "hello"
 
 
@@ -50,7 +71,9 @@ class _VerifiedMessage:
 def test_forged_source_hash_is_dropped_before_the_acl():
     from hermes_reticulum.plugin.transport import ReticulumTransport
 
-    assert ReticulumTransport._extract_inbound(_ForgedMessage()) == (None, None)
+    msg = _ForgedMessage()
+    assert ReticulumTransport._extract_inbound(msg) == (None, None)
+    assert msg.content_reads == 0, "the payload was parsed before the gate"
 
 
 def test_unknown_source_identity_is_dropped_too():
@@ -63,6 +86,7 @@ def test_unknown_source_identity_is_dropped_too():
 
     msg = _ForgedMessage(reason=SOURCE_UNKNOWN)
     assert ReticulumTransport._extract_inbound(msg) == (None, None)
+    assert msg.content_reads == 0
 
 
 def test_message_without_the_flag_fails_closed():
@@ -97,44 +121,169 @@ def test_forged_message_never_reaches_the_agent():
     t.register_inbound_callback(lambda source, payload: seen.append((source, payload)))
 
     t._on_router_delivery(_ForgedMessage())
-    assert [ReticulumPlatformAdapter._normalize_inbound(e) for e in seen] == [(None, None)]
+    assert [ReticulumPlatformAdapter._normalize_inbound(e) for e in seen] == [
+        (None, None)
+    ]
 
     seen.clear()
     t._on_router_delivery(_VerifiedMessage())
-    assert [ReticulumPlatformAdapter._normalize_inbound(e) for e in seen] == [(ALLOWED, "hello")]
+    assert [ReticulumPlatformAdapter._normalize_inbound(e) for e in seen] == [
+        (ALLOWED, "hello")
+    ]
 
 
-def test_drop_is_logged_with_the_reason(caplog):
-    import logging
+def test_drop_is_logged_with_the_reason(monkeypatch):
+    """An operator must be able to see the drop and why it happened."""
+    from hermes_reticulum.plugin import transport as transport_module
 
+    seen = []
+    monkeypatch.setattr(
+        transport_module,
+        "_drop_log",
+        type(
+            "D",
+            (),
+            {"drop": staticmethod(lambda src, reason: seen.append((src, reason)))},
+        )(),
+    )
+
+    transport_module.ReticulumTransport._extract_inbound(_ForgedMessage())
+
+    assert seen == [(ALLOWED, SIGNATURE_INVALID)]
+
+
+# ── the real library: the packet format and the flag it sets ────────────
+
+class _Peer:
+    """A throwaway identity plus its LXMF delivery address."""
+
+    def __init__(self):
+        self.identity = RNS.Identity()
+        self.hash = RNS.Destination.hash_from_name_and_identity(
+            "lxmf.delivery", self.identity
+        )
+
+    def payload(self, text="hello"):
+        return umsgpack.packb([time.time(), b"", text.encode(), {}])
+
+    def forged_packet(self, destination_hash, signature=None, source_hash=None):
+        return (
+            destination_hash
+            + (source_hash or self.hash)
+            + (
+                signature
+                if signature is not None
+                else bytes(LXMessage.SIGNATURE_LENGTH)
+            )
+            + self.payload()
+        )
+
+    def signed_packet(self, destination_hash, signer, text="hello"):
+        payload = self.payload(text)
+        header = destination_hash + self.hash
+        hashed = header + payload
+        signature = signer.sign(hashed + RNS.Identity.full_hash(hashed))
+        return header + signature + payload
+
+
+@pytest.fixture
+def peers():
+    """A peer this node knows, and one it does not; forgotten afterwards.
+
+    ``Identity.remember`` fills the module-level known-destinations store that
+    ``unpack_from_bytes`` recalls from — the same store a real announce fills —
+    so the entry is removed again to keep the test hermetic.
+    """
+    victim = _Peer()
+    stranger = _Peer()
+    RNS.Identity.remember(bytes(32), victim.hash, victim.identity.get_public_key())
+    try:
+        yield victim, stranger
+    finally:
+        RNS.Identity.known_destinations.pop(victim.hash, None)
+
+
+def test_real_forged_packet_carries_the_victims_hash_and_is_dropped(peers):
+    """The premise of the fix, measured on a real LXMessage.
+
+    A packet with the victim's hash and no valid signature still parses, its
+    content is readable, and ``source_hash`` is the victim's — i.e. the ACL
+    alone would have admitted it. The gate is what refuses it.
+    """
     from hermes_reticulum.plugin.transport import ReticulumTransport
 
-    with caplog.at_level(logging.WARNING, logger="hermes_reticulum.transport"):
-        ReticulumTransport._extract_inbound(_ForgedMessage())
+    victim, _ = peers
+    ours = _Peer()
 
-    assert any(
-        "unverified signature" in rec.getMessage() and ALLOWED in rec.getMessage()
-        for rec in caplog.records
-    ), "an operator must be able to see the drop in the log"
+    msg = LXMessage.unpack_from_bytes(victim.forged_packet(ours.hash))
+
+    assert msg.source_hash == victim.hash
+    assert msg.content_as_string() == "hello"
+    assert msg.signature_validated is False
+    assert msg.unverified_reason == SIGNATURE_INVALID
+    assert ReticulumTransport._extract_inbound(msg) == (None, None)
+
+
+def test_real_packet_signed_by_another_key_is_dropped(peers):
+    """A signature over the victim's hash made by a different key is invalid."""
+    from hermes_reticulum.plugin.transport import ReticulumTransport
+
+    victim, stranger = peers
+    ours = _Peer()
+
+    msg = LXMessage.unpack_from_bytes(
+        victim.forged_packet(
+            ours.hash, signature=stranger.identity.sign(b"anything")
+        )
+    )
+
+    assert msg.source_hash == victim.hash
+    assert msg.signature_validated is False
+    assert msg.unverified_reason == SIGNATURE_INVALID
+    assert ReticulumTransport._extract_inbound(msg) == (None, None)
+
+
+def test_real_properly_signed_packet_passes(peers):
+    """The gate is not a blanket deny: a genuine packet still gets through."""
+    from hermes_reticulum.plugin.transport import ReticulumTransport
+
+    victim, _ = peers
+    ours = _Peer()
+
+    msg = LXMessage.unpack_from_bytes(victim.signed_packet(ours.hash, victim.identity))
+
+    assert msg.source_hash == victim.hash
+    assert msg.signature_validated is True
+    assert msg.unverified_reason is None
+    assert ReticulumTransport._extract_inbound(msg) == (victim.hash.hex(), "hello")
+
+
+def test_real_packet_from_unknown_identity_is_source_unknown(peers):
+    """No key in the store means the signature cannot be checked at all."""
+    from hermes_reticulum.plugin.transport import ReticulumTransport
+
+    victim, stranger = peers
+    ours = _Peer()
+
+    msg = LXMessage.unpack_from_bytes(
+        victim.forged_packet(ours.hash, source_hash=stranger.hash)
+    )
+
+    assert msg.signature_validated is False
+    assert msg.unverified_reason == SOURCE_UNKNOWN
+    assert ReticulumTransport._extract_inbound(msg) == (None, None)
 
 
 # ── bridge path (shipped, even though the service is retired) ───────────
 
 
-def test_bridge_drops_unverified_before_reading_the_content():
-    from hermes_reticulum.bridge.bridge import LXMFBridge
+def _wired_bridge(monkeypatch):
+    """A bridge instance wired well enough for the message path to run.
 
-    bridge = LXMFBridge.__new__(LXMFBridge)
-    handlers = []
-    bridge._message_handler = lambda *a, **k: handlers.append(a)
-
-    # The forged message reaches the callback with no pool/handler wiring
-    # touched at all: the gate returns before anything reads it.
-    bridge._on_lxmf_message(_ForgedMessage())
-    assert handlers == []
-
-
-def test_bridge_passes_verified_messages_through(monkeypatch):
+    Without a pool and profiler the callback dies in its own try/except, which
+    made an empty-handler assertion true whether the gate ran or not — the
+    first version of this test passed with the gate deleted.
+    """
     from hermes_reticulum.bridge import bridge as bridge_module
 
     bridge = bridge_module.LXMFBridge.__new__(bridge_module.LXMFBridge)
@@ -149,6 +298,43 @@ def test_bridge_passes_verified_messages_through(monkeypatch):
     monkeypatch.setattr(
         bridge_module.ChannelMetrics, "from_lxmessage", staticmethod(lambda m: None)
     )
+    return bridge, submitted
 
-    bridge._on_lxmf_message(_VerifiedMessage())
+
+def test_bridge_drops_unverified_before_reading_the_content(monkeypatch):
+    bridge, submitted = _wired_bridge(monkeypatch)
+
+    msg = _ForgedMessage()
+    bridge._on_lxmf_message(msg)
+
+    assert submitted == []
+    assert msg.content_reads == 0, "content was read before the signature gate"
+
+
+def test_bridge_passes_verified_messages_through(monkeypatch):
+    bridge, submitted = _wired_bridge(monkeypatch)
+
+    msg = _VerifiedMessage()
+    bridge._on_lxmf_message(msg)
+
     assert len(submitted) == 1
+    assert submitted[0][0] == ALLOWED
+    assert submitted[0][1] == "hello"
+
+
+def test_bridge_drop_survives_a_message_without_a_usable_hash(monkeypatch, caplog):
+    """The drop line is what an operator greps for; it must not be replaced by
+    a callback error when the source hash is missing or malformed."""
+    import logging
+
+    bridge, submitted = _wired_bridge(monkeypatch)
+
+    class _NoHash:
+        signature_validated = False
+        unverified_reason = SIGNATURE_INVALID
+
+    with caplog.at_level(logging.WARNING, logger="hermes_reticulum.bridge"):
+        bridge._on_lxmf_message(_NoHash())
+
+    assert submitted == []
+    assert any("unverified signature" in rec.getMessage() for rec in caplog.records)

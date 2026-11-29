@@ -44,10 +44,15 @@ import LXMF
 import RNS
 from gateway.platforms._shared import get_scoped_secret as _get_scoped_secret
 
+from hermes_reticulum.core.drop_log import DropLogger
 from hermes_reticulum.plugin import delivery
 from hermes_reticulum.utils import expand_path
 
 logger = logging.getLogger("hermes_reticulum.transport")
+
+# One WARNING per source per minute for dropped inbound messages: the volume
+# is attacker-controlled and these lines are written on the RNS thread.
+_drop_log = DropLogger(logger)
 
 # Floor for the periodic re-announce cadence (minutes), matching
 # core/bridge.py: below this the re-announce broadcast becomes a spam
@@ -1100,11 +1105,7 @@ class ReticulumTransport:
                 src_hex = (
                     src.hex() if isinstance(src, (bytes, bytearray)) else str(src)
                 )
-                logger.warning(
-                    "Dropping LXMF with unverified signature from %s (%s)",
-                    src_hex,
-                    getattr(message, "unverified_reason", None),
-                )
+                _drop_log.drop(src_hex, getattr(message, "unverified_reason", None))
                 return (None, None)
             content = (
                 message.content_as_string()

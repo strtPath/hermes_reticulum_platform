@@ -21,9 +21,14 @@ from hermes_reticulum.bridge.downlink import (
     sequence_chunks,
 )
 from hermes_reticulum.bridge.profiler import ChannelMetrics, ChannelProfiler
+from hermes_reticulum.core.drop_log import DropLogger
 from hermes_reticulum.utils import expand_path
 
 logger = logging.getLogger("hermes_reticulum.bridge")
+
+# One WARNING per source per minute for dropped inbound messages; see
+# core/drop_log.py for why the volume needs a ceiling.
+_drop_log = DropLogger(logger)
 
 # Max concurrent message handlers — prevents hermes subprocess flood.
 _MAX_HANDLERS = 4
@@ -433,11 +438,13 @@ class LXMFBridge:
             # header would authenticate as an allowlisted peer. Drop unverified
             # messages before anything reads the contents.
             if not getattr(message, "signature_validated", False):
-                logger.warning(
-                    "Dropping LXMF with unverified signature from %s (%s)",
-                    RNS.prettyhexrep(message.source_hash),
-                    getattr(message, "unverified_reason", None),
+                src = getattr(message, "source_hash", None)
+                src_hex = (
+                    RNS.prettyhexrep(src)
+                    if isinstance(src, (bytes, bytearray))
+                    else str(src)
                 )
+                _drop_log.drop(src_hex, getattr(message, "unverified_reason", None))
                 return
 
             if hasattr(message, "content_as_string"):
