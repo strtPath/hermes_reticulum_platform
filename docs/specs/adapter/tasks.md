@@ -1632,7 +1632,10 @@ refs that move, and the cited fixture does not demonstrate the pair). Inference 
 helper can no longer pick a wrong base; the class has moved to the caller, and this revision
 covers it with commit-shaped guidance, four refusals, and a `--self-test` that builds the
 three-commit stack outside pytest — so row 7's "carries no tests of its own" still holds.
-D1 and D3 ruled by the operator 2026-11-29; D2 ruled but cut to candidate A27.
+round 7 NO-GO 4/5 (the fixture contradicted row 7's "no tests of its own"; four refusals
+named), round 8 **GO 4/5** with non-blocking nits. The fixture now lives in
+`scripts/red-check.sh --self-test`. D1 and D3 ruled by the operator 2026-11-29; D2 ruled but cut
+to candidate A27.
 
 **Ruled 2026-11-29 (operator):**
 
