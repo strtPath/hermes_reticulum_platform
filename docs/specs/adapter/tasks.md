@@ -44,6 +44,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
 | A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): build not started |
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
+| A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -1445,6 +1446,251 @@ commit `be69bd0` on dev.
 
 **Status:** open, proposed 2026-11-29, from PR #20 senior round 2 (GO 4/5).
 Build not started.
+
+## Card A24: the default suite is green on any box, and a new test is seen red first
+
+**Build:** Fence the two environment-dependent tests — a relative socket name under a
+changed cwd for `sd_notify`, an `ambient` marker for the gateway-parity drift check —
+register the marker and deselect it by default, write the red-before rule into `AGENTS.md`
+under "Rules that are not optional", and add `scripts/red-check.sh <node id> --base <commit>`,
+which proves a test red against the base it is **given** in a throwaway worktree
+(delete-then-restore, fence cleared, outcome classified) and therefore never touches the real
+tree.
+
+**Spec basis:** none. No design invariant changes; this is test honesty, the class A15, A20
+and A23 already carry. The card authors no spec text.
+
+Source: a senior review of the adapter development process (2026-11-29) that read the 32
+inline findings from the review bot across PRs #22-#40 and ran the suite, followed by three
+card review rounds. The "one canonical repo" item from that review is already done and is
+not here. Every command below carries its own `TMPDIR`, because this suite's verdict depends
+on it (measured at `aee762d`, `.venv` Python 3.14.10, one operator box):
+
+- **`TMPDIR` is the switch, and the boundary is 108 bytes.** A 107-byte `AF_UNIX` path
+  binds, 108 raises `OSError: AF_UNIX path too long`. `tmp_path` adds about 69 bytes, so any
+  `TMPDIR` over roughly 39 characters breaks the test. The box this was measured on has
+  scratch dirs at 32 and 51 characters — one passes, one fails, and neither number appears
+  in the suite.
+- Full suite, real-base, `TMPDIR=/tmp` → `1 failed, 760 passed, 4 skipped`. The one failure
+  is `tests/test_tool_emoji.py::TestParityWithInstalledGateway::test_table_has_no_undeclared_extras`
+  (assertion at `:260`, computed as `set(TOOL_EMOJIS) - set(gateway)` at `:259`), naming 15
+  table entries the registry does not have.
+- Full suite, CI-stub, `TMPDIR=/tmp` → `756 passed, 9 skipped`, exit 0.
+- The same two runs from a shell whose `TMPDIR` is 51 characters: real-base
+  `2 failed, 759 passed, 4 skipped`; stub `1 failed, 755 passed, 9 skipped`. The extra
+  failure in both is this card's `sd_notify` test. **A suite whose result moves with the
+  caller's scratch directory is the defect, not the two tests it exposes.**
+- What silences the parity class in stub mode is `HOME`, not `HERMES_GATEWAY_ROOT`: the path
+  is hardcoded at `tests/test_tool_emoji.py:148-149` and `_gateway_tool_emojis` calls
+  `skipTest(...)` at `:161-162`. A real `HOME` with the `HERMES_*` vars pointed at
+  `/nonexistent` still runs the class and fails it; an empty `HOME` skips it.
+- The 9-vs-4 skip delta is not all parity. Measured with `-rs`: 3 parity skips
+  (`tests/test_tool_emoji.py:210`, `:222`, `:251`), 3 at
+  `tests/test_reticulum_adapter.py:2087` (the A14/A15 blind-spot class), 1 at
+  `tests/test_mesh_tool_events_control_url.py:111`, 2 at `tests/test_turn_alive.py:255` and
+  `:274`.
+- The 15 names split, and the split is the point: the 10 `browser_*` entries are **table
+  drift** — the installed registry has 68 tools and registers `browser_cdp`,
+  `browser_dialog`, `browser_exec`, `browser_vault`, so those names are no longer registered
+  upstream; they still appear in the gateway's hardcoded lists (ACP mapping, display, result
+  classification, context compression). The 5 `yb_*` entries are
+  absent because that plugin is not installed. Fencing the check hides the first half, which
+  is the debt candidate A25 owns.
+- `tests/test_core.py:269-280` binds `NOTIFY_SOCKET` to `tmp_path / "notify.sock"`
+  (`:271-273`); it dies at `:273` at 51 characters of `TMPDIR` and passes at 32. A relative
+  name under a changed cwd fixes it with no source change (probed at a 134-character cwd:
+  `sent: True`, payload `b"WATCHDOG=1"`, and `sd_notify`'s only branch is the `@` mapping at
+  `bridge_liveness.py:80-81`). An abstract name also works but a fixed one takes
+  `[Errno 98] Address already in use` on a second concurrent bind and is Linux-only.
+- No `ambient` marker exists and no `addopts` deselects anything: `pyproject.toml:70-72`
+  carries `testpaths`/`asyncio_mode` only, and `conftest.py` registers no marker.
+- `AGENTS.md:62-100` ("Rules that are not optional") carries PII, attribution,
+  spec-from-inference, card-first, no-scope-expansion, no-PR-comment, verify-before-assert.
+  Nothing there asks for a test to be seen failing.
+
+Four places where the obvious `red-check.sh` implementation lies, each probed in a scratch
+clone before being written down here:
+
+- **Restore must delete first.** `git checkout <base> -- src` restores modified files and
+  *leaves* files the branch added, so a fix whose new module is the fix still passes. After
+  `git rm -rq --ignore-unmatch -- src` then the checkout, the added module is gone.
+- **A missing module is red as a collection error, not a failed assertion** (`1 error ...
+  Interrupted: 1 error during collection`). A helper that only accepts `failed` refuses the
+  most common fix shape; one that accepts any nonzero exit accepts a typo'd node id.
+- **The fence deselects the tests red-check exists for.** With `addopts = -m "not ambient"`
+  a bare ambient node id gives `1 deselected`, exit 5; `-m ""` or `-o addopts=` runs it and
+  gives exit 1. red-check must clear the fence itself.
+- **The base is passed, never inferred.** This repo stacks branches; `merge-base HEAD
+  origin/dev` then points at the stack's fork point and reverts the parent's work, so a test
+  green without the fix reads red. Probed on a three-commit stack: src at HEAD → 3 passed; at
+  the parent tip → 2 passed 1 failed; at the fork point → 1 passed 2 failed. Every inferred
+  default was tried across five review rounds — `merge-base`, nearest ancestor branch,
+  `origin/dev`'s tip, and a four-limb discriminator over local and remote refs — and each is
+  wrong in at least one state this repo actually produces: a parent that advanced, a parent
+  squash-merged with its ref deleted, a branch cut before dev's last merge, and a stack whose
+  parent was never pushed. The states are distinguishable only by a discriminator that costs
+  more code than the helper exists to carry, so `--base <commit>` is **required**: the helper
+  exits nonzero with a one-line usage when it is missing, and never guesses. Because the
+  caller can now pass the wrong thing, the helper refuses three shapes: a base that is not an
+  ancestor of `HEAD`, a base that **is** `HEAD` (nothing to revert, so the run would report
+  `GREEN WITHOUT THE FIX` vacuously), and a base it cannot resolve to a commit. `AGENTS.md`
+  says what to pass, in commits rather than branches — `git merge-base HEAD <pr-base>` for an
+  ordinary PR, or the parent commit the fix sits on for a stack — because branch refs move: a
+  base branch that advanced after the cut reverts work the branch never had, and `origin/dev`
+  on a branch cut before dev's last merge reverts dev's later commits.
+
+- **RED needs a passing HEAD run first.** An added-module fix arrives as a base-side
+  collection error, which is the right outcome for that row; but pytest aborts the *session*
+  on any collection error, so the same signal can be produced by a test file that never
+  imported at HEAD either. The helper therefore runs the node at HEAD first and requires it to
+  collect and pass; only then can a base-side result be evidence. HEAD does not collect or
+  does not pass → `DID NOT RUN (broken at HEAD)`, never `RED`. A base-side collection error
+  counts as `RED` only when the HEAD run was clean **and** the error names the named node's
+  file; an error elsewhere is `DID NOT RUN`, because the named test never ran.
+
+**Blocked by:** nothing.
+
+**Acceptance:**
+
+1. Given a `TMPDIR` of 76 characters, When `TMPDIR=<76 chars> pytest tests/test_core.py -q`
+   runs, Then it exits 0 with no skip in that run, and the test still asserts
+   `sd_notify("WATCHDOG=1") is True` and that the received payload is `b"WATCHDOG=1"`
+   (`tests/test_core.py:276-278`). The socket is a relative name under a changed cwd; an
+   abstract name does not satisfy this row. Recorded red at `aee762d` under `TMPDIR=<51
+   chars>`: `OSError: AF_UNIX path too long` at `tests/test_core.py:273`.
+2. Given a `TMPDIR` of 76 characters, When the full suite runs in both modes — real-base
+   `TMPDIR=<76 chars> PYTHONPATH=$HOME/.hermes/hermes-agent/venv/lib/python3.11/site-packages
+   .venv/bin/python -m pytest tests/ -q` and stub
+   `TMPDIR=<76 chars> env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent
+   HERMES_VENV_PATH=/nonexistent .venv/bin/python -m pytest tests/ -q` — Then both exit 0, and
+   the same two commands at `TMPDIR=/tmp` give the same verdicts.
+3. Given a registry the table diverges from by 15 names, When `TMPDIR=/tmp pytest tests/ -q`
+   runs, Then the three `TestParityWithInstalledGateway` tests are deselected and the run is
+   green, and When `TMPDIR=/tmp pytest -m ambient tests/test_tool_emoji.py -q` runs, Then the
+   drift check executes and fails at `aee762d` quoting the same 15 names — the marker fences
+   the check, it does not delete it.
+4. Given `pytest -m ambient --collect-only -q` and `pytest --collect-only -q`, Then the first
+   selects exactly those three tests, the second selects none of them, and no
+   `PytestUnknownMarkWarning` is emitted —
+   `--strict-markers` is on, so a typo'd marker is a collection error instead of an escape,
+   and the marker is declared in the same commit it is used.
+5. Given a branch whose fix is committed, When `scripts/red-check.sh <node id> --base <commit>`
+   runs, Then it
+   creates a throwaway worktree at `HEAD`, runs the node there first (it must collect and
+   pass), deletes tracked paths under `src/`, restores `src/` from the `--base` commit it was
+   given (and refuses when the flag is absent, when the commit is not an ancestor of `HEAD`,
+   when it is `HEAD` itself, or when it does not resolve), clears the
+   marker fence in its pytest invocation, classifies the outcome, removes the worktree, and
+   prints the base it used and the exact command. Covered paths are what the primitive actually
+   reverts: `src/` only. A diff that also touches anything else reports `NOT COVERED` naming the
+   path, and a branch whose diff contains no `src/` change reports `NOT APPLICABLE`. The verdict
+   matrix,
+   each row an assertion a reviewer can re-run:
+
+   | Case | Expected verdict |
+   |---|---|
+   | fix modifies a tracked file under `src/` | `RED` |
+   | fix adds a new module under `src/` (the test cannot import it without the fix) | `RED`, reported as a collection error, and still `RED` |
+   | fix is committed and an untracked copy sits in the main tree | the committed case's verdict, never `GREEN WITHOUT THE FIX` |
+   | an unrelated tracked edit sits under `src/` in the main tree | ignored; verdict identical to the clean-tree run |
+   | `scripts/red-check.sh --self-test`, which builds base → parent → fix in a temp dir outside pytest and runs the fix's node twice | `--base <parent commit>` is `RED`; `--base <fork point>` is `GREEN WITHOUT THE FIX`; the pair proves the flag load-bearing, and the self-test names the three commits so a reviewer can rebuild it by hand. PR #20's branch is **not** that fixture: its ref has moved onto the later fix, so both readings report `RED` |
+   | `--base` omitted | usage line on stderr, nonzero exit, nothing run |
+   | `--base` not an ancestor of `HEAD` | refused, nonzero exit, nothing run |
+   | `--base` equal to `HEAD` | refused as vacuous, nonzero exit, nothing run |
+   | `--base` does not resolve to a commit | refused, nonzero exit, nothing run |
+   | diff touches only paths outside `src/` | `NOT APPLICABLE`, not `NOT COVERED` (which names a covered-plus-uncovered diff) |
+   | node id names an `ambient` test | it runs (fence cleared), never `1 deselected` |
+   | node id is a typo | `DID NOT RUN (no such node)`, exit 4, never `RED` |
+   | the node fails or cannot collect at `HEAD` | `DID NOT RUN (broken at HEAD)`, never `RED` |
+   | a base-side collection error that does not name the node's file | `DID NOT RUN`, never `RED` |
+   | `src/` reverted and the test passes | `GREEN WITHOUT THE FIX`, exit nonzero |
+   | the diff touches a path outside `src/` | `NOT COVERED`, naming the path |
+   | `SIGINT` or `SIGTERM` mid-test | a trap prints the leaked worktree path before exiting |
+   | `SIGKILL` mid-test | nothing is printed; `git worktree list` shows it and the docs say how to remove it |
+
+6. Given `AGENTS.md`, Then the red-before rule appears under "Rules that are not optional"
+   with the command including `--base`, what to pass for it **as a commit rather than a branch
+   ref**, the requirement that the red
+   output go in the PR body, the note that an `ambient` test needs `-m ambient` (a bare node id
+   deselects it with a count and no reason), and the instruction to commit the test before
+   running red-check — the worktree is cut at `HEAD`, so an uncommitted test is not there.
+7. Given the full suite, Then both modes exit 0 and the recorded delta against `aee762d` at
+   `TMPDIR=/tmp` is exactly: real-base `1 failed + 2 passed` → 3 deselected
+   (`758 passed, 0 failed, 4 skipped`); stub `3 skipped` → 3 deselected
+   (`756 passed, 6 skipped, 3 deselected`); plus one test if row 1's socket shape is
+   parametrized into a second case (then 759/757 passed respectively). `scripts/red-check.sh`
+   carries no tests of its own.
+
+**Status:** open, proposed 2026-11-29. Card landing, build not started. Review: round 1
+NO-GO 3/5 (three blockers), round 2 NO-GO 4/5 (B-1..B-3 RESOLVED, B-4 open on three helper
+cases), round 3 NO-GO 4/5 (every measurement reproduced; B-4 cases a and b RESOLVED, the
+remaining two were clause-level — the HEAD-side gate closed there, the base rule did not),
+round 4 NO-GO 4/5 (the HEAD-side gate confirmed; the inferred base rule still handed back a
+stale base), round 5 NO-GO 4/5 (a fourth inferred discriminator fails too), round 6 NO-GO 4/5
+(requiring the flag is the right call, but the caller contract was one sentence naming the
+refs that move, and the cited fixture does not demonstrate the pair). Inference is gone, so the
+helper can no longer pick a wrong base; the class has moved to the caller, and this revision
+covers it with commit-shaped guidance, four refusals, and a `--self-test` that builds the
+three-commit stack outside pytest — so row 7's "carries no tests of its own" still holds.
+round 7 NO-GO 4/5 (the fixture contradicted row 7's "no tests of its own"; four refusals
+named), round 8 **GO 4/5** with non-blocking nits. The fixture now lives in
+`scripts/red-check.sh --self-test`. D1 and D3 ruled by the operator 2026-11-29; D2 ruled but cut
+to candidate A27.
+
+**Ruled 2026-11-29 (operator):**
+
+- **D1 — the parity check becomes opt-in via a registered `ambient` marker** with
+  `-m "not ambient"` in `addopts`. Rationale, corrected on review: not that a skip is
+  invisible — both are counted — but that a named, addressable set replaces three anonymous
+  skips, and `-m ambient` is the documented route back. The CLI `-m` overrides the `addopts`
+  expression (probed: last wins), so the fence is reversible. Consequence stated rather than
+  hidden: with the fence in `addopts`, no CI job runs the drift check any more -- it is a
+  local/on-demand check, and candidate A25 owns the debt of reconciling the table.
+- **D3 — red-before is enforced by a command, not prose alone**: the `AGENTS.md` rule plus
+  `scripts/red-check.sh <test node id>`. The mechanism moves from the operator's first reading
+  (`git stash push -- src/`, proved a no-op on a committed fix) to a throwaway worktree with
+  delete-then-restore, because a committed branch has no uncommitted state to stash. Intent
+  unchanged: one command must show the test red without the fix.
+- **D2 — pre-push gating: cut from this card on review.** The ruling (a fast
+  `scripts/preflight.sh` = ruff + PII sweep on push, full suite behind `--full`) stands but is
+  a different subject, so it becomes candidate A27.
+
+**Rejected alternatives (for the record):** skipping inside the test unless
+`HERMES_RNS_AMBIENT=1`; a fixed abstract socket name (collides on a second bind, Linux-only,
+drops the non-abstract route); `git stash push` as the red-before primitive (no-op on
+committed fixes, false RED on an unrelated edit, false GREEN for an untracked file, SIGKILL
+leaves a clean-looking tree with the work in a stash entry); `git checkout <base> -- src`
+without the preceding `git rm`; `merge-base HEAD origin/dev` as the default base on a stacked
+branch; "any nonzero exit is red"; "the node must be reported failed" (refuses the
+added-module case); requiring `-m ambient` on every invocation.
+
+**Candidate sibling findings — not this card.** A22 stays reserved for the interpreter finding
+inside A21's card (`tasks.md:1361`); A23 is the newest landed card, so A25-A29 are free.
+
+- **A25: reconcile the tool table with what the gateway registers.** The 10 `browser_*` names
+  A24 fences are no longer registered upstream but still appear in the gateway's hardcoded
+  lists; each needs removal or an `_ALIASES` entry with a reason (`tests/test_tool_emoji.py:204-214`, `:251-264`). A24 creates that debt by
+  deselecting the test that reports it.
+- **A26: the chunker's silent safety net.** `sequence_chunks`
+  (`src/hermes_reticulum/plugin/delivery.py:122-156`) truncates at `raw[:max_bytes]` (`:146`).
+  It is not dead code and must not be deleted — it guards `chunk_for_send`'s fixed point not
+  converging (`:1020-1040`) and two tests pin it directly. `chunk_for_send` budgets the prefix
+  before splitting (`:995-1043`), so 4000 bytes → 12 parts, every part ≤ 367 bytes, nothing
+  lost. The card: log or count when the net is reached, and pin `strip(prefixes) == text` plus
+  `part <= budget` with a property test.
+- **A27: pre-push gating.** `.githooks/pre-push:22` runs `security-sweep.py` and nothing else.
+  `scripts/preflight.sh` (ruff with CI's own arguments, the PII sweep, the suite behind
+  `--full`) plus the hook calling it. Carries the operator's D2 ruling.
+- **A28: nothing static guards shell or complexity.** `.github/workflows/ci.yml` has three
+  jobs (ruff `:11`, pytest `:32`, PII `:51`) and no shellcheck; `pyproject.toml:62` selects
+  `["E","F","W","I","N","UP"]`, so no `B`, no `C901`, no mypy, no coverage floor. A policy
+  choice first (a ratchet, `max-complexity = 15`, existing offenders allow-listed).
+- **A29: the archived-but-shipped bridge still loses most of a long reply.** The bridge copy of
+  the chunker (`src/hermes_reticulum/bridge/downlink.py:54`, `_BLOCK_CONTENT_BUDGET = 368` at
+  `:41-43`) takes `split_message(text, 1500)` parts straight from `bridge.py:261-267`, so
+  `sequence_chunks` truncates each 1500-byte part to 368 bytes. Probed: a 4000-byte reply → 3
+  parts of 368 bytes, 1077 of 4000 bytes recoverable (27%). Live data loss on a deployed path,
+  codified by a test. If A30 (bridge retirement) lands first, this card's subject disappears.
 
 ## Branch and PR workflow
 
