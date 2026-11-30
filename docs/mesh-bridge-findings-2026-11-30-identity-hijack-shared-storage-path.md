@@ -8,17 +8,21 @@ live in the gitignored logs on the box.
 The owner's messages to the gateway's LXMF address reported `delivered` on the
 client and drew no reply — no rejection either, and not one inbound line in the
 default profile's log. Over the same window the contact's display name for that
-address changed from the default profile's announce name to the package default,
-"Hermes for Reticulum". It looked like a radio or path problem. It was neither.
+address moved from the default profile's announce name to the package default,
+"Hermes for Reticulum", and then kept moving. It looked like a radio or path
+problem. It was neither.
 
 ## What actually happened
 
 - 2026-11-29 16:07: a second profile on the box enabled the Reticulum platform.
   Its `.env` carried only an empty `HERMES_RETICULUM_BLOCKED_USERS=` — no
-  `RETICULUM_STORAGE_PATH`, no `RETICULUM_DISPLAY_NAME`, no allowlist. Its first
-  connect failed with the A17 signature, `Attempt to register an already
-  registered destination.`, and fell into the 30s→300s reconnect loop A17
-  describes.
+  `RETICULUM_STORAGE_PATH`, no `RETICULUM_DISPLAY_NAME`, no allowlist. It was
+  enabled through its `config.yaml` `plugins.enabled` list, which is the path
+  `registration.py`'s display-name gate does not cover: that gate refuses
+  *env-only* enablement, and a home whose config lists the plugin runs the
+  adapter with no display name at all. Its first connect failed with the
+  collision A17 was written for, `Attempt to register an already registered
+  destination.`, and fell into the 30s→300s reconnect loop A17 describes.
 - 2026-11-30 08:49: gateway restart changed who won. Within the one process the
   default adapter connected first, loaded its identity, registered, announced.
   About 150 ms later the second profile's adapter connected, resolved the same
@@ -31,12 +35,17 @@ address changed from the default profile's announce name to the package default,
   denies every peer and sends no rejection." The owner's three test messages were
   then dropped at the ACL step, `Sender not in allowlist`, with no rejection
   back to the client — the silence the owner experienced.
-- `delivered` stayed true the whole time: the node's LXMRouter accepted the
-  packet. Only the application behind it had changed, and it had decided not to
-  answer.
-- The renamed contact is the same event: the second adapter announces last, and
-  its hourly re-announce carries the package default display name, so client
-  contacts re-label with it.
+- `delivered` stayed true the whole time, and the receipt was issued by the
+  *invading* router, not by the one the operator believed was answering. Worse
+  was shared than the identity: both adapters built an `LXMRouter` on one
+  storage directory (`transport.py:465`), which `a17-spec.md` forbids on its
+  own account — ratchets are named per destination hash, and cross-identity
+  ratchets are indistinguishable from corruption. That directory belongs to the
+  default profile, and the remediation left it there.
+- The renamed contact is the same event. Both adapters re-announce every 60
+  minutes (`transport.py:66`), the second one announces last, so the name
+  alternates between the default profile's announce name and the package
+  default — a flap, not a one-time rename. Last announce wins.
 
 ## The new interaction: #20 turned a loud collision into a silent takeover
 
@@ -47,8 +56,23 @@ registered destination.')` forever. #20 made the reconnect path self-healing —
 it drops a stale destination the same adapter left behind and re-registers.
 That is correct for its own failure mode. Applied to a destination *another
 adapter* owns, the same self-heal is a hijack: the second registration
-displaces the first, delivery moves, and every log line afterwards reads as if
-nothing is wrong. #20's tests did not cover a second adapter sharing an
+displaces the first and delivery moves.
+
+The takeover is not silent. It is logged once — in the *invading* profile's
+log, blaming the victim:
+
+```
+WARNING Deregistering stale delivery destination <hash> left by a previous
+connect on the reused RNS instance
+```
+
+`_drop_stale_delivery_destination` (`transport.py:691-727`) computes the hash
+from its own identity and sweeps `RNS.Transport.destinations` for **any**
+destination with that hash. There is no ownership test anywhere in it, and its
+docstring — "a dead attempt left it registered" — is the assumption that breaks.
+A line that confidently blames the wrong process is a worse diagnostic than no
+line at all: the owning profile's log is clean, and the only trace in the tree
+reads as routine cleanup. #20's tests did not cover a second adapter sharing an
 identity, and nothing else downstream distinguishes the two cases:
 
 - The signature gate (#19) behaved correctly — the drop logged is an ACL line,
@@ -70,14 +94,35 @@ The second profile got its own `RETICULUM_STORAGE_PATH` under its profile home,
 its own `RETICULUM_DISPLAY_NAME`, and an explicit allowlist. After a gateway
 restart it created a fresh identity and announced its own name at its own
 address; the default profile reclaimed its address and announce name; no
-collision errors in the log. The old identity file was left untouched, which is
-also A17 acceptance row 9's migration story for anyone else in this state.
+collision errors in the log. The adapter moves nothing across a path change —
+A17 row 9's "nothing is moved or deleted" — and leaving the shared identity
+with the default profile is correct here, because that profile owns the
+address.
+
+This is also the one case where row 9's copy-the-directory remedy must **not**
+be applied. Row 9 tells a migrated profile to copy its old storage directory
+over the new path so the profile keeps its address, ratchets included. Copying
+a shared `gateway_identity` into a second profile's path is not that: it is one
+identity at two paths in one process. Row 3's guard is path-keyed — an flock on
+the resolved path plus a registry of held paths — so `IdentityInUse` does not
+fire, the destination hash is identical, and `_drop_stale_delivery_destination`
+still sweeps by hash. The hijack survives the guard, with the guard's blessing.
+Row 9 needs an amendment before it advises a copy to a multiplexed profile;
+that ruling is A17's, not this document's.
 
 ## What to remember
 
-- `delivered` proves the router took the packet, never that an adapter will
-  answer. Zero inbound lines plus an announce-name change is an identity
+- `delivered` proves a router took the packet, never that an adapter will
+  answer. Zero inbound lines plus an announce-name flap is an identity
   collision signature, not a path problem.
+- `Deregistering stale delivery destination` in a profile's log whose adapter
+  has never had a failed connect of its own is that same signature, however
+  routine the line reads. A23's row about the warning not naming the storage
+  path is what turns it into a usable diagnostic.
 - Any second profile that enables the platform without `RETICULUM_STORAGE_PATH`
-  shares the default identity. Until A17 lands, "loud" or "silent" depends on
-  which fix version the box runs — do not trust the absence of KeyError spam.
+  shares the default identity — through its `.env` *or* through
+  `plugins.enabled` in `config.yaml`. Until A17 lands, "loud" or "silent"
+  depends on which fix version the box runs — do not trust the absence of
+  KeyError spam.
+- Copying a shared identity to a second path defeats A17's path-keyed guard.
+  Giving the profile a new path and a new identity is the migration that works.
