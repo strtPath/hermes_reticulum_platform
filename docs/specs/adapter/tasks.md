@@ -1577,8 +1577,9 @@ clone before being written down here:
 5. Given a branch whose fix is committed, When `scripts/red-check.sh <node id> --base <commit>`
    runs, Then it
    creates a throwaway worktree at `HEAD`, runs the node there first (it must collect and
-   pass), deletes tracked paths under `src/`, restores `src/` from the `--base` ref it was
-   given (and refuses to run when the flag is absent), clears the
+   pass), deletes tracked paths under `src/`, restores `src/` from the `--base` commit it was
+   given (and refuses when the flag is absent, when the commit is not an ancestor of `HEAD`,
+   when it is `HEAD` itself, or when it does not resolve), clears the
    marker fence in its pytest invocation, classifies the outcome, removes the worktree, and
    prints the base it used and the exact command. Covered paths are what the primitive actually
    reverts: `src/` only. A diff that also touches anything else reports `NOT COVERED` naming the
@@ -1592,10 +1593,11 @@ clone before being written down here:
    | fix adds a new module under `src/` (the test cannot import it without the fix) | `RED`, reported as a collection error, and still `RED` |
    | fix is committed and an untracked copy sits in the main tree | the committed case's verdict, never `GREEN WITHOUT THE FIX` |
    | an unrelated tracked edit sits under `src/` in the main tree | ignored; verdict identical to the clean-tree run |
-   | three-commit stack the test builds | `--base <parent tip>` is `RED`; `--base <fork point>` is `GREEN WITHOUT THE FIX`; the pair proves the flag load-bearing. PR #20's branch is **not** this fixture: its ref has moved onto the later fix, so both readings report `RED` and the pair cannot demonstrate anything |
+   | `scripts/red-check.sh --self-test`, which builds base → parent → fix in a temp dir outside pytest and runs the fix's node twice | `--base <parent commit>` is `RED`; `--base <fork point>` is `GREEN WITHOUT THE FIX`; the pair proves the flag load-bearing, and the self-test names the three commits so a reviewer can rebuild it by hand. PR #20's branch is **not** that fixture: its ref has moved onto the later fix, so both readings report `RED` |
    | `--base` omitted | usage line on stderr, nonzero exit, nothing run |
    | `--base` not an ancestor of `HEAD` | refused, nonzero exit, nothing run |
    | `--base` equal to `HEAD` | refused as vacuous, nonzero exit, nothing run |
+   | `--base` does not resolve to a commit | refused, nonzero exit, nothing run |
    | diff touches only paths outside `src/` | `NOT APPLICABLE`, not `NOT COVERED` (which names a covered-plus-uncovered diff) |
    | node id names an `ambient` test | it runs (fence cleared), never `1 deselected` |
    | node id is a typo | `DID NOT RUN (no such node)`, exit 4, never `RED` |
@@ -1607,7 +1609,8 @@ clone before being written down here:
    | `SIGKILL` mid-test | nothing is printed; `git worktree list` shows it and the docs say how to remove it |
 
 6. Given `AGENTS.md`, Then the red-before rule appears under "Rules that are not optional"
-   with the command including `--base` and what to pass for it, the requirement that the red
+   with the command including `--base`, what to pass for it **as a commit rather than a branch
+   ref**, the requirement that the red
    output go in the PR body, the note that an `ambient` test needs `-m ambient` (a bare node id
    deselects it with a count and no reason), and the instruction to commit the test before
    running red-check — the worktree is cut at `HEAD`, so an uncommitted test is not there.
@@ -1627,7 +1630,8 @@ stale base), round 5 NO-GO 4/5 (a fourth inferred discriminator fails too), roun
 (requiring the flag is the right call, but the caller contract was one sentence naming the
 refs that move, and the cited fixture does not demonstrate the pair). Inference is gone, so the
 helper can no longer pick a wrong base; the class has moved to the caller, and this revision
-covers it with commit-shaped guidance, three refusals, and a fixture the test builds itself.
+covers it with commit-shaped guidance, four refusals, and a `--self-test` that builds the
+three-commit stack outside pytest — so row 7's "carries no tests of its own" still holds.
 D1 and D3 ruled by the operator 2026-11-29; D2 ruled but cut to candidate A27.
 
 **Ruled 2026-11-29 (operator):**
