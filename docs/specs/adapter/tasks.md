@@ -45,6 +45,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): build not started |
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
+| A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | open, proposed 2026-11-29 (D1-D4 ruled) |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -1691,6 +1692,181 @@ inside A21's card (`tasks.md:1361`); A23 is the newest landed card, so A25-A29 a
   `sequence_chunks` truncates each 1500-byte part to 368 bytes. Probed: a 4000-byte reply → 3
   parts of 368 bytes, 1077 of 4000 bytes recoverable (27%). Live data loss on a deployed path,
   codified by a test. If A30 (bridge retirement) lands first, this card's subject disappears.
+
+## Card A30: retire the standalone bridge to an archive branch
+
+**Build:** Cut an archive branch at the last commit that contains `bridge/` and tag it, delete
+`src/hermes_reticulum/bridge/` together with the eleven test files that test it, trim
+`test_core` and `test_inbound_authenticity` to their non-bridge tests, delete the two systemd
+units, leave `hermes-reticulum` as a one-sentence shim, and rewrite the seven files that
+document or invoke the package — `AGENTS.md`, `README.md`, `QUICKSTART.md`, `CHANGELOG.md`,
+`start.sh`, `install.sh` and `config/env.example`.
+
+**Spec basis:** none; this is repository hygiene. The design decision is the operator's: the
+gateway in-process adapter is the only mesh path, the bridge service was retired operationally
+in November, and the code is preserved on a branch rather than deleted from the repository.
+
+Why now, measured at `aee762d`:
+
+- `src/hermes_reticulum/bridge/` is 13 modules plus its own README: 5,633 lines (5,559 Python).
+- **Nothing imports it.** `plugin/`, `core/`, the package `__init__`, `conftest.py`, the
+  workflows are clean, and the one entry point is the console script this card re-points. `sd_notify`/`bridge_liveness` have no production
+  caller outside the package. What survives is prose and strings: two docstrings
+  (`src/hermes_reticulum/__init__.py:5`, `core/__init__.py:3`), a stale member list in
+  `scripts/check_imports.py:21-24`, a pathspec in `scripts/update-adapter.sh:104`, and a shim
+  docstring at `plugins/reticulum/__init__.py:5-28` that explains install paths in terms of the
+  bridge's venv.
+- Only `adapter.py` is duplicated by name; `control_server` and `downlink` were ported into
+  `adapter.py` and `delivery.py`.
+- **Tests, measured by deleting and collecting.** `tests/` holds 31 `.py` files and 14 reference
+  the bridge. Deleting the package alone leaves **11 collection errors**. Deleting the package
+  and the eleven files that test it leaves **one** error (`test_core`, module-level import) and
+  506 collected; the eleven are `test_announce_interval_validation` (8 tests),
+  `test_context_verification` (10), `test_downlink` (34), `test_downlink_integration` (3),
+  `test_gate_timeout_validation` (10), `test_hermes_client` (43), `test_profiler` (25),
+  `test_turn_alive` (14), `test_control_server` (41), `test_env_config` (4) and
+  `test_interaction_parity` (37). `test_announce_interval_validation` is the trap in the other
+  direction: its bridge imports are nested (`:22`, `:79`), so it collects clean and fails at run
+  time.
+- Trims, counted: `test_core` is 30 tests and six survive — `TestACL` (4, the shared gate that
+  `plugin/adapter.py:46` imports) and `TestVersion` (2); `test_inbound_authenticity` is 13 and
+  ten survive, three of them using the bridge helper at `:313`; `test_tool_emoji` is 13 and
+  twelve survive — only `:118` (`RISKY_TOOLS`/`SAFE_TOOLS` from `bridge.control_server`) goes.
+- Deployment surface that outlives the code: `pyproject.toml:42-43` publishes
+  `hermes-reticulum = "hermes_reticulum.bridge.cli:main"`, and the entry point must be re-pointed
+  at the shim in the same commit; `install.sh:563-569` installs the user unit and **exits 1**
+  when the template is missing, `:653` prints `hermes-reticulum run` as the next step, and
+  `:284`/`:292` print `hermes-reticulum --help` as the install's last instruction;
+  `tests/test_install_sh.py:678` asserts the installed unit exists; `start.sh:37-40` launches the
+  binary with `nohup`, writes a PID file and never checks the exit status, so it would print
+  `Started (PID n)` for a process that exited 2.
+- Documentation that would lie: `AGENTS.md:23-25` and `:104-110` (the tree map an agent reads
+  first), `README.md:5`, `:129`, `:183`, `QUICKSTART.md:3`, `:130`, `:160`, `:187`,
+  `config/env.example:67`, and `docs/skills/repo-navigation.md:32-33` plus
+  `docs/skills/updating-the-adapter.md:48-57`. Two are operational: `README.md:129` and
+  `QUICKSTART.md:130`/`:160` tell a plugin-path user to run `hermes-reticulum address`; under the
+  shim that is an exit 2, so those sentences move to the alternative the same paragraph already
+  offers — read the hash off Sideband or the RNode.
+- Findings docs: `docs/` holds 47 `mesh-bridge-findings-*` files, **2** of which quote
+  `hermes-reticulum run` and 1 `journalctl -u hermes-reticulum`. The header line is a two-file
+  edit.
+- A29's live data loss lives only here: a 4000-byte reply ships 1077 bytes (26.9%). The plugin's
+  `chunk_for_send` returns 4000 of 4000, byte-identical, and its docstring
+  (`delivery.py:997-1006`) describes the bridge's bug as the one it fixes.
+
+**Preservation, verified against a throwaway bare remote.** Archive branch at the last tree
+containing `bridge/`, annotated tag `bridge-archive-v0.3.1`, both pushed before the removal
+commit; the removal then lands on `dev`, and `main` follows at the next release round. A full
+clone has the branch, the tag and `git show <tag>:src/hermes_reticulum/bridge/bridge.py` (664
+lines); a single-branch clone still fetches the tag; deleting the branch afterwards leaves the
+tag usable. **`--depth=1` gets neither ref**, so the one-line fetch lives in `AGENTS.md`, where a
+shallow clone can read it, and the tag message repeats it verbatim. A tarball download carries
+no refs at all. `step/archive-rns-bridge` already exists on the remote with an older bridge
+tree, so "the archive branch" has a stale look-alike; this card names the exact ref.
+
+**Blocked by:** nothing.
+
+**Acceptance:**
+
+1. Given the PR head, When `git ls-tree -r --name-only HEAD -- src/hermes_reticulum/bridge`
+   runs, Then it prints nothing. `main` is out of scope here by decision: it takes the change at
+   the next release round, and row 8 records that.
+2. Given the PR head, When `git grep -n 'hermes_reticulum.bridge' -- '*.py'` runs, Then every hit
+   is in a file this PR edits: the two package docstrings and the
+   `scripts/check_imports.py` allow-list are what the grep returns. Two more places carry the
+   name as prose rather than as an import — the `plugins/reticulum` shim docstring and the
+   `scripts/update-adapter.sh` pathspec — and this PR rewrites both even though the grep cannot
+   see them. No hit is waived.
+3. Given an installed wheel built from the PR head, Then `hermes-reticulum` with no arguments
+   writes one line to stderr naming the archive branch and tag and exits 2; `--version` prints
+   the version **and** that sentence and exits 0; `address`, `run` and `status` print the
+   sentence and exit 2; `--help` prints the sentence plus the exit-code note and exits 2. A test
+   asserts all five, and `pyproject.toml:43` points the entry point at the shim module.
+4. Given an archived unit still enabled on a host, Then the release note says the shim exits 2
+   under `Restart=on-failure`/`StartLimitBurst=5`, so the unit fails loudly five times rather
+   than stopping cleanly.
+5. Given `pytest tests/ -q` in both modes, Then the diff contains no `importorskip`,
+   `verification.md` records the collected count per file, and the suite's colour is stated
+   rather than assumed. The base's **765** is the reference, not the target: deletions and trims
+   net **508** (506 collected once the package and the eleven files are gone, plus six surviving
+   `test_core` tests, minus one `test_tool_emoji` test and three `test_inbound_authenticity`
+   tests). That is the delta, not the total: row 3 adds a shim test, so the number recorded in
+   `verification.md` is 508 plus whatever that test collects. Recording 508 as a total would fail
+   the build that satisfies row 3. Its two base reds part company here: the `sd_notify`
+   socket-path test leaves with `test_core`'s bridge tests, while the `test_tool_emoji` parity
+   drift **stays**, because narrowed D4 keeps that file — so both modes are green only once
+   A24's `ambient` fence has landed, and until then the drift is the one known red **in
+   real-base mode** — in CI-stub the class skips, so stub mode is already green. This card names
+   it and does not fix it.
+6. Given the archive, Then the branch and annotated tag exist on the remote, `git diff --stat
+   <archive> HEAD -- src/hermes_reticulum/bridge` shows the package present on one side and
+   absent on the other, `git show <tag>:src/hermes_reticulum/bridge/bridge.py` prints the file,
+   and the tag message carries the shallow-clone fetch line verbatim. The builder cuts the tag
+   before opening the PR.
+7. Given six of the seven documents this card touches (the seventh, `CHANGELOG.md`, is row 8), Then
+   `AGENTS.md`'s Layout section stops describing the package and
+   carries the shallow-clone fetch line; `README.md` and `QUICKSTART.md` link no dead paths and
+   send an address-seeking plugin user to Sideband or the RNode; `start.sh` exits nonzero when
+   the binary does instead of recording a dead PID; `install.sh --service` no longer requires a
+   unit this card deletes, and `:653`, `:284` and `:292` stop printing deleted commands;
+   `config/env.example:67` stops documenting the removed variable; both skill docs name the
+   archive branch.
+8. Given `CHANGELOG.md`, Then the `## [Unreleased]` section carries the removal as a breaking
+   change naming the shim's exit behaviour, the archive branch and the tag, and states that
+   `main` takes it at the release round.
+9. Given the PR head, When `git grep -nE '(from|import) hermes_reticulum\.core\.tool_emoji'`
+   runs, Then it
+   returns no hit under `src/` outside `core/tool_emoji.py` itself, and When `git grep -ln
+   'tool_emoji'` runs, Then every hit outside the module and its test file sits in a path this
+   PR keeps. The module survives, so its prose mentions in `AGENTS.md`, `core/__init__.py`,
+   `config/env.example`, `plan.md` and the findings docs are allowed by design and are not
+   enumerated here — the row checks the import graph, which is the thing that breaks.
+10. Given the two findings docs that quote the retired command, Then each carries a header line
+   naming the archive branch and tag, and the other 45 are byte-identical: 2 edited, 45
+   untouched, 47 in `docs/` after the card.
+
+**Status:** open, proposed 2026-11-29. Build not started; no open decisions, D1-D4 ruled.
+Review: round 1 NO-GO 2/5 (inventory and surfaces wrong, row 2 red before the first commit);
+round 2 NO-GO 3/5 (numbers confirmed, checks not), round 3 NO-GO 4/5 (every count reproduced; row 9's allowed-hit list did not match the tree),
+round 4 NO-GO 4/5 (row 5 promised a green suite this card cannot produce while D4 keeps the
+parity drift), round 5 NO-GO 4/5 (row 5 certified 508 as a total while row 3 adds a test),
+round 6 **GO 4/5** with eight non-blocking nits, all folded above: This
+revision turns row 9 into an import-graph check instead of an enumeration, splits row 2 into what
+the grep returns and what it cannot see, adds row 10 for the two findings docs, and narrows D4 by
+the operator's ruling.
+
+**Ruled 2026-11-29 (operator):**
+
+- **D1 — `hermes-reticulum` becomes a one-sentence shim** naming the archive branch and tag,
+  exit 2, rather than the entry point vanishing.
+- **D2 — the findings docs stay where they are** with a header line naming the archive; the two
+  systemd units move to the archive with the code.
+- **D3 — archive mechanics: a real branch**, `archive/hermes-reticulum-bridge` at the last `dev`
+  commit containing `bridge/`, plus annotated tag `bridge-archive-v0.3.1`, pushed before the
+  removal PR opens.
+- **D4 — narrowed after review: `core/tool_emoji.py` and its test file stay.** Only the bridge
+  test at `tests/test_tool_emoji.py:118` goes. The first ruling was delete, taken on the fact
+  that every current importer is a bridge module; the reviewer then found `plan.md:144`, where a
+  peer decision (P-1, the step pusher) ports that registry into the adapter unchanged, so the
+  module has a decided future consumer. Re-ruled by the operator on that evidence: keep the
+  module, keep twelve of its thirteen tests, and let A25 reconcile the table. `core/acl.py` was
+  never in question — `plugin/adapter.py:46` imports it for the shared gate.
+
+**What is preserved, precisely.** No history is rewritten and no code leaves the repository. The
+archive branch and its tag hold the complete package at its last `dev` commit, so a checkout of
+the branch gives a working 0.3.x tree and `git show <tag>:src/...` reads any file without one.
+What changes is what `dev` — and later `main` — carry. Deletion moves forward from the
+integration branch; history behind it is untouched.
+
+**Interaction with A24.** A24's row 1 concerns
+`tests/test_core.py::test_sd_notify_sends_to_socket`, which leaves with `test_core`'s bridge
+tests, so the `TMPDIR` story retires here, and row 2's exact delta loses one red from its
+accounting. Rows 3 and 4 survive, because narrowed D4 keeps `test_tool_emoji.py` and its parity
+class. The dependency points one way: A24 greens the suite on its own — its fence plus its own
+socket fix take both modes to zero — while this card cannot, because it keeps the parity drift
+and only A24 fences it. So A30's row 5 waits on A24. A24's colour waits on nothing here, but its row 1 runs against
+the very node this card deletes — so A24's row 1 either lands before this card or retires with
+the test. Branch order is otherwise free.
 
 ## Branch and PR workflow
 
