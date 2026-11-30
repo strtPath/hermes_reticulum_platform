@@ -44,7 +44,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
 | A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): build not started |
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
-| A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` consolidated upstream, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh` shows a committed fix's test red against the branch's own base without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
+| A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh` shows a committed fix's test red against the branch's own base without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -1523,13 +1523,13 @@ clone before being written down here:
   stacks branches; `merge-base HEAD origin/dev` then points at the stack's fork point and
   reverts the parent's work, so a test green without the fix reads red. Probed on a
   three-commit stack: src at HEAD → 3 passed; at the parent tip → 2 passed 1 failed; at the
-  fork point → 1 passed 2 failed. The rule: the base is the nearest remote branch that is an
-  ancestor of `HEAD` and is not `origin/dev`, **taken at its tip**. When the parent is no
-  longer an ancestor (it advanced) or no longer exists (squash merges mean a merged parent
-  never appears on `dev`), the helper requires `--base` and refuses without it — it never
-  falls back to `merge-base` silently and never guesses. The fixture the row is checked
-  against is PR #20's branch: `fix/embedded-transport-double-start`, with the fix commit one
-  on top of it.
+  fork point → 1 passed 2 failed. The rule: **nearest remote branch that is an ancestor of
+  `HEAD`, excluding HEAD's own remote ref and any branch already contained in `origin/dev`; if
+  there is none, the base is `origin/dev`; if `origin/dev`'s tip is not an ancestor of `HEAD`
+  (a stack whose parent moved, or one merged as a squash), the helper requires `--base`** — the
+  default cannot tell that state from a fresh branch, so the helper says so instead of
+  guessing. The fixture the row is checked against is PR #20's branch,
+  `fix/embedded-transport-double-start`, with the fix commit one on top of it.
 
 - **RED needs a passing HEAD run first.** An added-module fix arrives as a base-side
   collection error, which is the right outcome for that row; but pytest aborts the *session*
@@ -1570,9 +1570,10 @@ clone before being written down here:
    creates a throwaway worktree at `HEAD`, runs the node there first (it must collect and
    pass), deletes tracked paths under `src/`, restores `src/` from the branch's base, clears the
    marker fence in its pytest invocation, classifies the outcome, removes the worktree, and
-   prints the base it used and the exact command. Only `src/`, `tests/` and the config files
-   are covered paths: a fix that touches anything else reports `NOT COVERED` naming the path, and
-   a branch whose diff contains no `src/` change reports `NOT APPLICABLE`. The verdict matrix,
+   prints the base it used and the exact command. Covered paths are what the primitive actually
+   reverts: `src/` only. A diff that also touches anything else reports `NOT COVERED` naming the
+   path, and a branch whose diff contains no `src/` change reports `NOT APPLICABLE`. The verdict
+   matrix,
    each row an assertion a reviewer can re-run:
 
    | Case | Expected verdict |
@@ -1583,11 +1584,11 @@ clone before being written down here:
    | an unrelated tracked edit sits under `src/` in the main tree | ignored; verdict identical to the clean-tree run |
    | branch stacked on a parent branch | the base printed is the parent branch; a test green without the fix but red at `origin/dev`'s fork point reports `GREEN WITHOUT THE FIX` |
    | node id names an `ambient` test | it runs (fence cleared), never `1 deselected` |
-   | node id is a typo | `DID NOT RUN` (exit 4), never `RED` |
+   | node id is a typo | `DID NOT RUN (no such node)`, exit 4, never `RED` |
    | the node fails or cannot collect at `HEAD` | `DID NOT RUN (broken at HEAD)`, never `RED` |
    | a base-side collection error that does not name the node's file | `DID NOT RUN`, never `RED` |
-   | `src/` reverted and the test passes (fix present, or fix does not reach `src/`) | `GREEN WITHOUT THE FIX`, exit nonzero |
-   | the fix touches a path outside `src/`/`tests/`/config | `NOT COVERED`, naming the path |
+   | `src/` reverted and the test passes | `GREEN WITHOUT THE FIX`, exit nonzero |
+   | the diff touches a path outside `src/` | `NOT COVERED`, naming the path |
    | `SIGINT` or `SIGTERM` mid-test | a trap prints the leaked worktree path before exiting |
    | `SIGKILL` mid-test | nothing is printed; `git worktree list` shows it and the docs say how to remove it |
 
@@ -1606,9 +1607,11 @@ clone before being written down here:
 **Status:** open, proposed 2026-11-29. Card landing, build not started. Review: round 1
 NO-GO 3/5 (three blockers), round 2 NO-GO 4/5 (B-1..B-3 RESOLVED, B-4 open on three helper
 cases), round 3 NO-GO 4/5 (every measurement reproduced; B-4 cases a and b RESOLVED, the
-remaining two were clause-level and are closed here — the HEAD-side gate, the written base
-rule, the covered-path and signal rows). D1 and D3 ruled by the operator 2026-11-29; D2 ruled
-but cut to candidate A27.
+remaining two were clause-level — the HEAD-side gate and the base rule, both closed here),
+round 4 NO-GO 4/5 (the HEAD-side gate confirmed; the base rule needed two exclusions and one
+admission, now written: exclude HEAD's own ref and branches already in `origin/dev`, fall back
+to `origin/dev`, require `--base` when dev's tip is not an ancestor). D1 and D3 ruled by the
+operator 2026-11-29; D2 ruled but cut to candidate A27.
 
 **Ruled 2026-11-29 (operator):**
 
@@ -1641,8 +1644,8 @@ added-module case); requiring `-m ambient` on every invocation.
 inside A21's card (`tasks.md:1361`); A23 is the newest landed card, so A25-A29 are free.
 
 - **A25: reconcile the tool table with what the gateway registers.** The 10 `browser_*` names
-  A24 fences were consolidated upstream; each needs removal or an `_ALIASES` entry with a
-  reason (`tests/test_tool_emoji.py:204-214`, `:251-264`). A24 creates that debt by
+  A24 fences are no longer registered upstream but still appear in the gateway's hardcoded
+  lists; each needs removal or an `_ALIASES` entry with a reason (`tests/test_tool_emoji.py:204-214`, `:251-264`). A24 creates that debt by
   deselecting the test that reports it.
 - **A26: the chunker's silent safety net.** `sequence_chunks`
   (`src/hermes_reticulum/plugin/delivery.py:122-156`) truncates at `raw[:max_bytes]` (`:146`).
