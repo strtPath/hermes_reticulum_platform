@@ -20,9 +20,10 @@ problem. It was neither.
   enabled through its `config.yaml` `plugins.enabled` list, which is the path
   `registration.py`'s display-name gate does not cover: that gate refuses
   *env-only* enablement, and a home whose config lists the plugin runs the
-  adapter with no display name at all. Its first connect failed with the
-  collision A17 was written for, `Attempt to register an already registered
-  destination.`, and fell into the 30s→300s reconnect loop A17 describes.
+  adapter with no `platforms.reticulum.display_name` set. Its first connect
+  failed with the collision A17 was written for, `Attempt to register an
+  already registered destination.`, and fell into the 30s→300s reconnect loop
+  A17 describes.
 - 2026-11-30 08:49: gateway restart changed who won. Within the one process the
   default adapter connected first, loaded its identity, registered, announced.
   About 150 ms later the second profile's adapter connected, resolved the same
@@ -36,9 +37,9 @@ problem. It was neither.
   then dropped at the ACL step, `Sender not in allowlist`, with no rejection
   back to the client — the silence the owner experienced.
 - `delivered` stayed true the whole time, and the receipt was issued by the
-  *invading* router, not by the one the operator believed was answering. Worse
-  was shared than the identity: both adapters built an `LXMRouter` on one
-  storage directory (`transport.py:465`), which `a17-spec.md` forbids on its
+  *invading* router, not by the one the operator believed was answering. What
+  was shared was worse than the identity: both adapters built an `LXMRouter`
+  on one storage directory (`transport.py:465`), which `a17-spec.md` forbids on its
   own account — ratchets are named per destination hash, and cross-identity
   ratchets are indistinguishable from corruption. That directory belongs to the
   default profile, and the remediation left it there.

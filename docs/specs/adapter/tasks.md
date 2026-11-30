@@ -43,10 +43,10 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A19 | License close-out per ADR-0002: pyproject still declares ranges (`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`) where the ADR decided exact pins, and the Reticulum License's field-of-use terms appear nowhere a user actually meets them — README's License section says only "MIT", install.sh never shows them, and the PyPI wheels carry no terms text. Vendoring audit 2026-11-21: zero RNS/LXMF source blobs across every committed path and object — re-runnable as `git log --remotes --name-only --pretty=format:` (paths only) or `git rev-list --objects --remotes`, each piped to the vendoring names grep spelled out in the acceptance list below → 0 — and across every local ref; keep it that way. | - | pins match uv.lock under `uv lock --check` plus a test; suite at the pinned pair with only the two named known reds; README and install.sh state the terms verbatim, test-grepped; both vendoring nets in the acceptance list below (content grep and names grep) stay empty | merged 2026-11-23 (PR #5, squash e75e6b0; senior GO 4/5 round 2, greptile 5/5; card landed 2026-11-21 in PR #4): pins applied as rns==1.6.1 / lxmf==1.3.1, terms in README + install.sh, both vendoring nets empty |
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
 | A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): code in `dev` — merged 2026-11-27, PR #18, squash `d2a807b`; named-home install, config writes and read-only `--check` shipped |
-| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | a named home's `.env` carries its own scoped storage path without clobbering an existing value; `--check` names homes resolving one path; README/QUICKSTART carry the two-profile section | open, proposed 2026-11-30 (awaiting D1-D6) |
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | in-review 2026-11-30: built on `step/A30-retire-bridge`, collected 509; real-base red on the A24 parity drift only |
+| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | a named home's `.env` carries its own scoped storage path without clobbering an existing value; `--check` names homes resolving one path; README/QUICKSTART carry the two-profile section | open, proposed 2026-11-30 (awaiting D1-D6) |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -937,16 +937,20 @@ setup* that a second profile is a second mesh identity.
   write the pre-filled block always; prompt on a TTY, placeholders in a pipe.
   Qualified by D4 — never overwrite, never rotate an address silently.
 - D2: prompt for allowlist contents in the installer, or leave a commented
-  placeholder? Recommendation: placeholder. The destination hash is public, not
-  secret-adjacent; the real reasons are that the first allowed destination is
+  placeholder? Recommendation: placeholder. The destination hash is public;
+  the real reasons are that the first allowed destination is
   usually unknown at install time, and typed input echoes into terminal
   scrollback, which is a PII surface this repo treats seriously.
 - D3: scope the same-path duplicate check to `install.sh --check` only, or add
   it to the plugin-enable path too? Recommendation: installer only — runtime
   detection is A17 row 3's job and this card must not pre-implement it. Name
-  the residual in the docs: row 3 is path-keyed and process-local, so two
-  gateways on one box and the copied-identity case (findings doc) stay
-  undetected at runtime, and `--check` is the only net at setup.
+  the residual in the docs without settling it: row 3 is written in-process
+  ("two adapters resolving the same storage path in one process", a17-spec.md),
+  while a17-spec §2 claims the same flock "makes the check correct across
+  processes (two gateways, or a gateway plus a stray CLI connect)" — those two
+  sentences have not been reconciled, and that reconciliation is A17's.
+  The copied-identity case (findings doc) stays undetected at runtime either
+  way — two paths, one identity — so `--check` is the only net at setup.
 - D4: what happens to a profile that is *already* colliding — installed,
   enabled, sharing the default identity — when the installer re-runs? Options:
   (a) write the path anyway and print the migration steps (the profile takes a
@@ -976,14 +980,18 @@ setup* that a second profile is a second mesh identity.
   what a duplicate scan needs and the missing plugin is already reported.
 
 **Blocked by:** nothing (A21's installer surface shipped as `d2a807b`, PR #18).
-Independent of A17; merge order free either way. If A17 lands first, item 1's
-pre-filled path is what the guard resolves; if A31 lands first, the guard
-resolves a path the installer already wrote.
+Under D5's CLI or shared-constant option it is also independent of A17, merge
+order free either way: if A17 lands first, item 1's pre-filled path is what the
+guard resolves; if A31 lands first, the guard resolves a path the installer
+already wrote. Under D5's third option — the literal plus a divergence test —
+the test asserts against the adapter's own rule, which is A17's default
+(`transport.py:307-312`), so that one option takes an A17 dependency and this
+sentence changes with the ruling.
 
 **Acceptance:** Each row re-runnable by a second party. **Every installer row**
 runs against a temp `HOME` (never a real one) and passes `--venv <tmp>/venv
---no-service`; only row 5 reads, and it names its own root. No row runs against
-the live gateway (A21's fence, and A19's `pip install -e` warning above).
+--no-service`; only rows 2 and 5 run `--check`, and each names its own root. No row runs against
+the live gateway (A21's fence and its `pip install -e` warning, both above).
 
 1. Given an existing but empty named home — A21 D-1's "deliberately new home",
    never a nonexistent one, which is refused — When `install.sh --no-service
@@ -1339,7 +1347,7 @@ the copied `mesh-tool-gate` — a fresh marker beside a stale gate reads green (
 carries a `version` field — but comparing copied-tree versions is A21-adjacent scope;
 this card prints the limitation instead). Sweeping **writes** are out:
 a re-run rewrites the venv the running gateway imports from (`install.sh:114-116`; A19's
-note, `tasks.md:911-914`: the checkout venv "is the live adapter's import root, so an
+note, `tasks.md:1083-1089`: the checkout venv "is the live adapter's import root, so an
 `install.sh` re-run here touches the running gateway"), and the documented consequence of
 the restart that follows is in our own docs — "A restart drops the live gateway session
 (in-flight chats end); pick the moment" (`docs/skills/updating-the-adapter.md:71`).
@@ -1380,7 +1388,7 @@ home — the docs pass disambiguates it, or an operator installs into the root a
 why the profile is still stale.
 Plus one operator caution, lead first with the mutation and second with the restart: a
 re-run while the gateway is live rewrites the venv the live adapter is importing
-(`install.sh:114-116`; A19's fence, `tasks.md:911-914`), and the restart that follows ends
+(`install.sh:114-116`; A19's fence, `tasks.md:1083-1089`), and the restart that follows ends
 the live session — "A restart drops the live gateway session (in-flight chats end); pick
 the moment" (`docs/skills/updating-the-adapter.md:71`). Do not assert in the docs what a
 mesh peer sees beyond that: an interrupted turn leaves a fenced session, freed when its
@@ -1407,7 +1415,7 @@ both is order-dependent and tests the wrong mode) — it instead stubs `pip` on 
 the run reaches `:128`'s real `pip install --break-system-packages -e "$SCRIPT_DIR"`.
 Anything about the **default** venv location is read statically from `:22`/`:110`, never
 executed (`pip install -e` into `${SCRIPT_DIR}/venv` is this box's live import root —
-A19's fence, `tasks.md:911-914`).
+A19's fence, `tasks.md:1083-1089`).
 
 1. Given a temp root `<tmp>/.hermes/` with `plugins/` already created (so an untouched-directory
    assertion proves something about a directory that existed) and `profiles/p2/config.yaml`
@@ -1826,7 +1834,7 @@ branch; "any nonzero exit is red"; "the node must be reported failed" (refuses t
 added-module case); requiring `-m ambient` on every invocation.
 
 **Candidate sibling findings — not this card.** A22 stays reserved for the interpreter finding
-inside A21's card (`tasks.md:1361`); A23 is the newest landed card, so A25-A29 are free.
+inside A21's card (`tasks.md:1531`); A23 is the newest landed card, so A25-A29 are free.
 
 - **A25: reconcile the tool table with what the gateway registers.** The 10 `browser_*` names
   A24 fences are no longer registered upstream but still appear in the gateway's hardcoded
