@@ -2,9 +2,9 @@
 
 Hermes discovers directory plugins from ``~/.hermes/plugins/<name>/`` and calls
 ``register(ctx)`` in this module. The real implementation lives in the
-``hermes_reticulum`` package, which install.sh installs into the *bridge's* own
+``hermes_reticulum`` package, which install.sh installs into the checkout's own
 virtualenv — not into Hermes' environment. Those are usually different Python
-interpreters (e.g. Hermes via pipx/mise on 3.13, the bridge venv on 3.14).
+interpreters (e.g. Hermes via pipx/mise on 3.13, the package venv on 3.14).
 
 Rather than mutating the user's Hermes installation (``pipx inject`` and
 friends are install-method specific), this shim makes ``hermes_reticulum``
@@ -14,7 +14,7 @@ found.
 Where to look is written by install.sh into ``venv_path.txt`` (one path per
 line). install.sh writes BOTH:
 
-  * the bridge venv root (covers a normal ``pip install`` — the package lands
+  * the package venv root (covers a normal ``pip install`` — the package lands
     in ``<venv>/lib/pythonX.Y/site-packages/hermes_reticulum``), and
   * the repo's ``src/`` directory (covers an editable ``pip install -e`` —
     the package lives at ``<repo>/src/hermes_reticulum``).
@@ -25,8 +25,12 @@ site-packages to ``sys.path`` does NOT make an editable package importable.
 Adding the source directory does.
 
 ``$HERMES_RETICULUM_VENV`` overrides the search. If nothing importable is
-found, ``register`` degrades to a no-op so a missing/renamed bridge venv can
-never break the user's Hermes startup — the platform just isn't registered.
+found, ``register`` degrades to a no-op so a missing/renamed venv can never
+break the user's Hermes startup — the platform just isn't registered.
+
+The standalone bridge this shim once searched for is archived on branch
+``archive/hermes-reticulum-bridge``, tag ``bridge-archive-v0.3.1``; only the
+adapter in :mod:`hermes_reticulum.plugin` is loaded from here.
 """
 
 from __future__ import annotations

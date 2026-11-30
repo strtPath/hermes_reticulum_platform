@@ -2,7 +2,7 @@
 
 **Put an AI agent on your Reticulum mesh — reachable from off-grid RNodes, Sideband, and any LXMF client, without a central messaging server.**
 
-The supported path is the **Hermes gateway plugin** in `src/hermes_reticulum/plugin/`: Reticulum/LXMF runs as a native Hermes platform inside the gateway process. The original standalone bridge (`hermes-reticulum run`) still ships in `src/hermes_reticulum/bridge/`, but it is archived — kept running for existing deployments, not accepting new features. See [the bridge README](src/hermes_reticulum/bridge/README.md) for its details; this README covers the plugin path.
+The supported path is the **Hermes gateway plugin** in `src/hermes_reticulum/plugin/`: Reticulum/LXMF runs as a native Hermes platform inside the gateway process. The original standalone bridge (`hermes-reticulum run`) is retired: its complete last tree is archived on branch `archive/hermes-reticulum-bridge` (annotated tag `bridge-archive-v0.3.1`), and the `hermes-reticulum` console script is now a one-sentence shim that names that archive and exits 2. This README covers the plugin path.
 
 ```
 RNode / Sideband / any LXMF client          Hermes gateway (Reticulum node)
@@ -64,7 +64,7 @@ cd hermes_reticulum_platform
 bash install.sh          # venv + both Hermes plugins + plugins.enabled entries
 ```
 
-Then configure the **Hermes profile** — the plugin never reads this repository's `.env` (that file belongs to the bridge). In `~/.hermes/.env`:
+Then configure the **Hermes profile** — the plugin never reads this repository's `.env`. In `~/.hermes/.env`:
 
 ```bash
 RETICULUM_DISPLAY_NAME="My Mesh Agent"          # required; without it the platform never registers
@@ -92,9 +92,9 @@ Precedence is `--hermes-home` flag > `HERMES_HOME` env > default home. The check
 
 `bash install.sh --check [ROOT]` is a read-only drift report: it lists every installed home under a root (default `$HERMES_HOME` if set, else `$HOME/.hermes`, including its `profiles/`) and flags markers whose roots no longer exist or are empty. It never writes; run it after every install to confirm which homes point at this checkout.
 
-Operator caution: a re-run rewrites the venv the live gateway is importing the adapter from (`install.sh` runs `pip install -e` into the repo venv), so run installs and `--check` outside live turns; the gateway restart that follows ends the live session — in-flight chats end, pick the moment. The installer also skips enabling the archived standalone-bridge systemd unit for any non-default home, and prints a skip line saying why.
+Operator caution: a re-run rewrites the venv the live gateway is importing the adapter from (`install.sh` runs `pip install -e` into the repo venv), so run installs and `--check` outside live turns; the gateway restart that follows ends the live session — in-flight chats end, pick the moment. There is no systemd unit any more: the one `install.sh --service` used to install started the archived bridge, so the flag is accepted and does nothing.
 
-The full walkthrough is [QUICKSTART.md](QUICKSTART.md). Remember the two configuration layers: the plugin reads the Hermes profile's `.env` and `config.yaml`; the repository `.env` belongs to the archived bridge only.
+The full walkthrough is [QUICKSTART.md](QUICKSTART.md). Remember the two configuration layers: the plugin reads the Hermes profile's `.env` and `config.yaml`; the repository `.env` is only a bridge-era reference template now.
 
 ## Configuration (plugin path)
 
@@ -126,7 +126,7 @@ Precedence is the gateway's rule, not a plugin-local one: a value you put in
 `.env` or a secret source wins over the YAML key. Everything else in the table
 stays env-only — those are secrets and deployment plumbing, not behaviour.
 
-Each client has a 32-character hex LXMF identity hash. The agent's own address is derived from the identity file under `RETICULUM_STORAGE_PATH`; print it with `hermes-reticulum address` (read-only command, works on either path's storage), or read it from Sideband/RNode once the node announces.
+Each client has a 32-character hex LXMF identity hash. The agent's own address is derived from the identity file under `RETICULUM_STORAGE_PATH`; read it off Sideband or the RNode display once the node announces. (The `hermes-reticulum address` command went with the archived bridge — the shim prints a pointer and exits 2.)
 
 The shipped `plugins/reticulum/config.yaml` sets `approvals.timeout: 900` as this platform's documented default: a multi-hop LoRa path can take minutes for a prompt and answer to cross, and 300s (the Hermes default) fails closed before an AFK operator can reply.
 
@@ -149,11 +149,11 @@ These are Hermes display settings, not adapter settings. To keep them on your lo
 
 On the plugin path, dangerous commands go through **Hermes' own approval system** — the same one every other gateway platform uses — and `install.sh` ships `approvals.timeout: 900` so a LoRa round-trip plus an AFK operator fits inside it. The adapter also enforces the sender allowlist **before** any turn starts (deny-by-default), which is the access control most deployments need.
 
-Both inbound paths drop any message whose Ed25519 signature did not validate before the allowlist is consulted. The LXMF `source_hash` is an unauthenticated header field and LXMF's router still delivers unverified messages, so hash membership only means something once the signature check has passed. A peer whose identity is not in this node's store cannot be verified and is dropped even when allowlisted. RNS learns peer keys from announces it receives and keeps them in `~/.reticulum/storage/known_destinations.db` while a path exists (about seven days after the last announce), then culls them. So a peer must have announced recently on a path this node can hear; one that has been quiet for over a week, or that only ever reaches this node through a propagation node, will be dropped until it re-announces. The drop is logged at WARNING as `unverified signature` with the reported source hash and the reason, one line per source a minute, capped at ten drop lines plus one flood summary per minute on each inbound path; the summary counts every packet it suppressed, carried by the first drop of the next minute.
+The inbound path drops any message whose Ed25519 signature did not validate before the allowlist is consulted. The LXMF `source_hash` is an unauthenticated header field and LXMF's router still delivers unverified messages, so hash membership only means something once the signature check has passed. A peer whose identity is not in this node's store cannot be verified and is dropped even when allowlisted. RNS learns peer keys from announces it receives and keeps them in `~/.reticulum/storage/known_destinations.db` while a path exists (about seven days after the last announce), then culls them. So a peer must have announced recently on a path this node can hear; one that has been quiet for over a week, or that only ever reaches this node through a propagation node, will be dropped until it re-announces. The drop is logged at WARNING as `unverified signature` with the reported source hash and the reason, one line per source a minute, capped at ten drop lines plus one flood summary per minute; the summary counts every packet it suppressed, carried by the first drop of the next minute.
 
-The separate `mesh-tool-gate` plugin implements a mesh-side approve/deny gate (`/approve`, `/deny` over LXMF) for the **archived bridge's** sessions: it recognises turns by the bridge's `mesh-*` session titles and posts to the bridge's control server on port 8471. On native gateway sessions it is inert — `_is_mesh_session()` requires a `mesh-` title, and there is no control server unless the bridge is running. It installs enabled for both paths so existing bridge deployments keep working; if you run the plugin path only, its settings below do not apply to your traffic.
+The separate `mesh-tool-gate` plugin implements a mesh-side approve/deny gate (`/approve`, `/deny` over LXMF) for the **archived bridge's** sessions: it recognises turns by the bridge's `mesh-*` session titles and posts to the bridge's control server on port 8471. On native gateway sessions it is inert — `_is_mesh_session()` requires a `mesh-` title, and there is no control server unless the bridge is running. It still installs enabled so a deployment checked out from the archive keeps its gate; if you run the plugin path only, its settings below do not apply to your traffic.
 
-For bridge deployments (or mixed installs), the gate stacks three timeouts that MUST satisfy:
+The gate stacks three timeouts that MUST satisfy:
 
 ```
 MESH_GATE_TIMEOUT >= HERMES_MESH_APPROVAL_TIMEOUT
@@ -178,9 +178,16 @@ Any LXMF client on Reticulum can reach the agent. Add the gateway's LXMF address
 - **Sideband (Android / desktop)** — install [Sideband](https://github.com/markqvist/Sideband/releases/latest), configure a network interface, add the address as a contact.
 - **Other LXMF clients** — NomadNet, custom Python scripts using the [LXMF](https://github.com/markqvist/lxmf) library, or any Reticulum node configured for LXMF delivery. No Sideband-specific features are required.
 
-## The archived standalone bridge
+## The retired standalone bridge
 
-`hermes-reticulum run` starts a standalone LXMF router that runs one Hermes turn per message and replies over LXMF. It remains the deployed path for some installs and gets bug fixes only; no new features land there. Its full documentation — installation walkthrough, `hermes-reticulum` command reference (`run`, `address`, `status`), environment variables, systemd setup, and the mesh control-server gate — is in [src/hermes_reticulum/bridge/README.md](src/hermes_reticulum/bridge/README.md).
+`hermes-reticulum run` is no longer in this tree. The complete standalone bridge — install walkthrough, `run`/`address`/`status` command reference, environment variables, systemd units, and the mesh control-server gate — is preserved on branch `archive/hermes-reticulum-bridge`, annotated tag `bridge-archive-v0.3.1`. A `--depth=1` clone fetches neither ref; this restores both:
+
+```bash
+git fetch origin refs/tags/bridge-archive-v0.3.1:refs/tags/bridge-archive-v0.3.1 refs/heads/archive/hermes-reticulum-bridge:refs/remotes/origin/archive/hermes-reticulum-bridge
+git show bridge-archive-v0.3.1:src/hermes_reticulum/bridge/README.md
+```
+
+The `hermes-reticulum` console script that used to start it stays as a one-sentence shim: it names that branch and tag and exits 2, so a cron job or unit left over from a bridge deployment fails loudly instead of looking healthy.
 
 ## Development
 

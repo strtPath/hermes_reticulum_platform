@@ -2,9 +2,9 @@
 
 Run: venv/bin/python scripts/check_imports.py
 
-Pure-logic modules must not import RNS/LXMF (or the bridge integration
-modules that wrap them). Integration modules are excluded by their full
-package path so they keep access to the stack.
+Pure-logic modules must not import RNS/LXMF (or the integration modules that
+wrap them). Integration modules are excluded by their full package path so
+they keep access to the stack.
 """
 import ast
 import os
@@ -17,20 +17,17 @@ BANNED_MODULES = {"RNS", "LXMF"}
 # only if it is one of these (matched by full module path), so a module that
 # happens to import a banned symbol for a different reason is still caught.
 EXCLUDED_MODULES = {
-    # src: the bridge integration layer and its entrypoint
-    "hermes_reticulum.bridge.bridge",
-    "hermes_reticulum.bridge.bridge_liveness",
-    "hermes_reticulum.bridge.profiler",
-    "hermes_reticulum.bridge.cli",
+    # src: the adapter's integration layer. The standalone bridge that used to
+    # sit beside it is archived (branch archive/hermes-reticulum-bridge), so
+    # only the plugin side needs declaring here.
     "hermes_reticulum.plugin.adapter",
     # The transport IS the RNS/LXMF integration; registration probes the
     # installed stack for platform enablement. Both were added after this
     # guard and need declaring, not exempting by accident.
     "hermes_reticulum.plugin.transport",
     "hermes_reticulum.plugin.registration",
-    # tests: integration test files that drive the live bridge/RNS loop
+    # tests: the integration test file that drives the live RNS loop.
     "test_loopback_lxmf",
-    "test_core",
     # Identity tests decode a real announce payload via RNS's msgpack vendor
     # shim (no radio involved).
     "test_reticulum_identity",

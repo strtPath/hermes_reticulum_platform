@@ -64,7 +64,7 @@ class DropLogger:
 
     @staticmethod
     def _source_label(source) -> str:
-        """One spelling for both inbound paths: lowercase hex, or 'unknown'.
+        """One spelling for every inbound path: lowercase hex, or 'unknown'.
 
         The plugin and the bridge used to format this themselves and drifted
         (empty string vs None); an operator greps one string across both logs.

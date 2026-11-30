@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+- **The standalone bridge is gone from this branch — breaking for anyone
+  still running `hermes-reticulum`.** `src/hermes_reticulum/bridge/` (13
+  modules and its README) and the two systemd units were removed, together
+  with the eleven test files that only tested them. The complete package is
+  preserved, with no history rewritten, on branch
+  `archive/hermes-reticulum-bridge` at annotated tag
+  `bridge-archive-v0.3.1`; a `--depth=1` clone carries neither ref, so fetch
+  them with the line in AGENTS.md or README. The `hermes-reticulum` console
+  script stays as a one-sentence shim: no arguments, `address`, `run`,
+  `status` and `--help` all print the archive branch and tag and exit 2
+  (`--help` also prints the exit-code note), `--version` prints the version
+  plus that sentence and exits 0. An enabled unit under
+  `Restart=on-failure` / `StartLimitBurst=5` therefore fails five times and
+  hits its start limit instead of stopping cleanly. `core/tool_emoji.py` and
+  `core/acl.py` stay — the adapter's ACL gate imports the latter and the
+  table has a decided future consumer. `main` still carries the bridge until
+  the next release round, which takes this change.
+
 ### Fixed
 - **Embedded (no shared `rnsd`) hosts can actually connect.** RNS >= 1.6
   starts the transport daemon inside `RNS.Reticulum()` itself, so the

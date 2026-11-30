@@ -347,6 +347,13 @@ the chain test, and the home-isolation test. Green after: 58 passed at
 | 12 | `--global --no-service` (no `--venv`, stub `pip`): marker lists only roots that mode used (no venv line); `--check` green; venv root impossible outside venv mode | `test_row12_global_marker_lists_only_used_roots`: `--global --no-service` with `pip` stubbed on PATH and **no** `--venv` flag (the stub log proves the editable-install call happened inside the sandbox); the marker holds exactly one line, `<checkout>/src`, no venv line; `--check <home>` exits green; static pin: the marker-write block is conditioned on `INSTALL_MODE == "venv"` with no `-d`/`-e` path-existence test, so no other mode can put a venv root in the marker | PASS | - |
 | 13 | `--help` and usage banner list `--hermes-home` and `--check` | `test_row13_help_and_usage_list_new_flags`: `--help` output exits 0 and lists both flags, and the script's usage banner (first 25 lines) lists both | PASS | - |
 
+A30 note on row 10: card A30 archived the standalone bridge and its systemd unit, so this row's
+subject retired and `test_row10_service_writes_no_unit_and_the_shim_is_the_entry_point` now
+asserts the opposite
+side of the same change — `--service` is accepted, writes no unit and never calls `systemctl`
+for any home — plus the shim entry point. The test was rewritten, not deleted (14 collected
+before and after).
+
 Status: **implemented on `step/A21-install-home` (branch base dev@91f97f0), 2026-11-28.**
 Red-before, recorded at branch base with the final case file run against the unmodified
 `install.sh`: 9 failed / 2 passed / 2 errors in 29 s — rows 04 (no-flag back-compat) and 09
@@ -397,3 +404,84 @@ Evidence at the review-fixes head, 2026-11-29:
 Red-before, recorded by deleting the gate: plugin 8 of 13 red, bridge 2 red (the
 first bridge test version stayed green — it is now driven through a wired pool and
 counts content reads).
+
+A30 note on this table: row 2's bridge-path evidence
+(`test_bridge_drops_unverified_before_reading_the_content`) retired with the package — card A30
+deleted the bridge half of `tests/test_inbound_authenticity.py` and archived the code on branch
+`archive/hermes-reticulum-bridge` (tag `bridge-archive-v0.3.1`). The plugin-path rows above stand
+unchanged; the gate they pin is untouched.
+
+---
+
+## Card A30: retire the standalone bridge to an archive branch
+
+Archive first, delete second: branch `archive/hermes-reticulum-bridge` and annotated tag
+`bridge-archive-v0.3.1` were cut at the last `dev` commit that contained
+`src/hermes_reticulum/bridge/` and pushed **before** the removal commit, so the diff proves
+present-on-one-side / absent-on-the-other. Nothing left the repository and no history was
+rewritten: `dev` (and later `main`) simply stop carrying the package.
+
+| # | Acceptance criterion | Evidence | Result | Gap |
+|---|---|---|---|---|
+| 1 | The package is gone from the PR head | `git ls-tree -r --name-only HEAD -- src/hermes_reticulum/bridge` → no output (exit 0) | PASS | - |
+| 2 | Every `hermes_reticulum.bridge` hit under `*.py` is in a file this PR edits | `git grep -n 'hermes_reticulum.bridge' -- '*.py'` → no output (exit 1): the two package docstrings (`src/hermes_reticulum/__init__.py`, `core/__init__.py`) and the `scripts/check_imports.py` allow-list no longer name the package, so there is no hit to waive. The two prose-only carriers the grep cannot see — the `plugins/reticulum/__init__.py` shim docstring and the `scripts/update-adapter.sh` pathspec — were rewritten in the same commit | PASS | - |
+| 3 | The console script is a one-sentence shim, and the entry point points at it | `tests/test_cli_shim.py::test_console_script_prints_the_retirement_sentence` runs the same call the console script makes (`from hermes_reticulum.cli import main; sys.exit(main())`) in a subprocess and asserts all five shapes: no args → one line on stderr naming branch and tag, exit 2, empty stdout; `--version` → version line plus the sentence, exit 0, empty stderr; `address`/`run`/`status` → the sentence on stderr, exit 2; `--help` → the sentence plus `Exit code: 2`, exit 2. Same test asserts `pyproject.toml:43` is `hermes-reticulum = "hermes_reticulum.cli:main"`. Red before the pyproject edit: that assertion failed while the five shapes already passed | PASS | - |
+| 4 | The release note says an archived unit fails loudly | `CHANGELOG.md`, `## [Unreleased]` → `### Removed`: names the shim's exit behaviour, the archive branch and the tag, and states that `Restart=on-failure` / `StartLimitBurst=5` makes an enabled unit fail five times and hit its start limit instead of stopping cleanly; says `main` takes the change at the release round | PASS | - |
+| 5 | Both modes' colour is stated, not assumed, and the counts are recorded | No skip guard was added anywhere in `tests/` (`git diff origin/dev..HEAD -- tests/ \| grep '^+.*importorskip' \| wc -l` → 0). Real-base: `1 failed, 506 passed, 2 skipped` in 101.31s — the failure is `test_tool_emoji.py::TestParityWithInstalledGateway::test_table_has_no_undeclared_extras`, the A24 parity drift this card deliberately keeps. CI-stub: `502 passed, 7 skipped`, exit 0. Collected total **509** = base 765 − 257 (deletions and trims) + 1 shim test; per-file table below | PASS | real-base has the one named red (A24 fences it) |
+| 6 | The archive is on the remote and holds the package | `git ls-remote --heads --tags origin` lists `refs/heads/archive/hermes-reticulum-bridge` and `refs/tags/bridge-archive-v0.3.1` (+ its peeled `^{}` commit); `git diff --stat archive/hermes-reticulum-bridge HEAD -- src/hermes_reticulum/bridge` → 14 files, 5,633 deletions; `git show bridge-archive-v0.3.1:src/hermes_reticulum/bridge/bridge.py` → 664 lines; the tag message carries the shallow-clone fetch line verbatim | PASS | - |
+| 7 | Six of the seven documents tell the truth | `README.md` (intro, config layer, `--service` note, address line → Sideband/RNode, "The retired standalone bridge" section with the fetch line — no dead links), `QUICKSTART.md` (:3 banner, :58 config layer, address line, quick-verification bullet, next-steps pointer), `install.sh` (service step replaced by a retirement notice — no unit template to require, no `exit 1`; `:284`/`:292` and the next-steps `hermes-reticulum run` line stop printing deleted commands), `start.sh` (exits with the binary's own status and records no PID — measured: fake binary exiting 2 → `exit=2`, no pidfile; long-running fake → PID recorded), `config/env.example` (Tool Emojis section documenting `HERMES_TOOL_EMOJIS` removed), `docs/skills/repo-navigation.md` and `docs/skills/updating-the-adapter.md` (both name the archive branch; the two deleted-path rows and the `:(exclude).../bridge` pathspec are gone) | PASS | `AGENTS.md` landed separately (`2a5d4e6`): the tree map says the package is not in this tree, names the archive branch and tag, and carries the shallow-clone fetch line; `core/` no longer claims `acl.py` serves two architectures or that `tool_emoji` ships for the bridge's tests; the surprise section is reframed as history |
+| 8 | `CHANGELOG.md` carries the breaking removal | See row 4 — `### Removed` under `## [Unreleased]`, naming the shim's exit behaviour, branch, tag, and `main`'s later release round | PASS | - |
+| 9 | The emoji module's import graph is clean | `git grep -nE '(from\|import) hermes_reticulum\.core\.tool_emoji'` → the only hit is the test's own import (`tests/test_tool_emoji.py:20`); no hit under `src/` outside `core/tool_emoji.py`. `git grep -ln 'tool_emoji'` → module, its test, and prose in `AGENTS.md`, `CHANGELOG.md`, `docs/` and `docs/specs/adapter/{plan,tasks,verification}.md` — every one a path this PR keeps | PASS | - |
+| 10 | The two findings docs that quote the retired command are marked | Header line added to `docs/mesh-bridge-findings-2026-08-20.md` and `docs/mesh-bridge-findings-2026-09-18-unanswered-gate-wedges-turn.md` naming branch and tag; `git diff --name-only HEAD -- 'docs/mesh-bridge-findings-*' \| wc -l` → 2, `ls docs/mesh-bridge-findings-* \| wc -l` → 47 (2 edited, 45 byte-identical) | PASS | - |
+
+Collected count per file at the PR head (`pytest tests/ --collect-only -q`), with the base count
+where this card changed it:
+
+| File | Collected | Base |
+|---|---|---|
+| `tests/test_cli_shim.py` | 1 | new (row 3) |
+| `tests/test_core.py` | 6 | 30 — kept `TestACL` (4) + `TestVersion` (2) |
+| `tests/test_inbound_authenticity.py` | 10 | 13 — dropped the three `_wired_bridge` cases |
+| `tests/test_tool_emoji.py` | 12 | 13 — dropped only the `RISKY_TOOLS`/`SAFE_TOOLS` case |
+| `tests/test_install_sh.py` | 14 | 14 — row 10 rewritten, not deleted |
+| `tests/test_drop_log.py` | 13 | 13 |
+| `tests/test_embedded_real_reticulum.py` | 1 | 1 |
+| `tests/test_license_posture.py` | 12 | 12 |
+| `tests/test_loopback_lxmf.py` | 0 | 0 (module-level guard, unchanged) |
+| `tests/test_mesh_tool_events_control_url.py` | 22 | 22 |
+| `tests/test_mesh_tool_gate_triage.py` | 25 | 25 |
+| `tests/test_mesh_tool_gate_triage_wiring.py` | 13 | 13 |
+| `tests/test_pr_babysit.py` | 11 | 11 |
+| `tests/test_reticulum_adapter.py` | 104 | 104 |
+| `tests/test_reticulum_delivery.py` | 84 | 84 |
+| `tests/test_reticulum_identity.py` | 40 | 40 |
+| `tests/test_reticulum_registration_env.py` | 30 | 30 |
+| `tests/test_reticulum_transport.py` | 94 | 94 |
+| `tests/test_security_sweep.py` | 17 | 17 |
+| **total** | **509** | **765** |
+
+The eleven deleted files, with their base counts, for the arithmetic: 8 + 10 + 34 + 3 + 10 + 43 +
+25 + 14 + 41 + 4 + 37 = 229. 765 − 229 − 24 (`test_core`) − 1 (`test_tool_emoji`) − 3
+(`test_inbound_authenticity`) = 508, plus the shim test = 509.
+
+Real-base, verbatim (`TMPDIR=/tmp PYTHONPATH=$HOME/.hermes/hermes-agent/venv/lib/python3.11/site-packages .venv/bin/python -m pytest tests/ -q`):
+
+```
+1 failed, 506 passed, 2 skipped in 101.31s (0:01:41)
+FAILED tests/test_tool_emoji.py::TestParityWithInstalledGateway::test_table_has_no_undeclared_extras
+```
+
+CI-stub, verbatim (`TMPDIR=/tmp env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent HERMES_VENV_PATH=/nonexistent .venv/bin/python -m pytest tests/ -q`):
+
+```
+502 passed, 7 skipped in 112.66s (0:01:52)
+```
+
+The parity drift is the one known red and it is **not** silenced: `tests/test_tool_emoji.py`
+keeps twelve of its thirteen tests (D4 narrowed), including
+`TestParityWithInstalledGateway`, which skips in stub mode. A24's `ambient` fence is what takes
+real-base to zero; this card waits on it rather than deleting the test or widening the table.
+
+Interaction with A24: row 1 of A24 concerns `tests/test_core.py::test_sd_notify_sends_to_socket`,
+which left with `test_core`'s bridge tests, so A24's `TMPDIR` story retires here and A24's row 2
+loses one red from its accounting.

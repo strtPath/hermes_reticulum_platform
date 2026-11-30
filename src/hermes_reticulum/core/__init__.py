@@ -1,9 +1,9 @@
 """Shared core modules for Hermes for Reticulum.
 
-The standalone bridge now lives in :mod:`hermes_reticulum.bridge`. What
-remains here is the code both architectures still need: the access-control
-gate the platform adapter imports, and the tool-emoji table the bridge's step
-push uses.
+What lives here is the code the platform adapter needs: the access-control
+gate it imports, the tool-emoji table (kept for the planned step pusher), and
+the bounded drop logger. The standalone bridge that once shared them is
+archived on branch ``archive/hermes-reticulum-bridge``.
 """
 
 from hermes_reticulum.core.acl import AccessControl

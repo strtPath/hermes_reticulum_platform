@@ -97,11 +97,12 @@ echo
 needs_restart=0
 
 # Everything under src/hermes_reticulum the gateway imports: plugin, core,
-# utils, top-level modules. bridge/ is the deprecated standalone (the gateway
-# never imports it) and mesh-tool-gate/ has its own bucket because it is a
-# copied plugin, not shim-resolved code.
+# utils, top-level modules. mesh-tool-gate/ has its own bucket because it is a
+# copied plugin, not shim-resolved code. (The standalone bridge's package is
+# gone from this branch — archived on archive/hermes-reticulum-bridge — so a
+# pull across that retirement shows its files as deletions, which this bucket
+# reports as adapter changes; the answer is still the same restart.)
 adapter_changes="$(moved src/hermes_reticulum \
-    ':(exclude)src/hermes_reticulum/bridge' \
     ':(exclude)src/hermes_reticulum/mesh-tool-gate')"
 if [ -n "$adapter_changes" ]; then
     echo "Adapter code changed. It is imported live from this checkout, so a"
