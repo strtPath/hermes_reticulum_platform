@@ -860,6 +860,82 @@ runs its own gateway process. Peer also ruled that sharing `rnsd` and the
 interfaces is fine, so the card only has to make the identities distinct.
 Ready to build once the two-profile harness exists.
 
+2026-11-30, live-box evidence: with #20 merged the collision is no longer loud.
+A second profile that resolves the shared default path now re-registers the
+shared destination on reconnect and *wins* — delivery silently moves to its
+router, its empty allowlist deny-calls the first profile's owner, and its
+hourly re-announce renames the contact. Row 3's `IdentityInUse` is the guard
+that would have refused it. Findings:
+`docs/mesh-bridge-findings-2026-11-30-identity-hijack-shared-storage-path.md`.
+The install-time and docs half of the problem split out to Card A31; this card
+stays the code guard and does not wait on A31.
+
+## Card A31: Per-profile mesh bring-up — installer prompts and operator docs
+
+**Build:** Make a multi-profile box fail-safe at *install and enable time*, the
+half of the identity collision A17's code guard does not cover. Three pieces:
+
+1. `install.sh`: when installing into a named Hermes home (A21's
+   `--hermes-home`), write a `# Reticulum` block into that home's `.env` by
+   default — `RETICULUM_STORAGE_PATH` pre-filled with the profile-scoped path
+   (`$HERMES_HOME/.reticulum-gateway/storage`, matching A17's resolution rule
+   so the guard and the installer agree), plus `RETICULUM_DISPLAY_NAME` and
+   `HERMES_RETICULUM_ALLOWED_USERS` as filled placeholders. On a TTY, prompt
+   for the display name and the first allowed destination instead of leaving
+   placeholders; non-TTY keeps the placeholders and prints the two lines the
+   operator must edit. `install.sh --check` (A21's read-only mode) prints the
+   resolved storage path next to each profile it finds with the platform
+   enabled, and flags two profiles resolving the same path.
+2. README/QUICKSTART: a "More than one profile on one machine" section — every
+   profile that enables the platform needs its own storage path, display name,
+   and allowlist; a worked two-profile example; and a plain statement of what a
+   shared path does (the second announce wins, the first profile's owner is
+   silently deny-called, the contact gets renamed). This is the operator-facing
+   description of the 2026-11-30 incident, with hashes replaced by placeholders.
+3. `docs/skills/updating-the-adapter.md`: add the enable-a-second-profile
+   checklist (distinct storage path, distinct display name, allowlist set before
+   first connect).
+
+**Spec basis:** `docs/mesh-bridge-findings-2026-11-30-identity-hijack-shared-storage-path.md`.
+The box already proved the failure twice (2026-11-19 loud, 2026-11-30 silent);
+in both cases the operator learned it from a user-visible symptom, not from the
+installer or the docs. A11/A17/A21 decided the code shape; nothing today tells
+an operator *at setup* that a second profile is a second mesh identity.
+
+**Open decisions (operator ruling needed):**
+- D1: does `install.sh` write the profile-scoped storage path by default for
+  named homes (silent but safe), or only prompt on a TTY and stay silent in
+  non-TTY? Recommendation: write the pre-filled block always; prompt on TTY.
+- D2: prompt for allowlist contents in the installer, or leave a commented
+  placeholder? Recommendation: placeholder — the first allowed destination is
+  often not known at install time, and prompting invites a paste of a secret-
+  adjacent value into terminal history.
+- D3: scope the same-directory duplicate check to `install.sh --check` only,
+  or add it to the plugin-enable path too? Recommendation: installer only —
+  runtime detection is A17 row 3's job and this card must not pre-implement it.
+
+**Blocked by:** nothing. Independent of A17; merge order free either way. If
+A17 lands first, item 1's pre-filled path is already what the guard resolves
+and the two agree by construction.
+
+**Acceptance:**
+1. `install.sh` into a fresh named home leaves a `.env` whose `RETICULUM_STORAGE_PATH`
+   equals that home's scoped path, with display name and allowlist lines
+   present (filled placeholder or prompted value).
+2. Running `install.sh` twice into two different homes on one box, then
+   `--check`, prints two distinct resolved paths — and `--check` on a box where
+   two enabled profiles resolve one path names both and exits non-zero.
+3. On a TTY the installer asks for display name and first allowed destination
+   and records the answers; in a pipe it asks nothing and prints what to edit.
+4. README and QUICKSTART carry the section as of merge; the worked example uses
+   only placeholder hashes (sweep-clean).
+5. `python3 scripts/security-sweep.py --untracked` clean, and the skill doc
+   updated with the card per the standing spec-code-skill rule.
+
+**Status:** proposed 2026-11-30, from the operator's ruling that multi-profile
+boxes need per-profile identity setup surfaced to the operator. Awaiting
+rulings on D1-D3; no implementation before that.
+
 ## Card A19: License close-out — exact pins, terms where users meet them
 
 **Build:** Finish what ADR-0002 decided. `pyproject.toml` declares `rns` and
