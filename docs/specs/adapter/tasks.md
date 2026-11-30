@@ -1490,8 +1490,9 @@ on it (measured at `aee762d`, `.venv` Python 3.14.10, one operator box):
   `:274`.
 - The 15 names split, and the split is the point: the 10 `browser_*` entries are **table
   drift** — the installed registry has 68 tools and registers `browser_cdp`,
-  `browser_dialog`, `browser_exec`, `browser_vault`, so those names were consolidated
-  upstream and also survive in the gateway's hardcoded tool lists. The 5 `yb_*` entries are
+  `browser_dialog`, `browser_exec`, `browser_vault`, so those names are no longer registered
+  upstream; they still appear in the gateway's hardcoded lists (ACP mapping, display, result
+  classification, context compression). The 5 `yb_*` entries are
   absent because that plugin is not installed. Fencing the check hides the first half, which
   is the debt candidate A25 owns.
 - `tests/test_core.py:269-280` binds `NOTIFY_SOCKET` to `tmp_path / "notify.sock"`
@@ -1518,10 +1519,26 @@ clone before being written down here:
 - **The fence deselects the tests red-check exists for.** With `addopts = -m "not ambient"`
   a bare ambient node id gives `1 deselected`, exit 5; `-m ""` or `-o addopts=` runs it and
   gives exit 1. red-check must clear the fence itself.
-- **Base is not always `origin/dev`.** This repo stacks branches; `merge-base HEAD origin/dev`
-  then points at the stack's fork point and reverts the parent's work, so a test green
-  without the fix reads red. Probed on a three-commit stack: src at HEAD → 3 passed; at the
-  parent tip → 2 passed 1 failed; at the fork point → 1 passed 2 failed.
+- **Base is not always `origin/dev`, and the rule has to be written, not implied.** This repo
+  stacks branches; `merge-base HEAD origin/dev` then points at the stack's fork point and
+  reverts the parent's work, so a test green without the fix reads red. Probed on a
+  three-commit stack: src at HEAD → 3 passed; at the parent tip → 2 passed 1 failed; at the
+  fork point → 1 passed 2 failed. The rule: the base is the nearest remote branch that is an
+  ancestor of `HEAD` and is not `origin/dev`, **taken at its tip**. When the parent is no
+  longer an ancestor (it advanced) or no longer exists (squash merges mean a merged parent
+  never appears on `dev`), the helper requires `--base` and refuses without it — it never
+  falls back to `merge-base` silently and never guesses. The fixture the row is checked
+  against is PR #20's branch: `fix/embedded-transport-double-start`, with the fix commit one
+  on top of it.
+
+- **RED needs a passing HEAD run first.** An added-module fix arrives as a base-side
+  collection error, which is the right outcome for that row; but pytest aborts the *session*
+  on any collection error, so the same signal can be produced by a test file that never
+  imported at HEAD either. The helper therefore runs the node at HEAD first and requires it to
+  collect and pass; only then can a base-side result be evidence. HEAD does not collect or
+  does not pass → `DID NOT RUN (broken at HEAD)`, never `RED`. A base-side collection error
+  counts as `RED` only when the HEAD run was clean **and** the error names the named node's
+  file; an error elsewhere is `DID NOT RUN`, because the named test never ran.
 
 **Blocked by:** nothing.
 
@@ -1533,22 +1550,30 @@ clone before being written down here:
    (`tests/test_core.py:276-278`). The socket is a relative name under a changed cwd; an
    abstract name does not satisfy this row. Recorded red at `aee762d` under `TMPDIR=<51
    chars>`: `OSError: AF_UNIX path too long` at `tests/test_core.py:273`.
-2. Given a `TMPDIR` of 76 characters, When the full suite runs in both modes, Then both exit
-   0, and `TMPDIR=/tmp` runs give the same verdicts as the 76-character runs.
+2. Given a `TMPDIR` of 76 characters, When the full suite runs in both modes — real-base
+   `TMPDIR=<76 chars> PYTHONPATH=$HOME/.hermes/hermes-agent/venv/lib/python3.11/site-packages
+   .venv/bin/python -m pytest tests/ -q` and stub
+   `TMPDIR=<76 chars> env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent
+   HERMES_VENV_PATH=/nonexistent .venv/bin/python -m pytest tests/ -q` — Then both exit 0, and
+   the same two commands at `TMPDIR=/tmp` give the same verdicts.
 3. Given a registry the table diverges from by 15 names, When `TMPDIR=/tmp pytest tests/ -q`
    runs, Then the three `TestParityWithInstalledGateway` tests are deselected and the run is
    green, and When `TMPDIR=/tmp pytest -m ambient tests/test_tool_emoji.py -q` runs, Then the
    drift check executes and fails at `aee762d` quoting the same 15 names — the marker fences
    the check, it does not delete it.
-4. Given `pytest --collect-only -q`, Then `-m ambient` selects exactly those three tests, a
-   plain run selects none of them, and no `PytestUnknownMarkWarning` is emitted —
+4. Given `pytest -m ambient --collect-only -q` and `pytest --collect-only -q`, Then the first
+   selects exactly those three tests, the second selects none of them, and no
+   `PytestUnknownMarkWarning` is emitted —
    `--strict-markers` is on, so a typo'd marker is a collection error instead of an escape,
    and the marker is declared in the same commit it is used.
 5. Given a branch whose fix is committed, When `scripts/red-check.sh <node id>` runs, Then it
-   creates a throwaway worktree at `HEAD`, deletes tracked paths under `src/`, restores `src/`
-   from the branch's base, clears the marker fence in its pytest invocation, classifies the
-   outcome, removes the worktree, and prints the base it used and the exact command. The
-   verdict matrix, each row an assertion a reviewer can re-run:
+   creates a throwaway worktree at `HEAD`, runs the node there first (it must collect and
+   pass), deletes tracked paths under `src/`, restores `src/` from the branch's base, clears the
+   marker fence in its pytest invocation, classifies the outcome, removes the worktree, and
+   prints the base it used and the exact command. Only `src/`, `tests/` and the config files
+   are covered paths: a fix that touches anything else reports `NOT COVERED` naming the path, and
+   a branch whose diff contains no `src/` change reports `NOT APPLICABLE`. The verdict matrix,
+   each row an assertion a reviewer can re-run:
 
    | Case | Expected verdict |
    |---|---|
@@ -1559,13 +1584,18 @@ clone before being written down here:
    | branch stacked on a parent branch | the base printed is the parent branch; a test green without the fix but red at `origin/dev`'s fork point reports `GREEN WITHOUT THE FIX` |
    | node id names an `ambient` test | it runs (fence cleared), never `1 deselected` |
    | node id is a typo | `DID NOT RUN` (exit 4), never `RED` |
-   | the fix is present and the test passes | `GREEN WITHOUT THE FIX`, exit nonzero |
-   | run killed mid-test | the leaked worktree is named on stderr and `git worktree list` shows it |
+   | the node fails or cannot collect at `HEAD` | `DID NOT RUN (broken at HEAD)`, never `RED` |
+   | a base-side collection error that does not name the node's file | `DID NOT RUN`, never `RED` |
+   | `src/` reverted and the test passes (fix present, or fix does not reach `src/`) | `GREEN WITHOUT THE FIX`, exit nonzero |
+   | the fix touches a path outside `src/`/`tests/`/config | `NOT COVERED`, naming the path |
+   | `SIGINT` or `SIGTERM` mid-test | a trap prints the leaked worktree path before exiting |
+   | `SIGKILL` mid-test | nothing is printed; `git worktree list` shows it and the docs say how to remove it |
 
 6. Given `AGENTS.md`, Then the red-before rule appears under "Rules that are not optional"
-   with the command, the requirement that the red output go in the PR body, and the note that
-   an `ambient` test needs `-m ambient` (a bare node id deselects it with a count and no
-   reason).
+   with the command, the requirement that the red output go in the PR body, the note that an
+   `ambient` test needs `-m ambient` (a bare node id deselects it with a count and no reason),
+   and the instruction to commit the test before running red-check — the worktree is cut at
+   `HEAD`, so an uncommitted test is simply not there.
 7. Given the full suite, Then both modes exit 0 and the recorded delta against `aee762d` at
    `TMPDIR=/tmp` is exactly: real-base `1 failed + 2 passed` → 3 deselected
    (`758 passed, 0 failed, 4 skipped`); stub `3 skipped` → 3 deselected
@@ -1575,17 +1605,20 @@ clone before being written down here:
 
 **Status:** open, proposed 2026-11-29. Card landing, build not started. Review: round 1
 NO-GO 3/5 (three blockers), round 2 NO-GO 4/5 (B-1..B-3 RESOLVED, B-4 open on three helper
-cases); this card text closes B-4 — delete-then-restore, stack-aware base, cleared fence —
-and replaces the helper's pass criterion with the verdict matrix. D1 and D3 ruled by the
-operator 2026-11-29; D2 ruled but cut to candidate A27.
+cases), round 3 NO-GO 4/5 (every measurement reproduced; B-4 cases a and b RESOLVED, the
+remaining two were clause-level and are closed here — the HEAD-side gate, the written base
+rule, the covered-path and signal rows). D1 and D3 ruled by the operator 2026-11-29; D2 ruled
+but cut to candidate A27.
 
 **Ruled 2026-11-29 (operator):**
 
 - **D1 — the parity check becomes opt-in via a registered `ambient` marker** with
   `-m "not ambient"` in `addopts`. Rationale, corrected on review: not that a skip is
   invisible — both are counted — but that a named, addressable set replaces three anonymous
-  skips, and only `-m ambient` brings the check back. The CLI `-m` overrides the `addopts`
-  expression (probed: last wins), so the fence is reversible.
+  skips, and `-m ambient` is the documented route back. The CLI `-m` overrides the `addopts`
+  expression (probed: last wins), so the fence is reversible. Consequence stated rather than
+  hidden: with the fence in `addopts`, no CI job runs the drift check any more -- it is a
+  local/on-demand check, and candidate A25 owns the debt of reconciling the table.
 - **D3 — red-before is enforced by a command, not prose alone**: the `AGENTS.md` rule plus
   `scripts/red-check.sh <test node id>`. The mechanism moves from the operator's first reading
   (`git stash push -- src/`, proved a no-op on a committed fix) to a throwaway worktree with
