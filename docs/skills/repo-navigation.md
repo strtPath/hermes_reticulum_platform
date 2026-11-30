@@ -29,16 +29,22 @@ deliverables), and `verification.md` (acceptance criteria to evidence). Pick you
 
 | Area | Path |
 |---|---|
-| bridge entry, wiring | `src/hermes_reticulum/cli.py` |
-| LXMF and sending | `src/hermes_reticulum/core/bridge.py` |
-| turn execution, step watcher, clarify | `src/hermes_reticulum/core/hermes_client.py` |
-| approval control | `src/hermes_reticulum/core/control_server.py` |
-| outbound queue | `src/hermes_reticulum/core/downlink.py` |
-| access control | `src/hermes_reticulum/core/acl.py` |
+| access control (the adapter's shared gate) | `src/hermes_reticulum/core/acl.py` |
+| tool-emoji table (kept for the planned step pusher) | `src/hermes_reticulum/core/tool_emoji.py` |
+| bounded drop logger | `src/hermes_reticulum/core/drop_log.py` |
+| retired-console-script shim | `src/hermes_reticulum/cli.py` |
 | adapter declaration | `src/hermes_reticulum/plugin/registration.py` |
 | adapter itself | `src/hermes_reticulum/plugin/adapter.py` |
+| transport (RNS/LXMF) | `src/hermes_reticulum/plugin/transport.py` |
+| chunking, send accounting, receipt mapping | `src/hermes_reticulum/plugin/delivery.py` |
 | pre-execution tool gate | `src/hermes_reticulum/mesh-tool-gate/` |
 | PII gate | `scripts/security-sweep.py` |
+
+The standalone bridge's modules (`cli.py`, `bridge.py`, `hermes_client.py`, `control_server.py`,
+`downlink.py`, `preflight.py`, `profiler.py`, ...) are **not** in this tree. The package is
+archived on branch `archive/hermes-reticulum-bridge`, annotated tag `bridge-archive-v0.3.1`;
+read any file with `git show bridge-archive-v0.3.1:src/hermes_reticulum/bridge/<name>.py`, and
+do not "fix" a path that grep finds only in an old findings doc.
 
 ## The recurring questions and where their answers live
 

@@ -2,9 +2,12 @@
 # Hermes for Reticulum — legacy standalone bridge runner
 # Usage: ./start.sh [stop|status|restart]
 #
-# The supported path is the Hermes gateway plugin (src/hermes_reticulum/plugin/).
-# This script runs the archived standalone bridge; see
-# src/hermes_reticulum/bridge/README.md.
+# The standalone bridge is archived: its last tree is on branch
+# archive/hermes-reticulum-bridge, tag bridge-archive-v0.3.1. The
+# `hermes-reticulum` console script is now a one-sentence shim that exits 2,
+# so `start` fails loudly (nonzero, with the log tail) instead of recording a
+# PID for a process that already died. The supported path is the Hermes
+# gateway plugin (src/hermes_reticulum/plugin/); see README.md.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="${PROJECT_DIR:-$SCRIPT_DIR}"
@@ -36,8 +39,24 @@ start() {
 
     nohup "$VENV/bin/hermes-reticulum" run \
         >> "$LOGFILE" 2>&1 &
-    echo $! > "$PIDFILE"
-    echo "Started (PID $!). Log: $LOGFILE"
+    pid=$!
+
+    # The console script is a retirement shim: one sentence, exit 2. Let it
+    # fail before recording anything — a dead PID in the pidfile makes
+    # `status` report a running bridge that isn't running and `restart` skip
+    # the start. Exit with the binary's own status, never 0 for a dead process.
+    sleep 1
+    if ! kill -0 "$pid" 2>/dev/null; then
+        wait "$pid"
+        rc=$?
+        echo "hermes-reticulum exited during startup (status $rc) — no PID recorded."
+        tail -5 "$LOGFILE" 2>/dev/null
+        rm -f "$PIDFILE"
+        [ "$rc" -ne 0 ] || rc=1
+        exit "$rc"
+    fi
+    echo "$pid" > "$PIDFILE"
+    echo "Started (PID $pid). Log: $LOGFILE"
 }
 
 stop() {

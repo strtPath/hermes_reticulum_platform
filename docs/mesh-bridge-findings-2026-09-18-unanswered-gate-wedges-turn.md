@@ -1,5 +1,10 @@
 # Mesh tool gate: unanswered approval wedges all tools for the rest of the turn
 
+> **Subject archived.** The standalone bridge this document describes was retired by card
+> A30: its package now lives only on branch `archive/hermes-reticulum-bridge`, annotated tag
+> `bridge-archive-v0.3.1`. Every `hermes-reticulum` command below belongs to that tree; the
+> console script in this one prints a pointer and exits 2.
+
 **Documented 2026-09-18.**
 
 ## Symptom

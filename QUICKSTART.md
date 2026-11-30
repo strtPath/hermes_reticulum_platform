@@ -1,6 +1,6 @@
 # QUICKSTART — Hermes for Reticulum
 
-> **Which path is this?** This guide covers the supported path: the Hermes gateway plugin (`src/hermes_reticulum/plugin/`), which runs Reticulum/LXMF as a native Hermes platform inside the gateway process. The standalone bridge (`hermes-reticulum run`) is archived but still deployed; its quickstart lives in [src/hermes_reticulum/bridge/README.md](src/hermes_reticulum/bridge/README.md).
+> **Which path is this?** This guide covers the supported path: the Hermes gateway plugin (`src/hermes_reticulum/plugin/`), which runs Reticulum/LXMF as a native Hermes platform inside the gateway process. The standalone bridge (`hermes-reticulum run`) is retired: its complete tree and quickstart are archived on branch `archive/hermes-reticulum-bridge`, tag `bridge-archive-v0.3.1`, and the console script is a one-sentence shim that points there.
 
 **Goal:** run an AI agent on your Reticulum mesh in under 10 minutes.
 
@@ -55,7 +55,7 @@ The flag beats the `HERMES_HOME` env, which beats the default home. A named home
 
 ## 2. Configure the Hermes profile
 
-The adapter runs inside the gateway and reads the **Hermes profile's** environment — never this repository's `.env` (that file belongs to the archived bridge). Set in `~/.hermes/.env`:
+The adapter runs inside the gateway and reads the **Hermes profile's** environment — never this repository's `.env`. Set in `~/.hermes/.env`:
 
 ```bash
 # Required: without a display name the platform is considered not set up
@@ -92,7 +92,7 @@ display:
 
 ## 4. Adjust Reticulum (if needed)
 
-File: `~/.reticulum/config` (or `config/reticulum.conf` in the repo as reference). The adapter shares this Reticulum instance; interfaces are configured here regardless of which Hermes path you run.
+File: `~/.reticulum/config` (or `config/reticulum.conf` in the repo as reference). The adapter shares this Reticulum instance; interfaces are configured here.
 
 **TCP Server** — listens for connections on your machine (typical for a VPS node):
 
@@ -127,7 +127,7 @@ hermes gateway restart   # or: hermes gateway start
 hermes gateway status    # reticulum should appear as an enabled platform
 ```
 
-At startup the adapter announces on the mesh. Get the agent's **LXMF address** (32-character hex hash) with `hermes-reticulum address` — a read-only command that prints it from the identity file under `RETICULUM_STORAGE_PATH` — or read it off Sideband/RNode once the node appears. This is the contact address mesh clients use to reach your agent.
+At startup the adapter announces on the mesh. Read the agent's **LXMF address** (32-character hex hash) off Sideband or the RNode display once the node appears. This is the contact address mesh clients use to reach your agent. (`hermes-reticulum address` went with the archived bridge; the shim prints a pointer and exits 2.)
 
 ## 6. Connect from the mesh
 
@@ -157,7 +157,7 @@ Use the same address with NomadNet, custom LXMF scripts, or any Reticulum peer �
 ## Quick verification
 
 - `hermes gateway status` — reticulum platform listed and enabled
-- The node announces on the mesh (`hermes-reticulum address` prints its LXMF hash)
+- The node announces on the mesh (its LXMF hash shows up in Sideband or on the RNode display)
 - A message from an allowlisted hash gets a reply; one from an unknown hash gets the automated rejection (or silence, per your ACL config)
 
 If nothing announces, check in order: is `reticulum` in `plugins.enabled`? Is `RETICULUM_DISPLAY_NAME` set in the Hermes profile env (without it the platform silently never registers)? Does `~/.reticulum/config` have at least one working interface?
@@ -184,7 +184,7 @@ If nothing announces, check in order: is `reticulum` in `plugins.enabled`? Is `R
 
 - Architecture, gate timeouts, security: [README.md](README.md)
 - Adapter design spec: [docs/specs/adapter/spec.md](docs/specs/adapter/spec.md)
-- Archived bridge (standalone `hermes-reticulum run`): [src/hermes_reticulum/bridge/README.md](src/hermes_reticulum/bridge/README.md)
+- Retired standalone bridge (`hermes-reticulum run`): archived on branch `archive/hermes-reticulum-bridge` at tag `bridge-archive-v0.3.1` — `git show bridge-archive-v0.3.1:src/hermes_reticulum/bridge/README.md`
 - Contribute or run tests: `pip install -e ".[dev]" && pytest tests/ -v`
 
 When your first off-grid message gets a reply, you have a production-ready pattern: **mesh transport on the edge, AI reasoning at the gateway.**

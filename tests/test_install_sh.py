@@ -5,7 +5,8 @@ and passes ``--venv <tmp>/venv --no-service``. Exactly two exceptions, each
 stated in its own test:
 
 - row 10 passes ``--service`` (plus a stubbed ``systemctl`` on PATH, because
-  ``systemctl --user`` would otherwise reach the operator's real user manager)
+  ``systemctl --user`` would otherwise reach the operator's real user manager;
+  since A30 retired the bridge's unit the stub is asserted *never* invoked)
   and still passes ``--venv <tmp>/venv``;
 - row 12 runs ``--global`` with NO ``--venv`` flag and a stubbed ``pip`` on
   PATH (``--venv`` would set INSTALL_MODE=venv and test the wrong mode).
@@ -633,9 +634,17 @@ def test_row09_pii_sweep_and_no_literal_home_paths():
 
 
 def test_row10_service_skipped_for_non_default_home(tmp_path_factory):
-    """Row 10 (D-6): non-default home skips the service step with the named
-    skip line in --service AND auto mode, stub systemctl never invoked; the
-    resolved default named via the flag is NOT skipped."""
+    """Row 10 (D-6 when A21 landed; retired by A30).
+
+    A30 archived the standalone bridge together with the systemd unit this
+    row used to pin: there is no unit left to render and no service step to
+    skip, so ``--service`` is accepted, writes nothing under
+    ``.config/systemd`` and never calls ``systemctl`` for any home (the
+    resolved-default-vs-profile rule has no subject now). What replaced the
+    unit is the one-sentence shim, so this row asserts that instead: the
+    console script's entry point is the shim module, not the archived
+    bridge's CLI.
+    """
     home = tmp_path_factory.mktemp("row10-home")
     stubs = home / "stubs"
     log = home / "systemctl.log"
@@ -643,52 +652,22 @@ def test_row10_service_skipped_for_non_default_home(tmp_path_factory):
     target = home / ".hermes" / "profiles" / "p2"
     target.mkdir(parents=True)
 
-    # Explicit --service against a profile home.
-    proc = run_installer(
-        home, "--service", "--hermes-home", target, "--venv", home / "venv",
-        path_prefix=(stubs,),
-    )
-    assert proc.returncode == 0, out_of(proc)
-    assert _stub_log(log) == [], "stub systemctl invoked for a non-default home"
-    assert not (home / ".config").exists()
-    out = out_of(proc)
-    assert "Skipping systemd service" in out
-    assert "must not be enabled against a profile" in out
-
-    # Auto mode: same skip line, still no systemctl call.
-    proc2 = run_installer(
-        home, "--hermes-home", target, "--venv", home / "venv2",
-        path_prefix=(stubs,),
-    )
-    assert proc2.returncode == 0, out_of(proc2)
-    assert _stub_log(log) == []
-    assert "Skipping systemd service" in out_of(proc2)
-
-    # Negative half: the RESOLVED default named via the flag is not skipped.
-    default_home = home / ".hermes"
-    proc3 = run_installer(
-        home, "--service", "--hermes-home", default_home, "--venv", home / "venv",
-        path_prefix=(stubs,),
-    )
-    assert proc3.returncode == 0, out_of(proc3)
-    calls = _stub_log(log)
-    assert calls, "systemctl stub never invoked for the resolved default home"
-    assert any("daemon-reload" in c for c in calls)
-    assert "Skipping systemd service" not in out_of(proc3)
-    assert (home / ".config" / "systemd" / "user" / "hermes-reticulum.service").is_file()
-
-    # Spelling variants of the resolved default are the resolved default:
-    # "${default}/" is what tab completion appends and "${default}/." is the
-    # same directory spelled long — neither may fall into the skip branch.
-    for spelling in (f"{default_home}/", f"{default_home}/."):
-        before = len(_stub_log(log))
-        proc4 = run_installer(
-            home, "--service", "--hermes-home", spelling, "--venv", home / "venv",
+    for label, hermes_home, venv in (
+        ("profile home", target, home / "venv"),
+        ("resolved default", home / ".hermes", home / "venv2"),
+    ):
+        proc = run_installer(
+            home, "--service", "--hermes-home", hermes_home, "--venv", venv,
             path_prefix=(stubs,),
         )
-        assert proc4.returncode == 0, out_of(proc4)
-        assert "Skipping systemd service" not in out_of(proc4), spelling
-        assert len(_stub_log(log)) > before, f"systemctl never invoked for {spelling}"
+        assert proc.returncode == 0, (label, out_of(proc))
+        assert _stub_log(log) == [], f"{label}: systemctl invoked with no unit to install"
+        assert not (home / ".config" / "systemd").exists(), label
+        assert "bridge service is archived" in out_of(proc), (label, out_of(proc))
+
+    # The command that used to start the bridge is now the shim's entry point.
+    pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'hermes-reticulum = "hermes_reticulum.cli:main"' in pyproject
 
 
 def test_row11_docs_generalised_to_the_selected_home():

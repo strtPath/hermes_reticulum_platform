@@ -7,8 +7,8 @@
 #   bash install.sh              # Install with default settings
 #   bash install.sh --venv PATH  # Install into specific venv
 #   bash install.sh --global     # Install globally (needs pip --break-system-packages)
-#   bash install.sh --service    # Also install the systemd user service
-#   bash install.sh --no-service # Skip the systemd service step (default: auto)
+#   bash install.sh --service    # Accepted, no-op: the bridge unit is archived
+#   bash install.sh --no-service # Skip the (retired) service step
 #   bash install.sh --hermes-home PATH  # Install plugin/config into this Hermes
 #                               #   home (default: ~/.hermes; a profile home is
 #                               #   <root>/profiles/<name>)
@@ -16,9 +16,11 @@
 #                               #   installs under ROOT (default ROOT:
 #                               #   $HERMES_HOME or ~/.hermes; writes nothing)
 #
-# The --service step renders config/hermes-reticulum.user.service against the
-# actual checkout path and current user — no manual path editing required.
-# Pass --service to force it on, --no-service to skip it.
+# There is no systemd unit to install: the one this script used to render
+# started the standalone bridge, which is archived (branch
+# archive/hermes-reticulum-bridge, tag bridge-archive-v0.3.1). The supported
+# adapter runs inside the Hermes gateway. --service/--no-service are accepted
+# for compatibility and change nothing.
 #
 # ═══════════════════════════════════════════════════════════════
 
@@ -87,8 +89,8 @@ while [[ $# -gt 0 ]]; do
             echo "Usage: bash install.sh [--venv DIR] [--global] [--service] [--no-service] [--hermes-home HOME] [--check [ROOT]]"
             echo "  --venv DIR    Install into a virtual environment (default: ./venv)"
             echo "  --global      Install globally (needs --break-system-packages or pipx)"
-            echo "  --service     Install the systemd user service (default: auto — only if systemd user session is available)"
-            echo "  --no-service  Skip the systemd service step"
+            echo "  --service     Accepted, no-op: the standalone bridge unit is archived"
+            echo "  --no-service  Accepted, no-op: there is no service step to skip"
             echo "  --hermes-home HOME  Install plugin/config into this Hermes home (default: \$HOME/.hermes; the HERMES_HOME env var is also honoured; a profile home is <root>/profiles/<name>)"
             echo "  --check [ROOT]      Read-only drift report of adapter installs under ROOT (default: \$HERMES_HOME or \$HOME/.hermes); writes nothing"
             exit 0
@@ -280,8 +282,8 @@ if [[ "$INSTALL_MODE" == "venv" ]]; then
     echo "✓ Installed into $VENV_DIR"
     echo ""
     echo "  To use:"
-    echo "    source $VENV_DIR/bin/activate"
-    echo "    hermes-reticulum --help"
+    echo "    restart the Hermes gateway. Its reticulum plugin imports the"
+    echo "    adapter from this checkout; there is no standalone command."
 
 else
     echo ""
@@ -289,7 +291,7 @@ else
     pip install --break-system-packages -e "$SCRIPT_DIR"
     echo ""
     echo "✓ Installed globally"
-    echo "  Run: hermes-reticulum --help"
+    echo "  To use: restart the Hermes gateway (the adapter runs inside it)."
 fi
 
 # ─── Create config directories ───
@@ -331,14 +333,14 @@ HERMES_PLUGINS_DIR="${HERMES_HOME_TARGET}/plugins"
 mkdir -p "$HERMES_PLUGINS_DIR"
 
 # Reticulum gateway platform plugin. This is a directory-plugin shim that
-# bootstraps sys.path to the bridge venv (Hermes and the bridge normally run on
+# bootstraps sys.path to the package venv (Hermes and that venv normally run on
 # different interpreters), so we must (re)write venv_path.txt on every install.
 RETICULUM_PLUGIN_SRC="$SCRIPT_DIR/plugins/reticulum"
 RETICULUM_PLUGIN_DST="$HERMES_PLUGINS_DIR/reticulum"
 if [[ -d "$RETICULUM_PLUGIN_SRC" ]]; then
     rm -rf "$RETICULUM_PLUGIN_DST"
     cp -r "$RETICULUM_PLUGIN_SRC" "$RETICULUM_PLUGIN_DST"
-    # Two roots in venv mode: the bridge venv (normal installs) and the repo
+    # Two roots in venv mode: the package venv (normal installs) and the repo
     # src/ (editable installs, whose .pth finder is not run when sys.path is
     # patched). In --global mode there is no venv for this run, so only src/
     # is listed. The conditioning is on the mode this run used, never on path
@@ -353,7 +355,7 @@ if [[ -d "$RETICULUM_PLUGIN_SRC" ]]; then
     } > "$RETICULUM_PLUGIN_DST/venv_path.txt"
     echo "  ✓ Installed reticulum plugin to $RETICULUM_PLUGIN_DST/"
     if [[ "$INSTALL_MODE" == "venv" ]]; then
-        echo "    → bridge venv for the shim: $VENV_DIR"
+        echo "    → package venv for the shim: $VENV_DIR"
     fi
 fi
 
@@ -503,132 +505,21 @@ else
     echo "    Add 'mesh-tool-gate' and 'reticulum' to plugins.enabled manually."
 fi
 
-# ─── Systemd user service (optional) ───
-echo ""
-# Resolve the executable the unit should run. The rendered unit must target
-# the environment this install actually put the package in:
-#   - venv mode:  $VENV_DIR/bin/hermes-reticulum  (honours --venv PATH)
-#   - global:     the interpreter on PATH (no checkout-local venv exists)
-if [[ "$INSTALL_MODE" == "venv" ]]; then
-    BRIDGE_BIN="${VENV_DIR}/bin/hermes-reticulum"
-    BRIDGE_VENV="${VENV_DIR}"
-else
-    BRIDGE_BIN="$(command -v hermes-reticulum 2>/dev/null || echo hermes-reticulum)"
-    BRIDGE_VENV=""
-fi
-# The unit's WorkingDirectory/EnvironmentFile/Environment(HOME) follow the
-# checkout, regardless of where the package was installed.
-BRIDGE_HOME="${SCRIPT_DIR}"
-
-# systemd units have no variable expansion and a hostile-looking checkout
-# path (|, &, /, whitespace) would corrupt a naive sed substitution, so
-# render the unit with the placeholder already resolved via Python.
-RENDER_PY="${VENV_DIR}/bin/python"
-if [[ ! -x "$RENDER_PY" ]]; then
-    RENDER_PY=""
-    for cand in python3 python3.13 python3.12 python3.11; do
-        if command -v "$cand" &>/dev/null; then
-            RENDER_PY="$(command -v "$cand")"
-            break
-        fi
-    done
-fi
-if [[ -z "$RENDER_PY" ]]; then
-    echo "  ⚠ No Python interpreter found — skipping systemd service step."
+# ─── Systemd user service (retired with the standalone bridge) ───
+# The unit this step used to render ran `hermes-reticulum run`: the standalone
+# bridge, archived on branch archive/hermes-reticulum-bridge (tag
+# bridge-archive-v0.3.1). The supported adapter runs in-process inside the
+# Hermes gateway, so there is no service to install and nothing to enable —
+# which also means nothing can be enabled against a profile's mesh identity.
+# --service/--no-service stay accepted so an old command line keeps working.
+if [[ "$INSTALL_SERVICE" == "no" ]]; then
+    echo "Skipping systemd service (requested via --no-service)"
     echo ""
-else
-    if [[ "$INSTALL_SERVICE" == "no" ]]; then
-        echo "Skipping systemd service (requested via --no-service)"
-        echo ""
-    elif [[ "$HERMES_HOME_TARGET" != "$HERMES_HOME_DEFAULT" ]]; then
-        # A21/D-6: the archived standalone bridge unit runs the bridge against
-        # whatever identity its HOME resolves to; enabling it for a profile's
-        # home would run it against a profile mesh identity. The comparison is
-        # against the RESOLVED target, so naming the default home explicitly
-        # (--hermes-home "$HOME/.hermes") is still a default install and still
-        # gets the unit. This branch precedes the auto-mode probe, so the named
-        # skip line prints even in auto mode.
-        echo "Skipping systemd service: the target Hermes home is not the default ($HERMES_HOME_DEFAULT); the archived bridge unit must not be enabled against a profile home ($HERMES_HOME_TARGET)."
-        echo ""
-    elif [[ "$INSTALL_SERVICE" == "yes" ]] || [[ "$INSTALL_SERVICE" == "auto" ]]; then
-        # Auto mode: only proceed if a systemd user manager is actually
-        # reachable (headless/SSH/container sessions often have systemctl
-        # installed but no active user manager).
-        if [[ "$INSTALL_SERVICE" == "auto" ]] && \
-           { ! command -v systemctl &>/dev/null || ! systemctl --user is-system-running &>/dev/null; }; then
-            echo "Skipping systemd service (no reachable systemd user session)"
-            echo ""
-        else
-            UNIT_DIR="${HOME}/.config/systemd/user"
-            UNIT_DST="${UNIT_DIR}/hermes-reticulum.service"
-            UNIT_SRC="${BRIDGE_HOME}/config/hermes-reticulum.user.service"
-
-            if [[ ! -f "$UNIT_SRC" ]]; then
-                echo "✗ Service template not found at $UNIT_SRC"
-                exit 1
-            fi
-
-            mkdir -p "$UNIT_DIR"
-            "$RENDER_PY" - "$UNIT_SRC" "$UNIT_DST" \
-                "$BRIDGE_HOME" "$BRIDGE_BIN" "$BRIDGE_VENV" <<'PYEOF'
-import sys
-src, dst, home, bridge_bin, bridge_venv = sys.argv[1:6]
-
-def _sysd_quote(value):  # systemd-style value quoting (handles whitespace)
-    if value and not any(c.isspace() for c in value):
-        return value
-    return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
-
-with open(src, encoding="utf-8") as fh:
-    lines = fh.readlines()
-out = []
-for line in lines:
-    line = line.replace("/opt/rns_hermes_endpoint", home)
-    if line.startswith("ExecStart=") and bridge_bin:
-        # bridge_bin may contain whitespace (e.g. a venv path or checkout
-        # under a directory with a space); quote it so systemd doesn't split
-        # the executable path while parsing ExecStart.
-        line = f"ExecStart={_sysd_quote(bridge_bin)} run\n"
-    if line.startswith("Environment=HOME="):
-        line = f"Environment=HOME={_sysd_quote(home)}\n"
-    out.append(line)
-    if line.startswith("EnvironmentFile="):
-        if bridge_venv:
-            out.append(
-                f"Environment=PATH={_sysd_quote(bridge_venv + '/bin')}:/usr/bin:/bin\n"
-            )
-        else:
-            out.append("Environment=PATH=/usr/local/bin:/usr/bin:/bin\n")
-with open(dst, "w", encoding="utf-8") as fh:
-    fh.writelines(out)
-PYEOF
-
-            if systemctl --user daemon-reload; then
-                if [[ "$INSTALL_SERVICE" == "yes" ]]; then
-                    if systemctl --user enable --now hermes-reticulum; then
-                        echo "✓ Installed and started systemd user service: hermes-reticulum"
-                    else
-                        echo "⚗ Wrote and enabled the unit but could not start it."
-                        echo "  Check: journalctl --user -u hermes-reticulum"
-                        echo "  Retry: systemctl --user start hermes-reticulum"
-                    fi
-                else
-                    if systemctl --user enable hermes-reticulum; then
-                        echo "✓ Installed systemd user service: hermes-reticulum (enabled, not started)"
-                        echo "  Start it with: systemctl --user start hermes-reticulum"
-                        echo "  Follow logs with: journalctl --user -u hermes-reticulum -f"
-                    else
-                        echo "⚗ Wrote the unit but could not enable it."
-                        echo "  Retry: systemctl --user enable hermes-reticulum"
-                    fi
-                fi
-            else
-                echo "⚗ Wrote unit to $UNIT_DST but could not talk to systemd."
-                echo "  Review it, then run: systemctl --user daemon-reload && systemctl --user enable hermes-reticulum"
-            fi
-            echo ""
-        fi
-    fi
+elif [[ "$INSTALL_SERVICE" == "yes" ]]; then
+    echo "No systemd unit to install: the standalone bridge service is archived"
+    echo "with the package (branch archive/hermes-reticulum-bridge, tag"
+    echo "bridge-archive-v0.3.1). The adapter runs inside the Hermes gateway."
+    echo ""
 fi
 
 # ─── Done ───
@@ -649,10 +540,8 @@ echo "     The plugin is DENY-BY-DEFAULT: set HERMES_RETICULUM_ALLOWED_USERS to 
 echo "     LXMF hashes allowed to talk to the agent (or set"
 echo "     HERMES_RETICULUM_ALLOW_ALL=true to open it to any mesh peer)."
 echo "  2. Restart the Hermes gateway so the newly enabled plugins load."
-echo "  3. Archived standalone bridge (legacy): edit this repo's .env, then run:"
-echo "     hermes-reticulum run"
-echo "  4. Note the LXMF address printed on startup."
-echo "  5. Add this address as a contact in Sideband (Android)."
+echo "  3. Add the node's LXMF address as a contact in Sideband (Android); read it"
+echo "     from the node in Sideband or off the RNode display."
 echo ""
 echo "Note: the pre-execution gate waits MESH_GATE_TIMEOUT seconds (default 900)"
 echo "for your /approve verdict and fails closed on timeout. See README.md."
