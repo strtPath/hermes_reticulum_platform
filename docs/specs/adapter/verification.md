@@ -348,7 +348,8 @@ the chain test, and the home-isolation test. Green after: 58 passed at
 | 13 | `--help` and usage banner list `--hermes-home` and `--check` | `test_row13_help_and_usage_list_new_flags`: `--help` output exits 0 and lists both flags, and the script's usage banner (first 25 lines) lists both | PASS | - |
 
 A30 note on row 10: card A30 archived the standalone bridge and its systemd unit, so this row's
-subject retired and `test_row10_service_skipped_for_non_default_home` now asserts the opposite
+subject retired and `test_row10_service_writes_no_unit_and_the_shim_is_the_entry_point` now
+asserts the opposite
 side of the same change — `--service` is accepted, writes no unit and never calls `systemctl`
 for any home — plus the shim entry point. The test was rewritten, not deleted (14 collected
 before and after).
