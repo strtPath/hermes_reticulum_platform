@@ -347,6 +347,12 @@ the chain test, and the home-isolation test. Green after: 58 passed at
 | 12 | `--global --no-service` (no `--venv`, stub `pip`): marker lists only roots that mode used (no venv line); `--check` green; venv root impossible outside venv mode | `test_row12_global_marker_lists_only_used_roots`: `--global --no-service` with `pip` stubbed on PATH and **no** `--venv` flag (the stub log proves the editable-install call happened inside the sandbox); the marker holds exactly one line, `<checkout>/src`, no venv line; `--check <home>` exits green; static pin: the marker-write block is conditioned on `INSTALL_MODE == "venv"` with no `-d`/`-e` path-existence test, so no other mode can put a venv root in the marker | PASS | - |
 | 13 | `--help` and usage banner list `--hermes-home` and `--check` | `test_row13_help_and_usage_list_new_flags`: `--help` output exits 0 and lists both flags, and the script's usage banner (first 25 lines) lists both | PASS | - |
 
+A30 note on row 10: card A30 archived the standalone bridge and its systemd unit, so this row's
+subject retired and `test_row10_service_skipped_for_non_default_home` now asserts the opposite
+side of the same change — `--service` is accepted, writes no unit and never calls `systemctl`
+for any home — plus the shim entry point. The test was rewritten, not deleted (14 collected
+before and after).
+
 Status: **implemented on `step/A21-install-home` (branch base dev@91f97f0), 2026-11-28.**
 Red-before, recorded at branch base with the final case file run against the unmodified
 `install.sh`: 9 failed / 2 passed / 2 errors in 29 s — rows 04 (no-flag back-compat) and 09

@@ -1832,6 +1832,9 @@ files gone; `test_core` (6 tests), `test_inbound_authenticity` (10) and `test_to
 trimmed; `hermes-reticulum` is the `cli.py` shim with one test asserting all five shapes.
 Collected 509 (765 - 256 + 1). Suite: real-base 1 failed / 506 passed / 2 skipped (the parity
 drift only, awaiting A24), CI-stub 502 passed / 7 skipped. No open decisions, D1-D4 ruled.
+One row-7 gap at this head: `AGENTS.md` is unchanged — the build environment's protected-file
+guard refuses writes to agent-instruction files — so its Layout section and the shallow-clone
+fetch line are outstanding (the fetch line is in README.md and the tag message).
 Review: round 1 NO-GO 2/5 (inventory and surfaces wrong, row 2 red before the first commit);
 round 2 NO-GO 3/5 (numbers confirmed, checks not), round 3 NO-GO 4/5 (every count reproduced; row 9's allowed-hit list did not match the tree),
 round 4 NO-GO 4/5 (row 5 promised a green suite this card cannot produce while D4 keeps the
