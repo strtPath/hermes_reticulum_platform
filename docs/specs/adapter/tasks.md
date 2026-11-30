@@ -44,7 +44,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
 | A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): build not started |
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
-| A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh` shows a committed fix's test red against the branch's own base without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
+| A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -1452,9 +1452,10 @@ Build not started.
 **Build:** Fence the two environment-dependent tests — a relative socket name under a
 changed cwd for `sd_notify`, an `ambient` marker for the gateway-parity drift check —
 register the marker and deselect it by default, write the red-before rule into `AGENTS.md`
-under "Rules that are not optional", and add `scripts/red-check.sh`, which proves a test red
-against the branch's base in a throwaway worktree (delete-then-restore, fence cleared,
-outcome classified) and therefore never touches the real tree.
+under "Rules that are not optional", and add `scripts/red-check.sh <node id> --base <commit>`,
+which proves a test red against the base it is **given** in a throwaway worktree
+(delete-then-restore, fence cleared, outcome classified) and therefore never touches the real
+tree.
 
 **Spec basis:** none. No design invariant changes; this is test honesty, the class A15, A20
 and A23 already carry. The card authors no spec text.
@@ -1528,12 +1529,15 @@ clone before being written down here:
   wrong in at least one state this repo actually produces: a parent that advanced, a parent
   squash-merged with its ref deleted, a branch cut before dev's last merge, and a stack whose
   parent was never pushed. The states are distinguishable only by a discriminator that costs
-  more code than the helper exists to carry, so `--base <ref>` is **required**: the helper
-  exits nonzero with a one-line usage when it is missing, and never guesses. `AGENTS.md` says
-  what to pass — the PR's base branch, or for a stack the parent branch the fix sits on. The
-  fixture: PR #20's fix commit with `--base fix/embedded-transport-double-start` reports `RED`,
-  and the same commit with `--base origin/dev` reports `GREEN WITHOUT THE FIX`; the pair proves
-  the flag is load-bearing rather than decorative.
+  more code than the helper exists to carry, so `--base <commit>` is **required**: the helper
+  exits nonzero with a one-line usage when it is missing, and never guesses. Because the
+  caller can now pass the wrong thing, the helper refuses three shapes: a base that is not an
+  ancestor of `HEAD`, a base that **is** `HEAD` (nothing to revert, so the run would report
+  `GREEN WITHOUT THE FIX` vacuously), and a base it cannot resolve to a commit. `AGENTS.md`
+  says what to pass, in commits rather than branches — `git merge-base HEAD <pr-base>` for an
+  ordinary PR, or the parent commit the fix sits on for a stack — because branch refs move: a
+  base branch that advanced after the cut reverts work the branch never had, and `origin/dev`
+  on a branch cut before dev's last merge reverts dev's later commits.
 
 - **RED needs a passing HEAD run first.** An added-module fix arrives as a base-side
   collection error, which is the right outcome for that row; but pytest aborts the *session*
@@ -1570,7 +1574,8 @@ clone before being written down here:
    `PytestUnknownMarkWarning` is emitted —
    `--strict-markers` is on, so a typo'd marker is a collection error instead of an escape,
    and the marker is declared in the same commit it is used.
-5. Given a branch whose fix is committed, When `scripts/red-check.sh <node id>` runs, Then it
+5. Given a branch whose fix is committed, When `scripts/red-check.sh <node id> --base <commit>`
+   runs, Then it
    creates a throwaway worktree at `HEAD`, runs the node there first (it must collect and
    pass), deletes tracked paths under `src/`, restores `src/` from the `--base` ref it was
    given (and refuses to run when the flag is absent), clears the
@@ -1587,8 +1592,10 @@ clone before being written down here:
    | fix adds a new module under `src/` (the test cannot import it without the fix) | `RED`, reported as a collection error, and still `RED` |
    | fix is committed and an untracked copy sits in the main tree | the committed case's verdict, never `GREEN WITHOUT THE FIX` |
    | an unrelated tracked edit sits under `src/` in the main tree | ignored; verdict identical to the clean-tree run |
-   | branch stacked on a parent branch | run twice: `--base <parent>` and `--base origin/dev` report different verdicts for the same commit, and both print the base used, so the flag is provably load-bearing |
+   | three-commit stack the test builds | `--base <parent tip>` is `RED`; `--base <fork point>` is `GREEN WITHOUT THE FIX`; the pair proves the flag load-bearing. PR #20's branch is **not** this fixture: its ref has moved onto the later fix, so both readings report `RED` and the pair cannot demonstrate anything |
    | `--base` omitted | usage line on stderr, nonzero exit, nothing run |
+   | `--base` not an ancestor of `HEAD` | refused, nonzero exit, nothing run |
+   | `--base` equal to `HEAD` | refused as vacuous, nonzero exit, nothing run |
    | diff touches only paths outside `src/` | `NOT APPLICABLE`, not `NOT COVERED` (which names a covered-plus-uncovered diff) |
    | node id names an `ambient` test | it runs (fence cleared), never `1 deselected` |
    | node id is a typo | `DID NOT RUN (no such node)`, exit 4, never `RED` |
@@ -1600,10 +1607,10 @@ clone before being written down here:
    | `SIGKILL` mid-test | nothing is printed; `git worktree list` shows it and the docs say how to remove it |
 
 6. Given `AGENTS.md`, Then the red-before rule appears under "Rules that are not optional"
-   with the command, the requirement that the red output go in the PR body, the note that an
-   `ambient` test needs `-m ambient` (a bare node id deselects it with a count and no reason),
-   and the instruction to commit the test before running red-check — the worktree is cut at
-   `HEAD`, so an uncommitted test is simply not there.
+   with the command including `--base` and what to pass for it, the requirement that the red
+   output go in the PR body, the note that an `ambient` test needs `-m ambient` (a bare node id
+   deselects it with a count and no reason), and the instruction to commit the test before
+   running red-check — the worktree is cut at `HEAD`, so an uncommitted test is not there.
 7. Given the full suite, Then both modes exit 0 and the recorded delta against `aee762d` at
    `TMPDIR=/tmp` is exactly: real-base `1 failed + 2 passed` → 3 deselected
    (`758 passed, 0 failed, 4 skipped`); stub `3 skipped` → 3 deselected
@@ -1614,12 +1621,14 @@ clone before being written down here:
 **Status:** open, proposed 2026-11-29. Card landing, build not started. Review: round 1
 NO-GO 3/5 (three blockers), round 2 NO-GO 4/5 (B-1..B-3 RESOLVED, B-4 open on three helper
 cases), round 3 NO-GO 4/5 (every measurement reproduced; B-4 cases a and b RESOLVED, the
-remaining two were clause-level — the HEAD-side gate and the base rule, both closed here),
+remaining two were clause-level — the HEAD-side gate closed there, the base rule did not),
 round 4 NO-GO 4/5 (the HEAD-side gate confirmed; the inferred base rule still handed back a
-stale base), round 5 NO-GO 4/5 (the fourth inferred discriminator also fails on a real branch
-shape). The base is now a required `--base` flag with no inference at all, which removes the
-class instead of adding a fifth discriminator. D1 and D3 ruled by the operator 2026-11-29; D2
-ruled but cut to candidate A27.
+stale base), round 5 NO-GO 4/5 (a fourth inferred discriminator fails too), round 6 NO-GO 4/5
+(requiring the flag is the right call, but the caller contract was one sentence naming the
+refs that move, and the cited fixture does not demonstrate the pair). Inference is gone, so the
+helper can no longer pick a wrong base; the class has moved to the caller, and this revision
+covers it with commit-shaped guidance, three refusals, and a fixture the test builds itself.
+D1 and D3 ruled by the operator 2026-11-29; D2 ruled but cut to candidate A27.
 
 **Ruled 2026-11-29 (operator):**
 
