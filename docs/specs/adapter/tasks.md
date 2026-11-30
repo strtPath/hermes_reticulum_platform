@@ -1519,17 +1519,21 @@ clone before being written down here:
 - **The fence deselects the tests red-check exists for.** With `addopts = -m "not ambient"`
   a bare ambient node id gives `1 deselected`, exit 5; `-m ""` or `-o addopts=` runs it and
   gives exit 1. red-check must clear the fence itself.
-- **Base is not always `origin/dev`, and the rule has to be written, not implied.** This repo
-  stacks branches; `merge-base HEAD origin/dev` then points at the stack's fork point and
-  reverts the parent's work, so a test green without the fix reads red. Probed on a
-  three-commit stack: src at HEAD → 3 passed; at the parent tip → 2 passed 1 failed; at the
-  fork point → 1 passed 2 failed. The rule: **nearest remote branch that is an ancestor of
-  `HEAD`, excluding HEAD's own remote ref and any branch already contained in `origin/dev`; if
-  there is none, the base is `origin/dev`; if `origin/dev`'s tip is not an ancestor of `HEAD`
-  (a stack whose parent moved, or one merged as a squash), the helper requires `--base`** — the
-  default cannot tell that state from a fresh branch, so the helper says so instead of
-  guessing. The fixture the row is checked against is PR #20's branch,
-  `fix/embedded-transport-double-start`, with the fix commit one on top of it.
+- **The base is passed, never inferred.** This repo stacks branches; `merge-base HEAD
+  origin/dev` then points at the stack's fork point and reverts the parent's work, so a test
+  green without the fix reads red. Probed on a three-commit stack: src at HEAD → 3 passed; at
+  the parent tip → 2 passed 1 failed; at the fork point → 1 passed 2 failed. Every inferred
+  default was tried across five review rounds — `merge-base`, nearest ancestor branch,
+  `origin/dev`'s tip, and a four-limb discriminator over local and remote refs — and each is
+  wrong in at least one state this repo actually produces: a parent that advanced, a parent
+  squash-merged with its ref deleted, a branch cut before dev's last merge, and a stack whose
+  parent was never pushed. The states are distinguishable only by a discriminator that costs
+  more code than the helper exists to carry, so `--base <ref>` is **required**: the helper
+  exits nonzero with a one-line usage when it is missing, and never guesses. `AGENTS.md` says
+  what to pass — the PR's base branch, or for a stack the parent branch the fix sits on. The
+  fixture: PR #20's fix commit with `--base fix/embedded-transport-double-start` reports `RED`,
+  and the same commit with `--base origin/dev` reports `GREEN WITHOUT THE FIX`; the pair proves
+  the flag is load-bearing rather than decorative.
 
 - **RED needs a passing HEAD run first.** An added-module fix arrives as a base-side
   collection error, which is the right outcome for that row; but pytest aborts the *session*
@@ -1568,7 +1572,8 @@ clone before being written down here:
    and the marker is declared in the same commit it is used.
 5. Given a branch whose fix is committed, When `scripts/red-check.sh <node id>` runs, Then it
    creates a throwaway worktree at `HEAD`, runs the node there first (it must collect and
-   pass), deletes tracked paths under `src/`, restores `src/` from the branch's base, clears the
+   pass), deletes tracked paths under `src/`, restores `src/` from the `--base` ref it was
+   given (and refuses to run when the flag is absent), clears the
    marker fence in its pytest invocation, classifies the outcome, removes the worktree, and
    prints the base it used and the exact command. Covered paths are what the primitive actually
    reverts: `src/` only. A diff that also touches anything else reports `NOT COVERED` naming the
@@ -1582,7 +1587,9 @@ clone before being written down here:
    | fix adds a new module under `src/` (the test cannot import it without the fix) | `RED`, reported as a collection error, and still `RED` |
    | fix is committed and an untracked copy sits in the main tree | the committed case's verdict, never `GREEN WITHOUT THE FIX` |
    | an unrelated tracked edit sits under `src/` in the main tree | ignored; verdict identical to the clean-tree run |
-   | branch stacked on a parent branch | the base printed is the parent branch; a test green without the fix but red at `origin/dev`'s fork point reports `GREEN WITHOUT THE FIX` |
+   | branch stacked on a parent branch | run twice: `--base <parent>` and `--base origin/dev` report different verdicts for the same commit, and both print the base used, so the flag is provably load-bearing |
+   | `--base` omitted | usage line on stderr, nonzero exit, nothing run |
+   | diff touches only paths outside `src/` | `NOT APPLICABLE`, not `NOT COVERED` (which names a covered-plus-uncovered diff) |
    | node id names an `ambient` test | it runs (fence cleared), never `1 deselected` |
    | node id is a typo | `DID NOT RUN (no such node)`, exit 4, never `RED` |
    | the node fails or cannot collect at `HEAD` | `DID NOT RUN (broken at HEAD)`, never `RED` |
@@ -1608,10 +1615,11 @@ clone before being written down here:
 NO-GO 3/5 (three blockers), round 2 NO-GO 4/5 (B-1..B-3 RESOLVED, B-4 open on three helper
 cases), round 3 NO-GO 4/5 (every measurement reproduced; B-4 cases a and b RESOLVED, the
 remaining two were clause-level — the HEAD-side gate and the base rule, both closed here),
-round 4 NO-GO 4/5 (the HEAD-side gate confirmed; the base rule needed two exclusions and one
-admission, now written: exclude HEAD's own ref and branches already in `origin/dev`, fall back
-to `origin/dev`, require `--base` when dev's tip is not an ancestor). D1 and D3 ruled by the
-operator 2026-11-29; D2 ruled but cut to candidate A27.
+round 4 NO-GO 4/5 (the HEAD-side gate confirmed; the inferred base rule still handed back a
+stale base), round 5 NO-GO 4/5 (the fourth inferred discriminator also fails on a real branch
+shape). The base is now a required `--base` flag with no inference at all, which removes the
+class instead of adding a fifth discriminator. D1 and D3 ruled by the operator 2026-11-29; D2
+ruled but cut to candidate A27.
 
 **Ruled 2026-11-29 (operator):**
 
