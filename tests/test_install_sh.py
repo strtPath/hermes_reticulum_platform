@@ -633,7 +633,7 @@ def test_row09_pii_sweep_and_no_literal_home_paths():
     assert "/Users/" not in script
 
 
-def test_row10_service_skipped_for_non_default_home(tmp_path_factory):
+def test_row10_service_writes_no_unit_and_the_shim_is_the_entry_point(tmp_path_factory):
     """Row 10 (D-6 when A21 landed; retired by A30).
 
     A30 archived the standalone bridge together with the systemd unit this
