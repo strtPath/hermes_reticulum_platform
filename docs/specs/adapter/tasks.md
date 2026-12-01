@@ -46,7 +46,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | in-review 2026-11-30: built on `step/A30-retire-bridge`, collected 509; real-base red on the A24 parity drift only |
-| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes without the platform, offers them (all / choose each), and on acceptance writes each home's own `.env` block and announce name; declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | ruled 2026-12-01 (D1-D10); ready to build |
+| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes without the platform, offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | ruled 2026-12-01 (D1-D11); ready to build |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -891,11 +891,12 @@ half of the identity collision A17's code guard does not cover. Three pieces:
    identity of its own; not installed is offered a full install. For the homes
    it is offering something to, on a TTY, one question — all of them, choose
    each, or no — and "choose each" walks the homes one at a time with a yes/no
-   per home. Each accepted home then gets an announce-name
-   prompt, pre-filled from A17 §3's rule: `Hermes (<profile>)` for a profile,
-   `Hermes for Reticulum` for the default home. A blank answer takes the
-   pre-filled name; an existing `RETICULUM_DISPLAY_NAME` is shown and kept,
-   never offered again. An accepted home receives, inside that home: the
+   per home. Each accepted home then has to be given an announce
+   name, typed: the prompt shows `Hermes (<profile>)` as a suggestion, but a
+   blank answer asks again and nothing is written until a name is entered
+   (D11). No code path here writes `Hermes for Reticulum` or any other default
+   name — every name on the mesh is one an operator chose. An existing
+   `RETICULUM_DISPLAY_NAME` is shown and kept, never offered again. An accepted home receives, inside that home: the
    plugin directory and marker (A21's install work), a `.env` `# Reticulum`
    block whose `RETICULUM_STORAGE_PATH` comes from the D5 resolver for *that*
    home, the announce name, and a commented `HERMES_RETICULUM_ALLOWED_USERS`
@@ -1033,15 +1034,25 @@ setup* that a second profile is a second mesh identity.
   profile nobody asked about is the failure this card exists to prevent, and
   `install.sh` is routinely run from scripts.
 
+- **D11 — the operator chooses the announce name; nothing ships a default**
+  (the operator's rule the same day: "I don't want 'Hermes for Reticulum'
+  everywhere on the mesh"). The installer never writes a display name nobody
+  typed: the suggestion is `Hermes (<profile>)`, blank re-asks, and
+  `--enable-mesh` without `--announce-name` fails by name. This is narrower
+  than A17 §3, which still rules a per-profile default for a config-enabled
+  home with nothing set — that default is what would put a name on the mesh
+  nobody chose, and it is A17's ruling to revisit, not this card's to overturn.
+
 - **D10 — a way back onto the mesh, per home** (the operator's ask the same day):
   `install.sh --hermes-home <home> --enable-mesh [--announce-name <name>]`
   configures exactly one home — that home's own resolved path, an announce
   name, both `plugins.enabled` entries — for a home the sweep skipped
   (disabled, declined, already installed), so a copied or parked profile can be
-  brought onto the mesh on purpose. Non-interactive it writes A17 §3's default
-  name rather than asking (D9's rule, extended); on a TTY the prompt is
-  pre-filled with it. Idempotent: a home that already carries its own path and
-  an announce name is reported as set up and nothing is written. It renames no
+  brought onto the mesh on purpose. Non-interactive it **requires**
+  `--announce-name` and exits nonzero naming the flag without it — there is no
+  default to fall back on (D11); on a TTY it asks. Idempotent: a home that
+  already carries its own path and an announce name is reported as set up and
+  nothing is written. It renames no
   profile and creates none — the non-goal above is the boundary.
 
 **Blocked by:** nothing for rows 1-10 and 12 (A21's installer surface shipped as
@@ -1096,16 +1107,20 @@ above).
    is no, Then it is left byte-identical and the summary names it as sharing an
    identity (D8, D7).
 6. Given that same disabled or declined home, When `install.sh --no-service
-   --hermes-home <home> --enable-mesh --venv <tmp>/venv` runs (piped, so no
-   prompt), Then exactly that home gains the D5 resolver's path, A17 §3's
-   default announce name, and both entries; no other home's files change; and a
-   second identical run reports it as already set up and writes nothing (D10).
+   --hermes-home <home> --enable-mesh --venv <tmp>/venv` runs piped without
+   `--announce-name`, Then it exits nonzero naming that flag and writes
+   nothing; and When the same run carries `--announce-name MeshProfile`, Then
+   exactly that home gains the D5 resolver's path, that name and both entries,
+   no other home's files change, and a second identical run reports it as
+   already set up and writes nothing (D10, D11).
 7. Given an accepted home with no `RETICULUM_DISPLAY_NAME`, When the
-   announce-name prompt is answered blank, Then the written value is A17 §3's
-   default for that home — `Hermes (<profile>)`, `Hermes for Reticulum` for the
-   default home; When it is answered with a name, Then that string is written
-   verbatim; and When the home already carries a `RETICULUM_DISPLAY_NAME`, Then
-   the prompt shows it and the value is byte-identical afterwards.
+   announce-name prompt is answered blank, Then it asks again and no `.env` is
+   written; When a name is typed, Then that string is written verbatim; When
+   the home already carries a `RETICULUM_DISPLAY_NAME`, Then the prompt shows
+   it and the value is byte-identical afterwards. And no line of `install.sh`
+   assigns `RETICULUM_DISPLAY_NAME` a default, and no run prints a name the
+   operator did not type — the product banner ("Hermes for Reticulum",
+   `install.sh:3` and `:224`) is not a mesh name (D11).
 8. Given a home whose `.env` already sets a `RETICULUM_STORAGE_PATH` naming the
    shared path, When the sweep reaches it, Then the value is never rewritten:
    the rotation notice names the home, the migration steps print, and no other
@@ -1138,7 +1153,8 @@ the profiles, offers the ones without the platform, and asks for an announce nam
 per accepted home. D8 and D9 are the agent's calls needed to make that flow
 testable, recorded where they were made. D10 (`--enable-mesh`, the way back onto
 the mesh for a home the sweep leaves alone) is the operator's ask from the same
-conversation. Build in a fresh session, to the acceptance list above. Citations into
+conversation, and D11 makes the announce name a choice, never a default — no
+installer path can put "Hermes for Reticulum" on the mesh. Build in a fresh session, to the acceptance list above. Citations into
 `tasks.md` from this card are textual anchors (the heading or paragraph quoted
 verbatim), not line numbers: this file is the one every card edits, so a numeric
 coordinate here has a half-life of one merge — A21's Status pins its own to
