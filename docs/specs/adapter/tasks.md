@@ -46,7 +46,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | in-review 2026-11-30: built on `step/A30-retire-bridge`, collected 509; real-base red on the A24 parity drift only |
-| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | a named home's `.env` carries its own scoped storage path without clobbering an existing value; `--check` names homes resolving one path; README/QUICKSTART carry the two-profile section | open, proposed 2026-11-30; D1-D6 ruled 2026-12-01, D7 open |
+| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | a named home's `.env` carries its own scoped storage path without clobbering an existing value; `--check` names homes resolving one path; README/QUICKSTART carry the two-profile section | ruled 2026-12-01 (D1-D7); ready to build |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -894,8 +894,11 @@ half of the identity collision A17's code guard does not cover. Three pieces:
    target `.env` is never overwritten — A21 D-5's "existing user value is left
    alone" convention applies to `.env` verbatim — and a re-run prints what it
    found and left alone. The prompt also takes the display name; it never asks
-   for the allowlist (D2). `install.sh --check` (A21's read-only mode, extended
-   per D6) prints the resolved storage path next to each installed home —
+   for the allowlist (D2). The same answer decides enablement (D7): a declined
+   or piped run leaves `plugins.enabled` without the `reticulum` and
+   `mesh-tool-gate` entries, an accepted one writes them alongside the block.
+   `install.sh --check` (A21's read-only mode, extended per D6) prints the
+   resolved storage path next to each installed home —
    including a home whose `plugins.enabled` lists the platform but which has no
    plugin directory installed, as an informational line at exit 0 — and flags
    two homes resolving the same path.
@@ -967,15 +970,14 @@ setup* that a second profile is a second mesh identity.
   informational, exit 0 — no new warning class. README.md:93's sentence is
   amended with it, framed as an addition to A21 D-4's three report classes.
 
-**Open decision D7 (created by D1):** with D1 as ruled, a declined or piped
-install still leaves the home with the `plugins.enabled` entry A21 D-5 writes —
-so the desktop still reports the platform as enabled and not set up, which is
-the state D1 exists to avoid. Options: (i) the same prompt governs both — a
-declined answer leaves `plugins.enabled` without the reticulum entry; (ii)
-leave A21's enablement untouched and accept the nag until the operator edits
-config; (iii) enable only when a Reticulum block exists. Recommendation: (i),
-one question and one consistent outcome. It amends A21 D-5's config writes and
-needs the operator's ruling.
+- **D7 — the same prompt governs the enablement (i).** A home that declines the
+  block (or is never asked) does not get `reticulum` or `mesh-tool-gate` under
+  `plugins.enabled`, so nothing in that home mentions the platform and the
+  desktop has nothing to report as not set up. It amends A21 D-5's config
+  writes; A21's `approvals.timeout: 900` write stays as ruled, since it is
+  gateway config and not a Reticulum nag. The plugin directories are still
+  copied into every home (A21's install assertions depend on it); the entry is
+  what makes them load.
 
 **Blocked by:** nothing (A21's installer surface shipped as `d2a807b`, PR #18).
 Under D5's CLI or shared-constant option it is also independent of A17, merge
@@ -997,7 +999,10 @@ the live gateway (A21's fence and its `pip install -e` warning, both above).
    TTY, so nothing is written), Then that home's `.env` is absent or
    byte-identical to before, and the run prints the exact lines to add: the
    scoped `RETICULUM_STORAGE_PATH`, the display-name line and the commented
-   allowlist line.
+   allowlist line. `config.yaml` lists neither `reticulum` nor `mesh-tool-gate`
+   under `plugins.enabled` (D7), and an existing `approvals` value is untouched.
+   Then When the same home is installed twice, Then nothing changes between the
+   runs.
 2. Given two existing profiles under one root, each with a `# Reticulum` block
    in its `.env` (accepted prompt or written by hand — D1 means the installer
    will not have written it in a piped run), When `install.sh --check <root>`
@@ -1008,8 +1013,9 @@ the live gateway (A21's fence and its `pip install -e` warning, both above).
    Then that home's `.env` carries the block with `RETICULUM_STORAGE_PATH`
    equal to what the adapter resolves for that home, the display name recorded
    verbatim, and `HERMES_RETICULUM_ALLOWED_USERS` commented out; When the
-   answer is no, Then `.env` is untouched and the run prints the lines instead.
-   No answer path asks for an allowlist (D2).
+   answer is no, Then `.env` is untouched, `plugins.enabled` gains neither the
+   `reticulum` nor the `mesh-tool-gate` entry, and the run prints the lines
+   instead. No answer path asks for an allowlist (D2).
 4. Given a home whose `.env` already sets `RETICULUM_STORAGE_PATH`,
    `RETICULUM_DISPLAY_NAME` or `HERMES_RETICULUM_ALLOWED_USERS`, When the
    installer re-runs, Then each existing value is byte-identical afterwards and
@@ -1031,9 +1037,8 @@ the live gateway (A21's fence and its `pip install -e` warning, both above).
 8. `python3 scripts/security-sweep.py --untracked` clean, and the skill-doc
    pointer added per the standing spec-code-skill rule.
 
-**Status:** open, proposed 2026-11-30 at the peer's request after the
-2026-11-30 incident. **D1-D6 ruled 2026-12-01**; D7 open, and no implementation
-before it is ruled.
+**Status:** ruled 2026-12-01 — D1-D7 all closed by the operator on one day of
+review; build in a fresh session, to the acceptance list above.
 
 ## Card A19: License close-out — exact pins, terms where users meet them
 
@@ -1354,7 +1359,7 @@ the copied `mesh-tool-gate` — a fresh marker beside a stale gate reads green (
 carries a `version` field — but comparing copied-tree versions is A21-adjacent scope;
 this card prints the limitation instead). Sweeping **writes** are out:
 a re-run rewrites the venv the running gateway imports from (`install.sh:114-116`; A19's
-note, `tasks.md:1083-1089`: the checkout venv "is the live adapter's import root, so an
+note in its "State on this box" paragraph, above: the checkout venv "is the live adapter's import root, so an
 `install.sh` re-run here touches the running gateway"), and the documented consequence of
 the restart that follows is in our own docs — "A restart drops the live gateway session
 (in-flight chats end); pick the moment" (`docs/skills/updating-the-adapter.md:71`).
@@ -1368,7 +1373,10 @@ block is *already* parameterised on the config path — `:215` passes `"$HERMES_
 home or a profile install manufactures the default home), nothing more; the `:198-200`
 comment above the heredoc names the old config path literally and should be updated with
 the two lines. Joining the early-exit branches is A6's work, not this card's. A6's prompt stays
-A6's.
+A6's. **Amended 2026-12-01 by A31 D7:** the plugin entries become conditional on
+A31's mesh prompt — a named home that declines (or is never asked) gets neither
+entry, so row 2's "both plugin names in `plugins.enabled`" describes an install
+that accepted. `approvals.timeout: 900` stays unconditional there.
 
 D-6. **Archived bridge unit.** The rendered unit goes to `${HOME}/.config/systemd/user/`
 (`install.sh:378-379`) — the OS home, never a Hermes home — so the live question is what
@@ -1395,7 +1403,7 @@ home — the docs pass disambiguates it, or an operator installs into the root a
 why the profile is still stale.
 Plus one operator caution, lead first with the mutation and second with the restart: a
 re-run while the gateway is live rewrites the venv the live adapter is importing
-(`install.sh:114-116`; A19's fence, `tasks.md:1083-1089`), and the restart that follows ends
+(`install.sh:114-116`; A19's fence, its "State on this box" paragraph, above), and the restart that follows ends
 the live session — "A restart drops the live gateway session (in-flight chats end); pick
 the moment" (`docs/skills/updating-the-adapter.md:71`). Do not assert in the docs what a
 mesh peer sees beyond that: an interrupted turn leaves a fenced session, freed when its
@@ -1422,7 +1430,7 @@ both is order-dependent and tests the wrong mode) — it instead stubs `pip` on 
 the run reaches `:128`'s real `pip install --break-system-packages -e "$SCRIPT_DIR"`.
 Anything about the **default** venv location is read statically from `:22`/`:110`, never
 executed (`pip install -e` into `${SCRIPT_DIR}/venv` is this box's live import root —
-A19's fence, `tasks.md:1083-1089`).
+A19's fence, its "State on this box" paragraph, above).
 
 1. Given a temp root `<tmp>/.hermes/` with `plugins/` already created (so an untouched-directory
    assertion proves something about a directory that existed) and `profiles/p2/config.yaml`
@@ -1841,7 +1849,7 @@ branch; "any nonzero exit is red"; "the node must be reported failed" (refuses t
 added-module case); requiring `-m ambient` on every invocation.
 
 **Candidate sibling findings — not this card.** A22 stays reserved for the interpreter finding
-inside A21's card (`tasks.md:1531`); A23 is the newest landed card, so A25-A29 are free.
+inside A21's card (its "Sibling finding (candidate A22)" paragraph); A23 is the newest landed card, so A25-A29 are free.
 
 - **A25: reconcile the tool table with what the gateway registers.** The 10 `browser_*` names
   A24 fences are no longer registered upstream but still appear in the gateway's hardcoded
