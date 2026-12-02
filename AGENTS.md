@@ -103,6 +103,21 @@ path for a finding that conflicts with a settled decision: `docs/skills/babysit-
 behaves. A plausible mechanism stated as fact before the confirming read is the recurring
 failure mode in this project's history.
 
+**A new test is seen red before the fix is claimed.** `scripts/red-check.sh <node id> --base
+<commit>` proves it in a throwaway worktree: the node runs at HEAD, `src/` is reverted to the
+base you pass, and the outcome is classified. `--base` is required and never inferred, and it
+is a **commit, not a branch ref** — the merge base of the PR (`git merge-base HEAD <pr-base>`)
+or the parent commit a stacked fix sits on — because branch refs move and an inferred base
+reverts work the branch never had. Commit the test before running the helper: the worktree is
+cut at HEAD, so an uncommitted test is not there. Running pytest by hand needs `-m ambient`
+for an `ambient` test (a bare node id is deselected with a count and no reason); the helper
+clears the fence itself, so do not pass the flag to it. Put the raw verdict line in the PR
+body, not a summary of it — `docs/specs/adapter/tasks.md` (card A24) says what each outcome
+means. A diff with nothing under `src/` reports `NOT APPLICABLE`; a fix that also touches a
+path outside `src/` and `tests/` reports `NOT COVERED`, because `src/` is all the helper
+reverts. `tests/` stays at HEAD, so a test that passes only because of a tests/-side change
+is not something the helper can see.
+
 ## Layout
 
 - `src/hermes_reticulum/bridge/` — **not in this tree.** The standalone bridge is on

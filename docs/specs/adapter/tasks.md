@@ -44,7 +44,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
 | A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): code in `dev` — merged 2026-11-27, PR #18, squash `d2a807b`; named-home install, config writes and read-only `--check` shipped |
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
-| A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
+| A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | in-review 2026-12-02 (`step/A24-suite-honesty`, one PR): registered `ambient` marker with `-m "not ambient"` in `addopts` plus `--strict-markers`, `scripts/red-check.sh` with `--self-test`, the AGENTS.md rule; row 1 retired with A30 (its test left with `test_core`'s bridge tests), row 7 re-measured at `acbc6e1` |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | in-review 2026-11-30: built on `step/A30-retire-bridge`, collected 509; real-base red on the A24 parity drift only |
 | A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | ruled 2026-12-01 (D1-D11); ready to build |
 
@@ -1904,9 +1904,45 @@ clone before being written down here:
 
 **Blocked by:** nothing.
 
+**Amended 2026-12-02 at build time** (three amendments touching five rows: row 1 retired;
+3, 4 and 7 re-measured at the current base; 5 re-read):
+
+- **Row 1 retires with A30.** `test_sd_notify_sends_to_socket` lived in `test_core`'s bridge
+  tests; A30 deleted them with the package, so no test in this tree binds a UNIX socket under
+  `tmp_path`, and the row's `tests/test_core.py:269-278` citations are out of range now (the
+  file is 89 lines). The row stays as the record of what was measured at `aee762d`; the
+  `TMPDIR` story is gone rather than fixed, and row 2 now carries the whole environment claim.
+- **Rows 3, 4 and 7 are measured at `acbc6e1`, not at `aee762d`.** A30's deletions moved the
+  base: real-base is `1 failed, 506 passed, 2 skipped` and CI-stub `502 passed, 7 skipped`,
+  509 collected. With the fence in place real-base is `504 passed, 2 skipped, 3 deselected`
+  and stub `502 passed, 4 skipped, 3 deselected`. The card's `1 failed + 2 passed → 3
+  deselected` arithmetic still describes the same three tests; the absolute counts it names
+  do not.
+- **Row 5's coverage rule is read as "outside `src/` and `tests/`"** — agent's call at build
+  time, flagged, one clause from veto. Taken literally ("a diff that also touches anything
+  else"), row 5 and row 6 contradict each other: row 6 requires the test to be committed
+  before the helper runs, and a committed test is a diff outside `src/`, so every real fix
+  would report `NOT COVERED`. Tests are the instrument, not the fix; the helper reverts `src/`
+  and leaves `tests/` at HEAD, which is exactly what the red run needs. Any other path
+  (`docs/`, `install.sh`, `plugins/`, `pyproject.toml`) still reports `NOT COVERED`. The
+  same exemption has an edge the code cannot see: a change under `tests/` (a conftest
+  fixture, a helper the node imports) is not reverted either, so a test that passes only
+  because of a tests/-side change is indistinguishable from a `src/` fix — the verdict is
+  about `src/`, and the caller owns keeping the instrument honest.
+
+  **Two helper holes found in review round 1, both closed here.** A `.pyc` written by the
+  HEAD run survived the revert of tracked files, and CPython validates a cache on
+  (mtime second, size), so a size-neutral fix could run HEAD's bytecode over the base
+  source and report `GREEN WITHOUT THE FIX` — measured 5 of 6 runs on the pre-fix helper,
+  0 of 6 after `PYTHONDONTWRITEBYTECODE=1` plus a `__pycache__` sweep after the revert, and
+  pinned by a same-size pair in `--self-test`. And a node that *skips* at HEAD also exits
+  0, which let a base-side failure be reported as `RED`; the HEAD gate now requires a
+  summary line with a real pass and no skip/xfail/deselect (`DID NOT RUN`, exit 4).
+
 **Acceptance:**
 
-1. Given a `TMPDIR` of 76 characters, When `TMPDIR=<76 chars> pytest tests/test_core.py -q`
+1. **RETIRED by A30 — see the amendment above; no UNIX socket is bound in this tree.**
+   Given a `TMPDIR` of 76 characters, When `TMPDIR=<76 chars> pytest tests/test_core.py -q`
    runs, Then it exits 0 with no skip in that run, and the test still asserts
    `sd_notify("WATCHDOG=1") is True` and that the received payload is `b"WATCHDOG=1"`
    (`tests/test_core.py:276-278`). The socket is a relative name under a changed cwd; an
@@ -1947,7 +1983,7 @@ clone before being written down here:
    | fix adds a new module under `src/` (the test cannot import it without the fix) | `RED`, reported as a collection error, and still `RED` |
    | fix is committed and an untracked copy sits in the main tree | the committed case's verdict, never `GREEN WITHOUT THE FIX` |
    | an unrelated tracked edit sits under `src/` in the main tree | ignored; verdict identical to the clean-tree run |
-   | `scripts/red-check.sh --self-test`, which builds base → parent → fix in a temp dir outside pytest and runs the fix's node twice | `--base <parent commit>` is `RED`; `--base <fork point>` is `GREEN WITHOUT THE FIX`; the pair proves the flag load-bearing, and the self-test names the three commits so a reviewer can rebuild it by hand. PR #20's branch is **not** that fixture: its ref has moved onto the later fix, so both readings report `RED` |
+   | `scripts/red-check.sh --self-test`, which builds base → parent → fix in a temp dir outside pytest and runs the fix's node twice, plus a same-size pair (fix differs from its parent by one character, so a reused `.pyc` would report `GREEN`) | `--base <parent commit>` is `RED`; `--base <fork point>` is `GREEN WITHOUT THE FIX`; the pair proves the flag load-bearing, the same-size pair is `RED`, and the self-test names every commit so a reviewer can rebuild it by hand. PR #20's branch is **not** that fixture: its ref has moved onto the later fix, so both readings report `RED` |
    | `--base` omitted | usage line on stderr, nonzero exit, nothing run |
    | `--base` not an ancestor of `HEAD` | refused, nonzero exit, nothing run |
    | `--base` equal to `HEAD` | refused as vacuous, nonzero exit, nothing run |
@@ -1959,6 +1995,7 @@ clone before being written down here:
    | a base-side collection error that does not name the node's file | `DID NOT RUN`, never `RED` |
    | `src/` reverted and the test passes | `GREEN WITHOUT THE FIX`, exit nonzero |
    | the diff touches a path outside `src/` | `NOT COVERED`, naming the path |
+   | a change under `tests/` (a fixture, a helper the node imports) makes the node pass without `src/` | not detectable: `tests/` stays at HEAD, so the verdict is about `src/` only and the caller owns keeping the instrument honest |
    | `SIGINT` or `SIGTERM` mid-test | a trap prints the leaked worktree path before exiting |
    | `SIGKILL` mid-test | nothing is printed; `git worktree list` shows it and the docs say how to remove it |
 
@@ -1975,7 +2012,15 @@ clone before being written down here:
    parametrized into a second case (then 759/757 passed respectively). `scripts/red-check.sh`
    carries no tests of its own.
 
-**Status:** open, proposed 2026-11-29. Card landing, build not started. Review: round 1
+   **Measured at `acbc6e1` (2026-12-02), where the counts are smaller:** real-base
+   `504 passed, 2 skipped, 3 deselected`, exit 0; CI-stub `502 passed, 4 skipped, 3
+   deselected`, exit 0. The `3 deselected` is the parity class, and the deleted `TMPDIR`
+   test is why the absolute numbers differ from the card's `aee762d` accounting.
+
+**Status:** in-review 2026-12-02 (`step/A24-suite-honesty`). Build complete: registered
+`ambient` marker + `--strict-markers` in `pyproject.toml`, the three parity tests fenced,
+`scripts/red-check.sh` with `--self-test`, and the AGENTS.md rule. Evidence in the card
+amendment above and in `verification.md`. Card landed 2026-11-29; review history: round 1
 NO-GO 3/5 (three blockers), round 2 NO-GO 4/5 (B-1..B-3 RESOLVED, B-4 open on three helper
 cases), round 3 NO-GO 4/5 (every measurement reproduced; B-4 cases a and b RESOLVED, the
 remaining two were clause-level — the HEAD-side gate closed there, the base rule did not),
