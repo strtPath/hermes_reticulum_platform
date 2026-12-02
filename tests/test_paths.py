@@ -21,8 +21,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 from hermes_reticulum.core import paths
 
 REPO = Path(__file__).resolve().parents[1]
@@ -140,7 +138,7 @@ def test_bare_interpreter_runs_the_resolver(tmp_path):
     }
     code = (
         "import hermes_reticulum.core.paths as p;"
-        "print(p.resolve_storage_path(%r))" % str(home)
+        f"print(p.resolve_storage_path({str(home)!r}))"
     )
     proc = subprocess.run(
         [python, "-S", "-c", code], env=env, text=True, capture_output=True

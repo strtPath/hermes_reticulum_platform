@@ -240,7 +240,8 @@ def test_row03_choose_each_declines_p2_repairs_p5(tmp_path):
     p4.mkdir()
     write(
         p4 / "config.yaml",
-        "plugins:\n  enabled:\n    - reticulum\n  disabled:\n    - reticulum\n    - mesh-tool-gate\n",
+        "plugins:\n  enabled:\n    - reticulum\n"
+        "  disabled:\n    - reticulum\n    - mesh-tool-gate\n",
     )
     p5 = root / "profiles" / "p5"
     (p5 / "plugins" / "reticulum").mkdir(parents=True)
@@ -290,8 +291,7 @@ def test_row04_collisions_print_rotate_fresh_and_write_nothing(tmp_path):
     p7.mkdir()
     write(
         p7 / "config.yaml",
-        "platforms:\n  reticulum:\n    storage_path: %s\n    display_name: Seven\n"
-        % shared,
+        f"platforms:\n  reticulum:\n    storage_path: {shared}\n    display_name: Seven\n",
     )
     before = snapshot(root / "profiles")
 
@@ -382,7 +382,10 @@ def test_row06_mode_conflicts_refuse_by_name_and_write_nothing(tmp_path):
         (["--check", "--enable-mesh", "--announce-name", "X"], "--check"),
         (["--global", "--enable-mesh", "--announce-name", "X"], "--global"),
         (["--enable-mesh", "--hermes-home", target, "--venv", home / "venv"], "--announce-name"),
-        (["--announce-name", "X", "--hermes-home", target, "--venv", home / "venv"], "--enable-mesh"),
+        (
+            ["--announce-name", "X", "--hermes-home", target, "--venv", home / "venv"],
+            "--enable-mesh",
+        ),
     ]
     for args, needle in cases:
         proc = run_installer(home, *args)
