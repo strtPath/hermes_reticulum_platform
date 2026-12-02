@@ -6,10 +6,13 @@
 #
 # The run happens in a throwaway worktree cut at HEAD, so the tree you are
 # working in is never touched: an untracked or edited file there cannot turn a
-# red into a green. `src/` is the only path this check can revert, so a diff
-# that reaches outside `src/` and `tests/` reports NOT COVERED. Tests are the
-# instrument rather than the fix: `tests/` rides along at HEAD and is never
-# reverted, which is why the test has to be committed before the check runs.
+# red into a green, and bytecode written by the HEAD run is never reused
+# (PYTHONDONTWRITEBYTECODE plus a cache sweep after the revert). `src/` is the
+# only path this check can revert, so a diff that reaches outside `src/` and
+# `tests/` reports NOT COVERED. Tests are the instrument rather than the fix:
+# `tests/` rides along at HEAD and is never reverted, which is why the test has
+# to be committed before the check runs — and why a tests/-side change that
+# makes the test pass by itself is indistinguishable from a src/ fix.
 #
 # --base is required and never inferred. This repo stacks branches, so every
 # inferred default (merge-base, nearest ancestor branch, origin/dev's tip) is
@@ -51,8 +54,10 @@ usage: scripts/red-check.sh <test node id> --base <commit>
                   e.g. tests/test_core.py::TestACL::test_open_mode
   --base <commit> commit to revert src/ to. Required; never inferred. Use the
                   merge base of your PR, or the parent commit of a stacked fix.
-  --self-test     build a three-commit fixture in a temp dir and prove that
-                  --base <parent> is RED while --base <fork point> is GREEN
+  --self-test     build a three-commit fixture and a same-size pair in a temp
+                  dir: --base <parent> is RED, --base <fork point> is GREEN
+                  WITHOUT THE FIX, and the same-size pair must be RED (a stale
+                  bytecode cache would report it GREEN)
 EOF
     exit "$EXIT_USAGE"
 }
@@ -100,7 +105,21 @@ main_root() {
 
 run_node() {
     local dir=$1 log=$2
-    ( cd "$dir" && "$PY" -m pytest "$NODE" -q -o addopts= -p no:cacheprovider ) >"$log" 2>&1
+    # PYTHONDONTWRITEBYTECODE: a cached .pyc from the HEAD run would survive
+    # the revert of tracked files, and CPython validates a cache on (mtime
+    # second, size) — a size-neutral fix would then run HEAD's bytecode over
+    # the base source and report GREEN WITHOUT THE FIX.
+    ( cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$PY" -m pytest "$NODE" -q -o addopts= -p no:cacheprovider ) >"$log" 2>&1
+}
+
+# A skip or xfail at HEAD also exits 0, which would let a base-side failure be
+# reported as RED; the summary has to show a real pass.
+is_real_pass() {
+    local summary
+    summary=$(grep -E '[0-9]+ (passed|failed|skipped|deselected)' "$1" | tail -1)
+    printf '%s' "$summary" | grep -qE '[0-9]+ passed' || return 1
+    printf '%s' "$summary" | grep -qE 'skipped|xfailed|deselected|failed|error' && return 1
+    return 0
 }
 
 is_collection_error() {
@@ -146,6 +165,28 @@ self_test() {
     printf '%s\n' "--base <fork point> -> exit $rc_fix (want 1, GREEN WITHOUT THE FIX)"
     [ "$rc_parent" -eq "$EXIT_RED" ] || verdict_ok=0
     [ "$rc_fix" -eq "$EXIT_GREEN" ] || verdict_ok=0
+
+    # Same-size pair: the fix differs from its parent by one character, so a
+    # bytecode cache left by the HEAD run would make the base run import HEAD's
+    # bytecode and report GREEN WITHOUT THE FIX (A24 review round 1, B-1).
+    local srepo="$tmp/size" size_base size_fix rc_size
+    mkdir -p "$srepo/src" "$srepo/tests"
+    git -C "$srepo" init -q
+    git -C "$srepo" config user.email "sweep@example.invalid"
+    git -C "$srepo" config user.name "Red Check Self Test"
+    printf 'def value():\n    return 2\n' >"$srepo/src/mod.py"
+    printf 'import sys\nfrom pathlib import Path\n\nsys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n\nfrom src.mod import value\n\n\ndef test_value():\n    assert value() == 1\n' >"$srepo/tests/test_mod.py"
+    git -C "$srepo" add -A
+    git -C "$srepo" commit -qm "size pair base"
+    size_base=$(git -C "$srepo" rev-parse HEAD)
+    printf 'def value():\n    return 1\n' >"$srepo/src/mod.py"
+    git -C "$srepo" commit -qam "size pair fix"
+    size_fix=$(git -C "$srepo" rev-parse HEAD)
+    ( cd "$srepo" && PYTHON="$PY" "$SELF" tests/test_mod.py::test_value --base "$size_base" ) >"$tmp/size.out" 2>&1
+    rc_size=$?
+    printf '%s\n' "size pair: base=$size_base fix=$size_fix"
+    printf '%s\n' "--base <same-size parent> -> exit $rc_size (want 0, RED)"
+    [ "$rc_size" -eq "$EXIT_RED" ] || verdict_ok=0
 
     if [ "$verdict_ok" -eq 0 ]; then
         err "self-test FAILED; output kept under $tmp"
@@ -248,8 +289,14 @@ if [ "$head_rc" -ne 0 ]; then
     sed -n '1,20p' "$WT_PARENT/head.log" >&2
     exit "$EXIT_NORUN"
 fi
+if ! is_real_pass "$WT_PARENT/head.log"; then
+    printf 'DID NOT RUN (not a pass at HEAD): the node did not report a clean pass at HEAD\n'
+    tail -3 "$WT_PARENT/head.log" >&2
+    exit "$EXIT_NORUN"
+fi
 
-if ! ( cd "$WT" && git rm -rq --ignore-unmatch -- src && git checkout "$BASE_SHA" -- src ) >/dev/null 2>&1; then
+if ! ( cd "$WT" && git rm -rq --ignore-unmatch -- src && git checkout "$BASE_SHA" -- src &&
+    find src -name __pycache__ -type d -prune -exec rm -rf {} + ) >/dev/null 2>&1; then
     err "could not restore src/ from $BASE_SHA"
     exit "$EXIT_NORUN"
 fi

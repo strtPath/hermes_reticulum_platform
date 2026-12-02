@@ -31,7 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   now carries a registered `ambient` marker and the default `addopts` deselects it, so
   `pytest tests/` no longer depends on the Hermes build installed on the machine running
   it. Run it with `-m ambient`. No CI job runs it any more; reconciling the tool table
-  with what the gateway actually registers is tracked separately.
+  with what the gateway actually registers is tracked as candidate A25 in
+  `docs/specs/adapter/tasks.md`.
 - **`scripts/red-check.sh` shows a new test red before the fix is claimed.** It runs the
   node at `HEAD` in a throwaway worktree, reverts `src/` to a base commit you pass, and
   classifies the outcome (`RED`, `GREEN WITHOUT THE FIX`, `NOT APPLICABLE`, `NOT COVERED`,

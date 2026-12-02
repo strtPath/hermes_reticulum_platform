@@ -1904,12 +1904,12 @@ clone before being written down here:
 
 **Blocked by:** nothing.
 
-**Amended 2026-12-02 at build time** (two rows changed under this card by the tree):
+**Amended 2026-12-02 at build time** (three rows changed under this card by the tree):
 
 - **Row 1 retires with A30.** `test_sd_notify_sends_to_socket` lived in `test_core`'s bridge
   tests; A30 deleted them with the package, so no test in this tree binds a UNIX socket under
   `tmp_path`, and the row's `tests/test_core.py:269-278` citations are out of range now (the
-  file is 90 lines). The row stays as the record of what was measured at `aee762d`; the
+  file is 89 lines). The row stays as the record of what was measured at `aee762d`; the
   `TMPDIR` story is gone rather than fixed, and row 2 now carries the whole environment claim.
 - **Rows 3, 4 and 7 are measured at `acbc6e1`, not at `aee762d`.** A30's deletions moved the
   base: real-base is `1 failed, 506 passed, 2 skipped` and CI-stub `502 passed, 7 skipped`,
@@ -1923,7 +1923,20 @@ clone before being written down here:
   before the helper runs, and a committed test is a diff outside `src/`, so every real fix
   would report `NOT COVERED`. Tests are the instrument, not the fix; the helper reverts `src/`
   and leaves `tests/` at HEAD, which is exactly what the red run needs. Any other path
-  (`docs/`, `install.sh`, `plugins/`, `pyproject.toml`) still reports `NOT COVERED`.
+  (`docs/`, `install.sh`, `plugins/`, `pyproject.toml`) still reports `NOT COVERED`. The
+  same exemption has an edge the code cannot see: a change under `tests/` (a conftest
+  fixture, a helper the node imports) is not reverted either, so a test that passes only
+  because of a tests/-side change is indistinguishable from a `src/` fix — the verdict is
+  about `src/`, and the caller owns keeping the instrument honest.
+
+  **Two helper holes found in review round 1, both closed here.** A `.pyc` written by the
+  HEAD run survived the revert of tracked files, and CPython validates a cache on
+  (mtime second, size), so a size-neutral fix could run HEAD's bytecode over the base
+  source and report `GREEN WITHOUT THE FIX` — measured 5 of 6 runs on the pre-fix helper,
+  0 of 6 after `PYTHONDONTWRITEBYTECODE=1` plus a `__pycache__` sweep after the revert, and
+  pinned by a same-size pair in `--self-test`. And a node that *skips* at HEAD also exits
+  0, which let a base-side failure be reported as `RED`; the HEAD gate now requires a
+  summary line with a real pass and no skip/xfail/deselect (`DID NOT RUN`, exit 4).
 
 **Acceptance:**
 
