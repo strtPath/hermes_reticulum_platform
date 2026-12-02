@@ -42,10 +42,11 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A18 | `docs/skills/repo-navigation.md` is stale: its code map lists five pre-move paths (`src/hermes_reticulum/{cli,core/*}.py`, now under `bridge/`), says "build cards A1-A10" while tasks.md runs to A17, and still calls `adapter` a live branch (deleted 2026-10-24) | - | every path in the navigation table resolves in-tree; card and branch references match the tree | open, proposed 2026-11-21 (PR #3 review, finding F3) |
 | A19 | License close-out per ADR-0002: pyproject still declares ranges (`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`) where the ADR decided exact pins, and the Reticulum License's field-of-use terms appear nowhere a user actually meets them — README's License section says only "MIT", install.sh never shows them, and the PyPI wheels carry no terms text. Vendoring audit 2026-11-21: zero RNS/LXMF source blobs across every committed path and object — re-runnable as `git log --remotes --name-only --pretty=format:` (paths only) or `git rev-list --objects --remotes`, each piped to the vendoring names grep spelled out in the acceptance list below → 0 — and across every local ref; keep it that way. | - | pins match uv.lock under `uv lock --check` plus a test; suite at the pinned pair with only the two named known reds; README and install.sh state the terms verbatim, test-grepped; both vendoring nets in the acceptance list below (content grep and names grep) stay empty | merged 2026-11-23 (PR #5, squash e75e6b0; senior GO 4/5 round 2, greptile 5/5; card landed 2026-11-21 in PR #4): pins applied as rns==1.6.1 / lxmf==1.3.1, terms in README + install.sh, both vendoring nets empty |
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
-| A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): build not started |
+| A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): code in `dev` — merged 2026-11-27, PR #18, squash `d2a807b`; named-home install, config writes and read-only `--check` shipped |
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | open, proposed 2026-11-29 (D1, D3 ruled; D2 cut to A27) |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | in-review 2026-11-30: built on `step/A30-retire-bridge`, collected 509; real-base red on the A24 parity drift only |
+| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | ruled 2026-12-01 (D1-D11); ready to build |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -860,6 +861,340 @@ runs its own gateway process. Peer also ruled that sharing `rnsd` and the
 interfaces is fine, so the card only has to make the identities distinct.
 Ready to build once the two-profile harness exists.
 
+2026-11-30, live-box evidence: with #20 merged the collision is no longer loud.
+A second profile that resolves the shared default path now re-registers the
+shared destination on reconnect and *wins* — delivery silently moves to its
+router, its empty allowlist deny-calls the first profile's owner, and its
+hourly re-announce renames the contact. Row 3's `IdentityInUse` is the guard
+that would have refused it. Findings:
+`docs/mesh-bridge-findings-2026-11-30-identity-hijack-shared-storage-path.md`.
+The install-time and docs half of the problem split out to Card A31; this card
+stays the code guard and does not wait on A31.
+
+Also recorded, for D1's sake: the incident profile was enabled through its
+`config.yaml` `plugins.enabled` list, and `registration.py`'s display-name gate
+covers *env-only* enablement only — a config-enabled home runs the adapter with
+no display name and announces the package default. D1 intends a deliberate
+one-line opt-in; that path bypasses it. Whether the gate should cover
+config-enablement too is this card's ruling to make.
+
+## Card A31: Per-profile mesh bring-up — installer prompts and operator docs
+
+**Build:** Make a multi-profile box fail-safe at *install and enable time*, the half
+of the identity collision A17's code guard does not cover. Four pieces.
+
+**Sweep root, pinned.** The run's target home resolves as today — `--hermes-home` >
+`HERMES_HOME` > `${HOME}/.hermes` (`install.sh:200-212`). The sweep root is that home's
+Hermes root: when the target's parent is a directory named `profiles` whose *parent*
+passes A21's root predicate (`install.sh:41-47`; the profiles-container refusal at
+`:211-212` already spells this shape), the root is that grandparent; otherwise the root
+is the target home itself. So `install.sh --hermes-home <root>/profiles/p2` sweeps
+`<root>` and its `profiles/*`, and a plain `install.sh` — whose target is `${HOME}/.hermes`
+— sweeps that home and its own `profiles/*`: the default home is both a home and a root,
+and the no-flag run is the invocation most operators actually type. `--check`'s own root
+rule (`install.sh:114`) is unchanged; the installer does not borrow it.
+
+1. `install.sh` — an interactive per-profile sweep. On a TTY, enumerate the root home
+   plus `profiles/*` and classify each home by three orthogonal facts (D8), never by one
+   rolled-up state:
+   - **directory:** `plugins/reticulum/` with a non-empty `venv_path.txt` is the sound
+     install A21's `--check` already defines (a file at `:140-142`, a non-empty one at `:144-150`); the directory
+     without a marker is a *broken* install and is offered a repair;
+   - **listing:** Hermes' loader reads `plugins.enabled` and `plugins.disabled`, and the
+     disable wins when a name is in both (`hermes_cli/plugins_discovery.py:112-113`,
+     `:289-299`) — so "listed in `plugins.disabled`" is the disabled state, and an entry
+     in `enabled` alone is the enabled one;
+   - **setup:** the home's resolved path from the D5 resolver is unique to that home.
+     The default home is exempt, because the default literal is its own.
+
+   Then, per home, exactly one outcome, decided in this order — "offered" means the
+   third, fourth and fifth below and nothing else:
+
+   - **listed in `plugins.disabled` → never touched**, whatever the other two facts say
+     (a disabled home with no directory stays disabled and is not offered); reported with
+     D6's line, `<home>: <resolved path> [not enabled]`, and its route back is
+     `--enable-mesh`, not a routine sweep;
+   - **the resolved path belongs to another home, whatever its directory says** → D4's
+     notice plus the rotate-fresh instruction, and nothing is written. This is checked
+     before the directory facts on purpose: a colliding key with nothing installed is
+     still a key that hands the second home someone else's identity the moment it is
+     installed, so offering it a "full install" would enable the hijack;
+   - broken directory (no `venv_path.txt`) → offer a repair, naming the missing marker;
+   - no directory → offer a full install;
+   - directory sound, enabled, own path, no display name from any source — neither
+     `RETICULUM_DISPLAY_NAME` nor `platforms.reticulum.display_name`, which bridges into
+     `extra` at `registration.py:72` — → offer the name alone; the directory and entries
+     are already sound, and skipping it leaves the node announcing the package default
+     (Card A32 is the runtime half);
+   - directory sound, enabled, own path, named → skip, reported as already set up.
+
+   **The instruction for a collision is rotate-fresh, never copy.** A17's migration steps
+   copy the old storage directory over the new path to carry an address across
+   (a17-spec.md:171-180); applied to the second home of a shared-path pair they copy the
+   shared identity and reproduce the hijack at two paths, which D3 admits the guard
+   cannot see. So a colliding home is told to take a **new** identity, announce its new
+   name, and tell peers the old address is dead, and the summary names the home that keeps
+   the shared identity: the one whose own resolved default equals the shared path,
+   normally the default home.
+
+   A path that arrives through `platforms.reticulum.storage_path` in `config.yaml` is the
+   same collision and cannot be fixed by writing `.env` — `extra` outranks the env reader
+   at `transport.py:308` — so the run says which key to edit instead of writing a value
+   the adapter would ignore.
+
+   The offered homes get one question — all, choose each, or no — and "choose each"
+   walks them one at a time, in the order the question listed them, yes/no per home.
+   Each accepted home receives, inside that home: the plugin directory and marker
+   (A21's install work), a `.env` `# Reticulum` block whose `RETICULUM_STORAGE_PATH`
+   comes from the D5 resolver for *that* home, and a commented
+   `HERMES_RETICULUM_ALLOWED_USERS` (D2), plus both names added to `plugins.enabled`
+   and removed from `plugins.disabled` when they are listed there — without the removal
+   Hermes logs `IN_BOTH_LISTS` — "listed in both plugins.enabled and plugins.disabled —
+   disabled wins" (`plugins_discovery.py:256`, `:289-299`) — and the install would report
+   success while loading
+   nothing. A home the operator declines gets none of it: no directory copy, no block,
+   no entries (D7), and the summary names it as declined; because nothing was installed,
+   a later sweep offers it again instead of reclassifying it as disabled.
+
+   Each accepted home then has to be given an announce name, typed (D11). The prompt
+   shows `Hermes (<profile>)` as a hint only — pressing Enter does not accept it — and
+   no `.env` is written until a name is entered. An existing `RETICULUM_DISPLAY_NAME` is
+   shown and kept, never offered again. No path writes `Hermes for Reticulum`; that
+   string is the product name in the banner (`install.sh:3`, `:224`) and stays there.
+
+   Guard every question on `[[ -t 0 ]]`, not on a failed read: under `set -euo pipefail`
+   (`install.sh:27`) an EOF on `read` exits 1 before any line prints. With no TTY the
+   sweep does not run: the installer does for its target home exactly what it does today
+   (directories, marker, both entries, approvals), writes no `.env` block, prints the
+   block lines, and — when the target is not the default home — prints the exact
+   `--enable-mesh --announce-name <name>` command that finishes the job, and says plainly
+   that until it runs that home resolves the shared default path and announces under the
+   package name (D9). An unattended run must never enable a profile nobody asked
+   about, and must not leave one half-configured in silence.
+
+   `install.sh --check` stays the auditor (A21's read-only mode, extended per D6): it
+   reads each home's `config.yaml`, which `_check_home` does not do today — it keys on
+   the marker alone — and prints `<home>: <resolved path> [enabled|not enabled]`, saying
+   so where two homes resolve one path; an enabled-but-not-installed home stays
+   informational at exit 0. Beside a shared or missing path it prints the one command
+   that fixes it (D10).
+
+2. `install.sh --hermes-home <home> --enable-mesh --announce-name <name>` — the
+   single-home mode (D10). It exists so a home the sweep leaves alone (disabled,
+   declined, or half-installed) can be brought onto the mesh on purpose. It requires
+   `--announce-name` and exits nonzero naming the flag without it (D11); it installs the
+   plugin directory and marker when they are absent, writes that home's own resolved
+   path, that name and both `plugins.enabled` entries, and removes both names from
+   `plugins.disabled`; it reports the resulting state the way `--check` would,
+   so the operator sees "enabled" rather than trusting a success line. It is idempotent:
+   a home that already carries its own unique path, a name and both entries, with neither
+   name in `plugins.disabled`, is reported as already set up and nothing is written. It
+   refuses — nonzero, naming the conflict — when the home's explicit
+   `RETICULUM_STORAGE_PATH` resolves to a path another home resolves, printing D4's
+   rotate-fresh instruction and writing nothing, and it refuses with `--check` (read-only) or
+   `--global` (a pip-install mode, not a per-home one); `--announce-name` without `--enable-mesh` is refused
+   too. With no `--hermes-home` it targets the resolved default home, and it accepts a
+   home outside the sweep root when that home is named explicitly — both benign, because
+   the operator named exactly one home.
+
+3. README/QUICKSTART: a "More than one profile on one machine" section — every profile
+   that enables the platform needs its own storage path, a chosen display name and an
+   allowlist; a worked two-profile example; and a plain statement of what a shared path
+   does (the second registration wins, the first profile's owner is silently deny-called
+   with no rejection, the contact name flaps hourly). This is the operator-facing
+   description of the 2026-11-30 incident, with hashes replaced by placeholders. Item 3
+   also settles QUICKSTART.md:181, which today promises that `install.sh --hermes-home
+   ...` "writes a scoped env with a distinct path" — a promise the installer has never
+   kept. Under D1 the sentence becomes "offers, and writes when you accept", so it is
+   rewritten rather than left as an unconditional claim, and acceptance row 9 pins it.
+   State the limit plainly as well: A31 removes the hijack, not the silence — a profile
+   installed with an empty allowlist still denies every peer and sends no rejection
+   (`adapter.py:489-493`, `:679-684`).
+
+4. QUICKSTART's troubleshooting table gains the enable-a-second-profile checklist next
+   to #20's row (distinct storage path, chosen display name, allowlist before first
+   connect), and `docs/skills/updating-the-adapter.md` gains a pointer to it. The
+   checklist covers the copied-profile case in the operator's words: rename the copied
+   home as well as the announce name, because the installer will not rename a Hermes
+   home for them — and it names `--enable-mesh` as the way back onto the mesh for a home
+   that was copied, parked or switched off. Leave A30's bridge-archived row in the skill
+   alone; it was added deliberately.
+
+**Non-goal, stated so a builder cannot drift into it:** the adapter never creates,
+renames or deletes a Hermes home or profile, and neither does the installer. The
+adapter's only writable surface is the storage directory under the path it resolves
+(`transport.py:432`), where RNS puts the identity and LXMF its ratchets. A profile is
+the operator's object; this card offers to configure one, never to make one.
+
+**Spec basis:** `docs/specs/adapter/spec.md` §16 — "profile-scoped env reads fail closed
+and never fall back to `os.environ` under multiplex" — plus
+`docs/mesh-bridge-findings-2026-11-30-identity-hijack-shared-storage-path.md`. The box
+has proved the failure twice (2026-11-19 loud, 2026-11-30 silent). The docs are not
+silent about the rule — QUICKSTART.md:181 already states it — but they state it about
+behaviour the installer has never had, which is worse than silence: the operator who
+follows them and re-runs the installer gets no path, and learns the truth from a
+user-visible symptom. The installer is the machine that built this incident: it enables
+the platform in a named home (`install.sh:371-430`) and writes no storage path, no
+display name and no allowlist. A11/A17/A21 decided the code shape; nothing tells an
+operator *at setup* that a second profile is a second mesh identity.
+
+**Ruled 2026-12-01 (operator):**
+
+- **D1 — prompt per profile; never enable one silently.** *(Revised by the operator the
+  same day: the first ruling was a single-target prompt; the ruled flow is a sweep over
+  the homes that need it.)* On a TTY the installer offers those homes, one action for all
+  or a yes/no per home; no TTY, no sweep (D9). The reason on record is the operator's: a
+  home that never wanted the mesh must not come out of a routine install carrying a
+  Reticulum block, because the desktop then reports the platform as enabled and not set
+  up.
+- **D2 — commented placeholder; no allowlist prompt.** The destination hash is public;
+  the first allowed destination is usually unknown at install time, and typed input
+  echoes into terminal scrollback.
+- **D3 — `--check` only** for the duplicate check. Runtime detection is A17 row 3's job.
+  The residual goes in the docs without settling it: row 3 is written in-process while
+  a17-spec §2 claims the same flock covers two gateways, and the copied-identity case is
+  invisible to both ("two paths, one identity").
+- **D4 — (a), with the explicit-key rule.** Re-running against an already-colliding
+  profile writes its own path and prints the rotate-fresh instruction, naming any profile whose
+  address moves. An explicit `RETICULUM_STORAGE_PATH` is never rewritten — not even when
+  it names the shared path: there the run prints the rotation notice and the rotate-fresh
+  instruction (a new identity for the colliding home, not a copy of the shared one) and
+  writes nothing. That rule is what keeps D4 and never-overwrite from
+  contradicting each other, and it is what a copied profile hits (its `.env` inherits the
+  source's absolute path).
+- **D5 — one Python resolver, called from the installer.** A stdlib-only
+  `hermes_reticulum/core/paths.py` exposing `resolve_storage_path(home)`, which applies
+  A17 §1's order — `platforms.reticulum.storage_path` in the home's `config.yaml` first,
+  then `RETICULUM_STORAGE_PATH` in its `.env`, then the legacy `RETICULUM_STORAGE`, then
+  `<home>/.reticulum-gateway/storage` (a17-spec.md:67-77) — which is the order
+  `transport.py:307-311` already reads (config's `extra` ahead of the env reader); the installer runs
+  `python3 -m hermes_reticulum.core.paths --home <home>` with
+  `PYTHONPATH=$SCRIPT_DIR/src` and writes what it returns; A17 imports the same function.
+  Not `cli.py`: A30 retired that entry point to a shim that exits 2.
+- **D6 — the path line, exit 0.** `--check` prints a resolved storage path for every
+  installed home, and for an enabled-but-not-installed home as informational, exit 0 — no
+  new warning class. README.md:93's sentence is amended with it, framed as an addition to
+  A21 D-4's report classes.
+- **D7 — a declined home is left exactly as it was.** No directory copy, no block, no
+  entries, no approval write; the summary names it, and the next sweep offers it again.
+  *(Corrected after review: the earlier text had the plugin directories copied into every
+  home, which under D8's own test turned a declined home into a permanently "disabled"
+  one that no later sweep would ever offer.)*
+- **D8 — classify by three facts, never by one state** *(re-specified after review: the
+  first version rolled detection into states and keyed the copy case on the absence of a
+  `.env` key, which misses a copy that inherited its source's absolute path).*
+  *directory* sound / broken / absent; *listing* enabled / disabled / absent; *setup* the
+  resolver's path is unique to this home, with the default home exempt. Disabled is the
+  only *listing* state always left alone (the collision and the set-up skip write nothing
+  either); broken is a repair offer; absent is a full install; a collision is D4's notice
+  and no write.
+- **D9 — a non-interactive run never sweeps** (agent's call, accepted). No TTY means the
+  single-target install A21 ruled, plus the printed block lines and the exact
+  `--enable-mesh` command with its required `--announce-name`; an unattended run must
+  never enable a profile nobody asked about.
+- **D10 — a way back onto the mesh, per home** (the operator's ask): `--enable-mesh`.
+  Its scope is homes with no explicit path, or an explicit path that is already their
+  own; a colliding explicit path is refused with the rotate-fresh instruction rather than written
+  over (D4). It clears `plugins.disabled`, because the loader's deny-list wins and a
+  write to `enabled` alone would leave the plugin off while reporting success.
+- **D11 — the operator chooses the announce name; nothing ships a default** (the
+  operator's rule: "I don't want 'Hermes for Reticulum' everywhere on the mesh"). The
+  installer never writes a display name nobody typed: `Hermes (<profile>)` is a hint,
+  blank re-asks, and `--enable-mesh` without `--announce-name` fails by name. Narrower
+  than A17 §3, whose derived default for a config-enabled home with nothing set is
+  A17's to revisit — Card A32 (PR #26) proposes retiring it at runtime too.
+
+**Blocked by:** nothing for rows 1-9 and 11 (A21's installer surface shipped as
+`d2a807b`, PR #18). Row 10 has one dependency and the card states it rather than denying
+it: that row compares the D5 resolver with the adapter's own chain, and A17 is what makes
+the adapter consult the home instead of the built-in literal (`transport.py:311`), so row
+12 requires A17's resolver. Merge order otherwise free.
+
+**Acceptance:** Each row re-runnable by a second party. **Every installer row** runs
+against a temp `HOME` (never a real one) and passes `--venv <tmp>/venv --no-service`.
+Row 1 and row 5 pipe stdin; rows 2-4 and 6-7 drive a pty (`script -qec`) where a prompt is
+part of the assertion; row 8 is the only `--check` row and names its own root; row 10 runs
+in-process. No row runs against the live gateway (A21's fence and its `pip install -e`
+warning, both above).
+
+1. Given an existing but empty named home — A21 D-1's "deliberately new home", never a
+   nonexistent one, which is refused — When `install.sh --no-service --hermes-home
+   <tmp>/... --venv <tmp>/venv` runs with stdin a pipe (D9), Then the home gets today's
+   install (directory, marker, both `plugins.enabled` entries, `approvals.timeout`), its
+   `.env` is absent or byte-identical, no question appears, and the run prints the three
+   block lines — `RETICULUM_STORAGE_PATH=<resolved path>`, `RETICULUM_DISPLAY_NAME=`,
+   `# HERMES_RETICULUM_ALLOWED_USERS=` — plus `--enable-mesh --announce-name <name>` as
+   part of the printed command, together with the warning that until that command runs the
+   home resolves the shared default path and announces under the package name. And When
+   the same home is installed twice, Then no file's content changes
+   (`diff -r --exclude=venv_path.txt --exclude=__pycache__`).
+2. Given `HOME=<tmp>` where `<tmp>/.hermes` passes A21's root predicate and its root home
+   is sound, enabled and named, plus three profiles — p2 with no plugin, p3 enabled with
+   its own resolved path and display name, p4 listed in `plugins.disabled` with **no
+   plugin directory** — When a plain `install.sh --no-service --venv <tmp>/venv` (no
+   `--hermes-home`) is driven through a pty and the answer is "all", Then the question
+   offers p2 only; p2 gets the directory, the block, both `enabled` entries, no `disabled`
+   entry and a typed name; p3's and p4's `config.yaml` and `.env` are byte-identical
+   afterwards and p4 gains no directory; and the summary separates the root home and p3
+   (already set up) from p4 (disabled).
+3. Given that root plus p5, whose `plugins/reticulum/` has no `venv_path.txt`, When the
+   answer is "choose each", the question lists p2 then p5 (the root home, p3 and p4 are
+   not offered), p2 is answered no and p5 yes, Then p2 has no plugin directory, no `.env`
+   block and neither entry (D7), p5 is repaired with the marker, the block, both entries
+   and a name, p3 and p4 are untouched — p4 still without a directory — and the summary
+   names p2 as declined.
+4. Given a home whose `RETICULUM_STORAGE_PATH` — copied from another home or set by hand —
+   names a directory another home resolves, When the sweep reaches it, Then the rotation
+   notice names both homes, the rotate-fresh instruction prints (new identity, new name,
+   tell peers the old address is dead), the home that keeps the shared identity is named,
+   and nothing in it changes; and Given the same collision arriving through
+   `platforms.reticulum.storage_path` in `config.yaml`, Then the run names that key and
+   writes no `.env` value the adapter would ignore (D4).
+5. Given a home listed in `plugins.disabled` with no directory, When `install.sh
+   --no-service --hermes-home <home> --enable-mesh --announce-name MeshProfile --venv
+   <tmp>/venv` runs piped, Then the home carries its own resolved path, that name, both
+   `enabled` entries and neither name left in `plugins.disabled`, and `HERMES_HOME=<home>
+   hermes plugins list` reports reticulum enabled; and When the same command runs again,
+   Then it reports the home as already set up and writes nothing.
+6. Given the same home, When `--enable-mesh` runs with `--check`, with `--global`, without
+   `--announce-name`, or with `--announce-name` but no `--enable-mesh`, Then each exits
+   nonzero naming the conflict and writes nothing; and When the home's explicit path names
+   another home's directory, Then it exits nonzero with the rotate-fresh instruction
+   instead of writing — the fixture is row 4's home.
+7. Given an accepted home with no `RETICULUM_DISPLAY_NAME`, When the announce-name prompt
+   is answered blank, Then it asks again, the directory and both entries still land
+   (acceptance already happened), and only the `.env` block waits; When a name is typed,
+   Then it is written verbatim; When the home already carries one, Then the prompt shows
+   it and the value is byte-identical. And the only occurrences of "Hermes for Reticulum"
+   in `install.sh` are the banner at `:3` and `:224` (D11).
+8. `--check` prints `<home>: <resolved path> [enabled|not enabled]` for every installed
+   home and for an enabled-but-not-installed home (exit 0, informational), and says so
+   where two homes resolve one path (D6).
+9. README and QUICKSTART carry the "More than one profile on one machine" section as of
+   merge, the worked example uses only placeholder hashes (sweep-clean), QUICKSTART.md:181
+   greps for the offer-and-accept wording, and README.md:93's `--check` sentence greps
+   against row 8's line format.
+10. Given a home with no configured path — the case that actually tests the rule — When
+    `resolve_storage_path(<home>)` and the transport's own chain (`transport.py:307-312`)
+    run in-process under a monkeypatched `HERMES_HOME`, no gateway start, Then they agree,
+    and the value the installer writes (row 1's print or row 5's `--enable-mesh`) equals
+    both; the resolver runs the same way on a bare interpreter (`PYTHONPATH=src python3
+    -S`). Red before A17: the adapter still resolves the literal at `:311`.
+11. `python3 scripts/security-sweep.py --untracked` clean, and the skill-doc pointer added
+    per the standing spec-code-skill rule.
+
+**Status:** ruled 2026-12-01 — D1-D11 closed by the operator: D1 revised by them the same
+day (single-target prompt → per-profile sweep), D7 and D8 re-specified after review to
+match the code (the loader's `plugins.disabled` deny-list, and copies that inherit an
+absolute path), D9's non-sweep rule and D10's scope decided. Each entry records its own
+history rather than being rewritten to look unanimous.
+Build in a fresh session, to the acceptance list above. Citations into `tasks.md` here
+are textual anchors (heading or paragraph quoted verbatim), not line numbers: this file
+is the one every card edits, so a numeric coordinate has a half-life of one merge. A21
+carries three dated amendments from this card — D-2 and D-4 (the interactive write paths:
+single target, sweep, `--enable-mesh`) and D-5 (conditional entries) — so its record
+reads as amended rather than contradicted.
+
 ## Card A19: License close-out — exact pins, terms where users meet them
 
 **Build:** Finish what ADR-0002 decided. `pyproject.toml` declares `rns` and
@@ -1132,6 +1467,13 @@ today's default) is accepted; without this pinning, D-2's own default-home path 
 refused by its own clause.
 
 D-2. **Default stays `${HOME}/.hermes`.** No flag, no env: byte-identical to today.
+**Amended 2026-12-01 by A31 D1/D7/D9:** with no TTY this decision stands
+unchanged — one target, today's writes, no questions. An interactive run instead
+sweeps the homes A31 marks offered (a broken install, a home with no install, or
+an enabled home with no announce name); a collision is A31 D4's notice and no
+write, and a home listed in `plugins.disabled` is never touched. "No flag, no
+env: byte-identical" therefore describes the unattended path, and row 4 below is
+that path once it pins its stdin.
 
 D-3. **One venv, many homes.** Statement-only — like D-8, it constrains design, not a
 row. A home may name a shared venv + `src/`; the per-home artifact is the plugin
@@ -1156,6 +1498,13 @@ root, or a `profiles/.deleted` tombstone) is reported
 not-installed line is the same false green, moved from the write path to the read path.
 Limitations are printed in the check's own output — first: a home installed *outside* any
 root (D-1 permits `--hermes-home <tmp>/alt`) is invisible to `--check` unless named as ROOT.
+**Amended 2026-12-01 by A31 D1/D9/D10:** this decision now governs **three write
+paths** — the non-interactive single-target install, the interactive per-profile
+sweep, and `--enable-mesh` for one named home — and its report classes apply to
+all three. Single-target is the unattended case only; the sweep offers the homes
+A31 D8 finds needing work and installs into each accepted one, while a collision
+is D4's notice and no write. `--enable-mesh` is `--check`'s read-only contract's
+opposite and is refused when combined with `--check`.
 `--check` walks
 `ROOT/plugins/reticulum/venv_path.txt` and every
 `ROOT/profiles/*/plugins/reticulum/venv_path.txt` — dot-directories excluded, since
@@ -1179,7 +1528,7 @@ the copied `mesh-tool-gate` — a fresh marker beside a stale gate reads green (
 carries a `version` field — but comparing copied-tree versions is A21-adjacent scope;
 this card prints the limitation instead). Sweeping **writes** are out:
 a re-run rewrites the venv the running gateway imports from (`install.sh:114-116`; A19's
-note, `tasks.md:911-914`: the checkout venv "is the live adapter's import root, so an
+note in its "State on this box (checked 2026-11-21)" paragraph, above: the checkout venv "is the live adapter's import root, so an
 `install.sh` re-run here touches the running gateway"), and the documented consequence of
 the restart that follows is in our own docs — "A restart drops the live gateway session
 (in-flight chats end); pick the moment" (`docs/skills/updating-the-adapter.md:71`).
@@ -1193,7 +1542,10 @@ block is *already* parameterised on the config path — `:215` passes `"$HERMES_
 home or a profile install manufactures the default home), nothing more; the `:198-200`
 comment above the heredoc names the old config path literally and should be updated with
 the two lines. Joining the early-exit branches is A6's work, not this card's. A6's prompt stays
-A6's.
+A6's. **Amended 2026-12-01 by A31 D7:** the plugin entries become conditional on
+A31's mesh prompt — a named home that declines the offer gets neither entry (a home
+never asked, the no-TTY path, keeps them exactly as this decision writes them), so row 2's "both plugin names in `plugins.enabled`" describes an install
+that accepted. `approvals.timeout: 900` stays unconditional there.
 
 D-6. **Archived bridge unit.** The rendered unit goes to `${HOME}/.config/systemd/user/`
 (`install.sh:378-379`) — the OS home, never a Hermes home — so the live question is what
@@ -1220,7 +1572,7 @@ home — the docs pass disambiguates it, or an operator installs into the root a
 why the profile is still stale.
 Plus one operator caution, lead first with the mutation and second with the restart: a
 re-run while the gateway is live rewrites the venv the live adapter is importing
-(`install.sh:114-116`; A19's fence, `tasks.md:911-914`), and the restart that follows ends
+(`install.sh:114-116`; A19's fence, its "State on this box (checked 2026-11-21)" paragraph, above), and the restart that follows ends
 the live session — "A restart drops the live gateway session (in-flight chats end); pick
 the moment" (`docs/skills/updating-the-adapter.md:71`). Do not assert in the docs what a
 mesh peer sees beyond that: an interrupted turn leaves a fenced session, freed when its
@@ -1247,7 +1599,7 @@ both is order-dependent and tests the wrong mode) — it instead stubs `pip` on 
 the run reaches `:128`'s real `pip install --break-system-packages -e "$SCRIPT_DIR"`.
 Anything about the **default** venv location is read statically from `:22`/`:110`, never
 executed (`pip install -e` into `${SCRIPT_DIR}/venv` is this box's live import root —
-A19's fence, `tasks.md:911-914`).
+A19's fence, its "State on this box (checked 2026-11-21)" paragraph, above).
 
 1. Given a temp root `<tmp>/.hermes/` with `plugins/` already created (so an untouched-directory
    assertion proves something about a directory that existed) and `profiles/p2/config.yaml`
@@ -1271,7 +1623,8 @@ A19's fence, `tasks.md:911-914`).
    top-level key appears, and the exit code is 0 (assert with system `python3`, not the venv's
    PyYAML — per the sibling finding that venv's C extensions can be foreign-ABI).
 4. Given no `--hermes-home` flag and `HERMES_HOME` unset, When the run executes with `HOME` pointed at a temp
-   dir (and `--venv <tmp>/venv --no-service` per the preamble), Then every **home-scoped**
+   dir, stdin a pipe (A31 D9: a TTY here would prompt), and `--venv <tmp>/venv --no-service`
+   per the preamble, Then every **home-scoped**
    write (plugin dirs, markers, `config.yaml`) lands under `<tmp>/.hermes/…` with the same
    file set and content rules as today (D-2 back-compat). The default venv location is a
    **static read** of `:22`/`:110`, never an execution (`python -m venv ${SCRIPT_DIR}/venv`
@@ -1666,7 +2019,7 @@ branch; "any nonzero exit is red"; "the node must be reported failed" (refuses t
 added-module case); requiring `-m ambient` on every invocation.
 
 **Candidate sibling findings — not this card.** A22 stays reserved for the interpreter finding
-inside A21's card (`tasks.md:1361`); A23 is the newest landed card, so A25-A29 are free.
+inside A21's card (its "Sibling finding — not this card (candidate A22)" paragraph); A23 is the newest landed card, so A25-A29 are free.
 
 - **A25: reconcile the tool table with what the gateway registers.** The 10 `browser_*` names
   A24 fences are no longer registered upstream but still appear in the gateway's hardcoded
