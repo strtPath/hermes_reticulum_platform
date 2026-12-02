@@ -419,22 +419,25 @@ class ReticulumTransport:
         the live RNS instance, which is a strict process singleton and cannot
         be re-created without killing the process. No reattach/supervision
         loop: RNS owns reconnect internally (spec section 13)."""
-        if self._started:
-            logger.info("Transport already started (idempotent start)")
-            return
-
         # A previous RNS exit handler in this process (RNS.exit(), or the
         # atexit hook it registers) set Transport._should_run False, and
         # nothing in RNS ever sets it back: every transport loop is gone for
         # the life of the process. owner and ready stay set, so the ownership
         # and readiness guards below would both pass and start() would report
-        # "connected" over a stack that processes nothing.
+        # "connected" over a stack that processes nothing. This has to sit
+        # ahead of the idempotent return: a live adapter whose daemon died
+        # under it is still _started, and a repeat start() would otherwise
+        # return "already started" about dead loops.
         if getattr(RNS.Transport, "_should_run", True) is False:
             raise RuntimeError(
                 "RNS Transport is no longer running in this process: its exit "
                 "handler ran and set Transport._should_run = False, and RNS "
                 "never re-arms it — restart the gateway process to reconnect"
             )
+
+        if self._started:
+            logger.info("Transport already started (idempotent start)")
+            return
 
         # A stop() armed the probe-abort flag; a start() after stop() is a
         # supported sequence and must re-arm probing, or every later
@@ -744,11 +747,11 @@ class ReticulumTransport:
 
         Deliberately does NOT call ``RNS.Transport.exit_handler()``: in a
         process that hosts its own transport daemon (no shared rnsd) that
-        stops the daemon for the rest of the process — ``Transport.ready``
-        goes False and ``Transport._should_run`` False, and nothing in RNS
-        ever re-arms either — so the next ``start()`` would come back as a
-        silent zombie (no jobloop, no inbound workers, no messages) while
-        still reporting "connected". RNS registers its own exit handler with
+        kills the daemon for the rest of the process — ``_should_run`` goes
+        False and nothing in RNS re-arms it, while ``ready`` stays True, so
+        the existing guards would report a zombie as connected — and the next
+        ``start()`` would come back as a silent one (no jobloop, no inbound
+        workers, no messages). RNS registers its own exit handler with
         atexit, so path-table and announce-cache persistence still happens at
         process exit. What this class owns is its delivery destination:
         deregister it so a later ``start()`` cannot collide with its own

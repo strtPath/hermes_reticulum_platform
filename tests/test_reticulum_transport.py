@@ -283,9 +283,7 @@ class _FakeDestination:
                 raise ValueError("Dots can't be used in aspects")
             name = name + "." + aspect
         if identity is not None:
-            hexhash = getattr(identity, "hexhash", None)
-            if isinstance(hexhash, str):
-                name += "." + hexhash
+            name += "." + identity.hexhash
         return name
 
     @staticmethod
@@ -1406,14 +1404,12 @@ class TestLifecycle:
         assert t.reticulum is constructor_instance
         assert t.is_running is True
 
-    def test_transport_left_unstarted_by_an_older_rns_is_started(
-        self, fake_rns, tmp_path
-    ):
-        # RNS < 1.6 does not start the daemon inside Reticulum.__init__; the
-        # guard must still start it, and only report running once it is ready.
-        # The 1.6.1-shaped fake starts it in the constructor, so the pre-1.6
-        # shape is built explicitly here rather than by clearing owner after
-        # the fact.
+    def test_unstarted_transport_is_started(self, fake_rns, tmp_path):
+        # Defensive branch: no released RNS leaves the daemon unstarted after
+        # Reticulum.__init__ (0.9.x through 1.6.1 all call Transport.start
+        # there), so this shape is built explicitly to cover a future RNS
+        # that moves that call out of the constructor. start() must bring the
+        # transport up and only report running once it is ready.
         def older_reticulum(**kwargs):
             return mock.Mock(
                 is_shared_instance=True,
@@ -1509,6 +1505,19 @@ class TestLifecycle:
         with pytest.raises(RuntimeError, match="restart the gateway"):
             t.start()
         assert t.is_running is False
+
+    def test_start_after_an_exit_handler_on_a_started_transport_is_refused(
+        self, fake_rns, tmp_path
+    ):
+        # The gate has to fire on a repeat start too: the adapter is still
+        # _started, so the idempotent early return would otherwise answer
+        # "already started" over dead loops.
+        t = self._make(tmp_path)
+        t.start()
+        assert t.is_running is True
+        fake_rns.Transport.exit_handler()
+        with pytest.raises(RuntimeError, match="restart the gateway"):
+            t.start()
 
     def test_shared_instance_stop_leaves_the_daemon_alone(self, fake_rns, tmp_path):
         # The desktop deployment shape: a client attached to a shared rnsd.
