@@ -884,21 +884,21 @@ config-enablement too is this card's ruling to make.
 of the identity collision A17's code guard does not cover. Four pieces.
 
 **Sweep root, pinned.** The run's target home resolves as today — `--hermes-home` >
-`HERMES_HOME` > `${HOME}/.hermes` (`install.sh:200-212`). The sweep root is that home's
+`HERMES_HOME` > `${HOME}/.hermes` (`install.sh:305-330`). The sweep root is that home's
 Hermes root: when the target's parent is a directory named `profiles` whose *parent*
-passes A21's root predicate (`install.sh:41-47`; the profiles-container refusal at
-`:211-212` already spells this shape), the root is that grandparent; otherwise the root
+passes A21's root predicate (`install.sh:46-53`; the profiles-container refusal at
+`:321-323` already spells this shape), the root is that grandparent; otherwise the root
 is the target home itself. So `install.sh --hermes-home <root>/profiles/p2` sweeps
 `<root>` and its `profiles/*`, and a plain `install.sh` — whose target is `${HOME}/.hermes`
 — sweeps that home and its own `profiles/*`: the default home is both a home and a root,
 and the no-flag run is the invocation most operators actually type. `--check`'s own root
-rule (`install.sh:114`) is unchanged; the installer does not borrow it.
+rule (`install.sh:154`) is unchanged; the installer does not borrow it.
 
 1. `install.sh` — an interactive per-profile sweep. On a TTY, enumerate the root home
    plus `profiles/*` and classify each home by three orthogonal facts (D8), never by one
    rolled-up state:
    - **directory:** `plugins/reticulum/` with a non-empty `venv_path.txt` is the sound
-     install A21's `--check` already defines (a file at `:140-142`, a non-empty one at `:144-150`); the directory
+     install A21's `--check` already defines (a file at `:238-243`, a non-empty one at `:246-252`); the directory
      without a marker is a *broken* install and is offered a repair;
    - **listing:** Hermes' loader reads `plugins.enabled` and `plugins.disabled`, and the
      disable wins when a name is in both (`hermes_cli/plugins_discovery.py:112-113`,
@@ -960,10 +960,10 @@ rule (`install.sh:114`) is unchanged; the installer does not borrow it.
    shows `Hermes (<profile>)` as a hint only — pressing Enter does not accept it — and
    no `.env` is written until a name is entered. An existing `RETICULUM_DISPLAY_NAME` is
    shown and kept, never offered again. No path writes `Hermes for Reticulum`; that
-   string is the product name in the banner (`install.sh:3`, `:224`) and stays there.
+   string is the product name in the banner (`install.sh:3`, `:334`) and stays there.
 
    Guard every question on `[[ -t 0 ]]`, not on a failed read: under `set -euo pipefail`
-   (`install.sh:27`) an EOF on `read` exits 1 before any line prints. With no TTY the
+   (`install.sh:31`) an EOF on `read` exits 1 before any line prints. With no TTY the
    sweep does not run: the installer does for its target home exactly what it does today
    (directories, marker, both entries, approvals), writes no `.env` block, prints the
    block lines, and — when the target is not the default home — prints the exact
@@ -1003,7 +1003,7 @@ rule (`install.sh:114`) is unchanged; the installer does not borrow it.
    does (the second registration wins, the first profile's owner is silently deny-called
    with no rejection, the contact name flaps hourly). This is the operator-facing
    description of the 2026-11-30 incident, with hashes replaced by placeholders. Item 3
-   also settles QUICKSTART.md:181, which today promises that `install.sh --hermes-home
+   also settles QUICKSTART.md:205, which today promises that `install.sh --hermes-home
    ...` "writes a scoped env with a distinct path" — a promise the installer has never
    kept. Under D1 the sentence becomes "offers, and writes when you accept", so it is
    rewritten rather than left as an unconditional claim, and acceptance row 9 pins it.
@@ -1030,11 +1030,11 @@ the operator's object; this card offers to configure one, never to make one.
 and never fall back to `os.environ` under multiplex" — plus
 `docs/mesh-bridge-findings-2026-11-30-identity-hijack-shared-storage-path.md`. The box
 has proved the failure twice (2026-11-19 loud, 2026-11-30 silent). The docs are not
-silent about the rule — QUICKSTART.md:181 already states it — but they state it about
+silent about the rule — QUICKSTART.md:205 already states it — but they state it about
 behaviour the installer has never had, which is worse than silence: the operator who
 follows them and re-runs the installer gets no path, and learns the truth from a
 user-visible symptom. The installer is the machine that built this incident: it enables
-the platform in a named home (`install.sh:371-430`) and writes no storage path, no
+the platform in a named home (`install.sh:489-609`) and writes no storage path, no
 display name and no allowlist. A11/A17/A21 decided the code shape; nothing tells an
 operator *at setup* that a second profile is a second mesh identity.
 
@@ -1171,7 +1171,7 @@ warning, both above).
    home and for an enabled-but-not-installed home (exit 0, informational), and says so
    where two homes resolve one path (D6).
 9. README and QUICKSTART carry the "More than one profile on one machine" section as of
-   merge, the worked example uses only placeholder hashes (sweep-clean), QUICKSTART.md:181
+   merge, the worked example uses only placeholder hashes (sweep-clean), QUICKSTART.md:205
    greps for the offer-and-accept wording, and README.md:93's `--check` sentence greps
    against row 8's line format.
 10. Given a home with no configured path — the case that actually tests the rule — When

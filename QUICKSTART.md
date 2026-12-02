@@ -53,6 +53,29 @@ bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
 
 The flag beats the `HERMES_HOME` env, which beats the default home. A named home that does not exist yet is refused by name — create the profile first, then install. The checkout's `venv/` and `src/` are shared; each home gets its own plugin shim, `venv_path.txt` and config entries. Confirm which homes point at this checkout with the read-only drift report, `bash install.sh --check`. Run installs and `--check` outside live turns: a re-run rewrites the venv the live gateway imports the adapter from, and the restart that follows ends the live session (in-flight chats end).
 
+### More than one profile on one machine
+
+Each Hermes home that enables the platform needs its own storage path, a display name you choose and an allowlist before it first connects. On a TTY, `install.sh` sweeps the root home and its `profiles/*`, classifies each home, and offers the ones that need work — all, choose each, or none. Only the homes you accept get the `# Reticulum` block in their `.env` and the two `plugins.enabled` entries.
+
+A worked two-profile example, with placeholders where the hashes go:
+
+```bash
+bash install.sh                                   # default home: accept the offer, type a name
+bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"   # second profile, same flow
+```
+
+```bash
+# after accepting, each home's .env carries its own values
+RETICULUM_STORAGE_PATH=$HOME/.hermes/profiles/p2/.reticulum-gateway/storage
+RETICULUM_DISPLAY_NAME="Mesh Agent p2"
+HERMES_RETICULUM_ALLOWED_USERS=<lxmf-hash-of-the-client>
+```
+
+A shared storage path is an identity collision, not a convenience: the second registration wins, the first profile's owner is silently deny-called with no rejection, and the contact name flaps hourly as both adapters re-announce. Give the second home a **fresh** identity — a new path, a new name, and tell peers the old address is dead. Never copy the shared storage directory. The installer prints those rotate-fresh steps and names the home that keeps the shared identity. `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` is the way back onto the mesh for a home that was copied, parked or switched off.
+
+The limit: A31 removes the hijack, not the silence. A profile installed with an empty allowlist still denies every peer and sends no rejection.
+
+
 ## 2. Configure the Hermes profile
 
 The adapter runs inside the gateway and reads the **Hermes profile's** environment — never this repository's `.env`. Set in `~/.hermes/.env`:
@@ -177,8 +200,9 @@ If nothing announces, check in order: is `reticulum` in `plugins.enabled`? Is `R
 | Gateway runs an older adapter than the checkout | `venv_path.txt` points at a stale or deleted directory (an old scratch venv keeps working silently) | `install.sh --check`, re-run `install.sh` for the affected home, restart the gateway |
 | First connect dies with `KeyError: Attempt to register an already registered destination.` (host with no shared `rnsd`) | RNS >= 1.6 starts the transport daemon inside `RNS.Reticulum()`; the adapter's extra `Transport.start()` re-registered the daemon's internal destinations | Upgrade to a build with the owner guard (PR #28). Workaround until then: run `rnsd` and let the adapter attach to the shared instance |
 | Reconnect loop with escalating backoff after a partially failed connect | The first attempt left the delivery destination registered on the reused RNS instance; every retry collided on re-registering it | Same fix as above: stale registrations are now deregistered before re-registering |
+| Enabling a second profile on the same host | The home has no storage path, no announce name, or no allowlist yet | Checklist before the first connect: a distinct `RETICULUM_STORAGE_PATH`, a display name you chose, and `HERMES_RETICULUM_ALLOWED_USERS`. `install.sh --hermes-home <home>` offers the `.env` block and writes it when you accept; `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` brings a copied, parked or switched-off home back onto the mesh. Rename the copied home as well as the announce name — the installer will not rename a Hermes home for you |
 | `RETICULUM_REQUIRE_SHARED_INSTANCE=1` but nothing connects | No `rnsd` actually running on that machine — the platform refuses to build its own stack | Unset the var (embedded mode starts its own stack), or start `rnsd` first |
-| Second Hermes profile on the same host never announces, or steals the first one's identity | Profiles shared one `RETICULUM_STORAGE_PATH` (same identity/destination) or had no per-profile storage | Give each profile its own storage: `install.sh --hermes-home ~/.hermes/profiles/<name>` writes a scoped env with a distinct path; never reuse one storage dir across profiles |
+| Second Hermes profile on the same host never announces, or steals the first one's identity | Profiles shared one `RETICULUM_STORAGE_PATH` (same identity/destination) or had no per-profile storage | Give each profile its own storage: `install.sh --hermes-home ~/.hermes/profiles/<name>` offers a scoped `.env` block with a distinct path and writes it when you accept; never reuse one storage dir across profiles. If two homes already resolve one path, give the second a fresh identity — do not copy the shared directory — and tell peers the old address is dead |
 
 ## Next steps
 

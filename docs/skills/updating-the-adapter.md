@@ -65,6 +65,17 @@ The asymmetry to remember: `reticulum` is a shim pointing at the checkout, while
 `mesh-tool-gate` is a real copied directory. A branch that touches the gate without a
 re-copy leaves the gateway loading the stale copy.
 
+## A second profile on the same box
+
+A profile is its own Hermes home and therefore its own mesh identity. The
+enable-a-second-profile checklist lives in `QUICKSTART.md`'s Common issues table
+("Enabling a second profile on the same host"): a distinct storage path, a display name
+you chose, and an allowlist before the first connect. `install.sh` offers those writes
+for a home you accept, and `install.sh --hermes-home <home> --enable-mesh
+--announce-name "<name>"` is the way back for a copied, parked or switched-off home.
+The two-profile operator explanation is in `README.md`, "More than one profile on one
+machine".
+
 ## Restart and verify
 
 If the update needs a venv sync or a re-copy, note that the `install.sh` re-run

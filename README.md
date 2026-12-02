@@ -90,7 +90,42 @@ bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
 
 Precedence is `--hermes-home` flag > `HERMES_HOME` env > default home. The checkout's `venv/` and `src/` are shared across homes; each install writes that home's plugin shims, `venv_path.txt`, `mesh-tool-gate` copy and `plugins.enabled` entries. A named home that does not exist is refused by name (a typo'd home would bless a green install no gateway ever reads); the default home is still created when missing.
 
-`bash install.sh --check [ROOT]` is a read-only drift report: it lists every installed home under a root (default `$HERMES_HOME` if set, else `$HOME/.hermes`, including its `profiles/`) and flags markers whose roots no longer exist or are empty. It never writes; run it after every install to confirm which homes point at this checkout.
+`bash install.sh --check [ROOT]` is a read-only drift report: it lists every installed home under a root (default `$HERMES_HOME` if set, else `$HOME/.hermes`, including its `profiles/`) and flags markers whose roots no longer exist or are empty. Each home's line reads `<home>: <resolved storage path> [enabled|not enabled]`; an enabled-but-not-installed home is informational at exit 0, and the report says where two homes resolve one path. It never writes; run it after every install to confirm which homes point at this checkout.
+
+### More than one profile on one machine
+
+Every Hermes home that enables the Reticulum platform is its own mesh identity. Three things have to be true for each one:
+
+- its own storage path (`RETICULUM_STORAGE_PATH`, defaulting to `<home>/.reticulum-gateway/storage`);
+- a display name you choose (`RETICULUM_DISPLAY_NAME`) — the installer never assumes one;
+- an allowlist before its first connect (`HERMES_RETICULUM_ALLOWED_USERS`).
+
+A worked two-profile example, with placeholders where the hashes go:
+
+```bash
+# default home: accept the sweep's offer, type a name when asked
+bash install.sh
+
+# second profile: same install, its own home
+bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
+```
+
+On a TTY, `install.sh` enumerates the sweep root — the target home, or the root above `profiles/` when the target is a profile — plus its `profiles/*`. It classifies each home by three separate facts: the plugin directory (`plugins/reticulum/` with a non-empty `venv_path.txt`), the `plugins.enabled`/`plugins.disabled` listing (a name in `disabled` wins), and the storage path the D5 resolver returns. Homes that need work are offered once: all, choose each, or none. An accepted home gets the plugin directory, a `# Reticulum` block in its own `.env` with its resolved path, and both names added to `plugins.enabled` and removed from `plugins.disabled`. A declined or disabled home gets none of it and is named in the summary. `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` is the way back onto the mesh for a home that was copied, parked or switched off.
+
+```bash
+# in each home's .env, after accepting the offer
+RETICULUM_STORAGE_PATH=$HOME/.hermes/profiles/p2/.reticulum-gateway/storage
+RETICULUM_DISPLAY_NAME="Mesh Agent p2"
+HERMES_RETICULUM_ALLOWED_USERS=<lxmf-hash-of-the-client>
+```
+
+What a shared storage path does is not a duplicate-contact cosmetic: the second registration wins, the first profile's owner is silently deny-called with no rejection, and the contact name flaps hourly as the two adapters re-announce. If two homes resolve one path, the second one takes a **fresh** identity — a new path, a new name, and a note to peers that the old address is dead. Never copy the shared storage directory: that reproduces the same identity at two paths, which the runtime guard cannot see. The installer prints those rotate-fresh steps and names the home that keeps the shared identity.
+
+Two limits worth stating:
+
+- A31 removes the hijack, not the silence. A profile installed with an empty allowlist still denies every peer and sends no rejection (`adapter.py:489-493`, `:679-684`).
+- The installer never creates, renames or deletes a Hermes home. A copied profile keeps its home name; rename the copied home as well as the announce name if that is what you meant.
+
 
 Operator caution: a re-run rewrites the venv the live gateway is importing the adapter from (`install.sh` runs `pip install -e` into the repo venv), so run installs and `--check` outside live turns; the gateway restart that follows ends the live session — in-flight chats end, pick the moment. There is no systemd unit any more: the one `install.sh --service` used to install started the archived bridge, so the flag is accepted and does nothing.
 
