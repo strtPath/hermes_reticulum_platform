@@ -70,3 +70,12 @@ select = ["E", "F", "W", "I", "N", "UP"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# Card A24: this check compares our table with the operator's installed Hermes
+# build, so its verdict depends on the host, not on this repository. It is an
+# on-demand check: `-m ambient` runs it, and the CLI -m overrides this addopts
+# expression. No CI job runs it any more; candidate A25 owns reconciling the
+# table with what the gateway registers.
+addopts = "--strict-markers -m \"not ambient\""
+markers = [
+    "ambient: needs the operator's installed Hermes gateway; run with -m ambient",
+]

@@ -14,6 +14,8 @@ import sys
 import unittest
 from unittest import mock
 
+import pytest
+
 # Ensure project src is importable
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../src"))
 
@@ -119,6 +121,7 @@ class TestTableShape(unittest.TestCase):
             )
 
 
+@pytest.mark.ambient
 class TestParityWithInstalledGateway(unittest.TestCase):
     """Drift check: our table must agree with the Hermes actually installed.
 

@@ -26,6 +26,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   table has a decided future consumer. `main` still carries the bridge until
   the next release round, which takes this change.
 
+### Changed
+- **The gateway-parity test is an on-demand check.** `TestParityWithInstalledGateway`
+  now carries a registered `ambient` marker and the default `addopts` deselects it, so
+  `pytest tests/` no longer depends on the Hermes build installed on the machine running
+  it. Run it with `-m ambient`. No CI job runs it any more; reconciling the tool table
+  with what the gateway actually registers is tracked separately.
+- **`scripts/red-check.sh` shows a new test red before the fix is claimed.** It runs the
+  node at `HEAD` in a throwaway worktree, reverts `src/` to a base commit you pass, and
+  classifies the outcome (`RED`, `GREEN WITHOUT THE FIX`, `NOT APPLICABLE`, `NOT COVERED`,
+  `DID NOT RUN`); `--self-test` builds its own three-commit fixture. `AGENTS.md` now
+  requires the red run, with the base named as a commit.
+
 ### Fixed
 - **Embedded (no shared `rnsd`) hosts can actually connect.** RNS >= 1.6
   starts the transport daemon inside `RNS.Reticulum()` itself, so the
