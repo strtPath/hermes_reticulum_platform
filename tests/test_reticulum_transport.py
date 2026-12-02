@@ -9,6 +9,7 @@ real announces, real shared-instance behaviour — all need a live mesh.
 """
 
 import hashlib
+import logging
 import math
 import os
 import sys
@@ -259,15 +260,30 @@ class _FakeDestination:
         self.direction = direction
         self.type = destination_type
         self.app_name = app_name
-        self.hash = self.hash(identity, app_name, *aspects)
+        # Destination.__init__ assigns this attribute over the class method of
+        # the same name (`self.hash = Destination.hash(...)`), so the class
+        # reference is the faithful form and no self-call is involved.
+        self.hash = _FakeDestination.hash(identity, app_name, *aspects)  # type: ignore[assignment]
         self.display_name = None
 
     @staticmethod
-    def expand_name(expansion_context, app_name, *aspects):
-        # Mirror RNS/Destination.expand_name: "/app/aspect1/aspect2"...
-        name = "/" + (app_name or "")
+    def expand_name(identity, app_name, *aspects):
+        """Mirror RNS/Destination.expand_name (Destination.py:98-112).
+
+        Components join with "." and a dot in the app name or any aspect
+        raises ValueError. The library rejects those names, so a fake that
+        silently accepted them would let a test pass against a shape RNS
+        never builds.
+        """
+        if "." in app_name:
+            raise ValueError("Dots can't be used in app names")
+        name = app_name
         for aspect in aspects:
-            name = name + "/" + aspect
+            if "." in aspect:
+                raise ValueError("Dots can't be used in aspects")
+            name = name + "." + aspect
+        if identity is not None:
+            name += "." + identity.hexhash
         return name
 
     @staticmethod
@@ -362,6 +378,10 @@ class _FakeTransport:
     """
 
     _is_fake = True
+    # RNS keeps the loop flag on the class (Transport.py:423) and
+    # exit_handler clears it; the instance attribute set below reads back
+    # through the module alias exactly as the adapter's getattr does.
+    _should_run = True
 
     def __init__(self):
         self.started_with = None
@@ -370,7 +390,11 @@ class _FakeTransport:
         self.owner = None
         self.ready = False
         self.destinations = []
-        self.destinations_lock = threading.RLock()
+        # RNS Transport.py:288 is a plain Lock: the sweep must only hold it to
+        # read the registry and deregister outside it. A reentrant lock here
+        # would let an edit that deregisters inside the block pass the suite
+        # and deadlock against the real library.
+        self.destinations_lock = threading.Lock()
         self.has_path = mock.Mock(return_value=False)
         self.hops_to = mock.Mock(return_value=128)
         self.request_path = mock.Mock(return_value=None)
@@ -386,7 +410,9 @@ class _FakeTransport:
         self.exit_calls += 1
         # Mirror RNS: exit_handler sets Transport._should_run = False and
         # nothing ever sets it back — the loops stop for the life of the
-        # process. That is the zombie stop() must not create.
+        # process. That is the zombie stop() must not create, and what start()
+        # must refuse to report connected over.
+        self._should_run = False
         FakeTransportHolder.exit_calls += 1
 
     def deregister_destination(self, destination):
@@ -438,6 +464,11 @@ def fake_rns(monkeypatch):
             internal_identity=mock.Mock(return_value=None),
         )
         singleton["instance"] = instance
+        # RNS 1.6.1 calls Transport.start(self) unconditionally inside
+        # Reticulum.__init__ (Reticulum.py:404), for a shared-instance client
+        # as much as an embedded one. Model that here so every lifecycle test
+        # runs against the pinned shape instead of a hand-pre-set owner.
+        fake_rns_mod.Transport.start(instance)
         return instance
 
     fake_rns_mod.Reticulum = mock.Mock(side_effect=_make_ret)
@@ -1225,6 +1256,52 @@ class TestPropagationPolicy:
 # ── start/stop lifecycle with stubs ───────────────────────────────────
 
 
+class TestFakeFidelity:
+    """A23 row 3: the fakes carry the pinned RNS 1.6.1 shapes.
+
+    These assert the *fakes*, not the adapter. A fake that is easier to drive
+    than the library (a reentrant lock, "/"-joined names, a constructor that
+    leaves the daemon unstarted) lets every lifecycle test pass against a
+    shape the pinned install never produces.
+    """
+
+    def test_destinations_lock_is_not_reentrant(self):
+        fake = _FakeTransport()
+        # RNS Transport.py:288 is `destinations_lock = Lock()`; a reentrant
+        # lock would let a deregistration moved inside the block pass here and
+        # deadlock in RNS.
+        assert type(fake.destinations_lock) is type(threading.Lock())
+        assert not isinstance(fake.destinations_lock, type(threading.RLock()))
+
+    def test_expand_name_joins_with_dots(self):
+        assert (
+            _FakeDestination.expand_name(None, "lxmf", "delivery")
+            == "lxmf.delivery"
+        )
+        assert (
+            _FakeDestination.expand_name(None, "lxmf", "delivery", "path")
+            == "lxmf.delivery.path"
+        )
+
+    def test_expand_name_rejects_a_dot_in_the_app_name(self):
+        with pytest.raises(ValueError, match="app names"):
+            _FakeDestination.expand_name(None, "lx.mf", "delivery")
+
+    def test_expand_name_rejects_a_dot_in_an_aspect(self):
+        with pytest.raises(ValueError, match="aspects"):
+            _FakeDestination.expand_name(None, "lxmf", "del.ivery")
+
+    def test_reticulum_constructor_starts_the_transport(self, fake_rns):
+        # RNS 1.6.1 Reticulum.py:404 calls RNS.Transport.start(self) inside the
+        # constructor, unconditionally — including for a shared-instance
+        # client. The fake must produce that shape, not leave owner unset for
+        # a test to pre-set.
+        instance = fake_rns.Reticulum()
+        assert fake_rns.Transport.start_calls == 1
+        assert fake_rns.Transport.owner is instance
+        assert fake_rns.Transport.ready is True
+
+
 class TestLifecycle:
     def _make(self, tmp_path):
         return transport_module.ReticulumTransport(
@@ -1327,11 +1404,22 @@ class TestLifecycle:
         assert t.reticulum is constructor_instance
         assert t.is_running is True
 
-    def test_embedded_start_without_owner_starts_transport(
-        self, fake_rns, tmp_path
-    ):
-        # Nobody started the daemon (older RNS, or a fresh instance): the
-        # adapter must start it, and only report running once it is ready.
+    def test_unstarted_transport_is_started(self, fake_rns, tmp_path):
+        # Defensive branch: no released RNS leaves the daemon unstarted after
+        # Reticulum.__init__ (0.9.x through 1.6.1 all call Transport.start
+        # there), so this shape is built explicitly to cover a future RNS
+        # that moves that call out of the constructor. start() must bring the
+        # transport up and only report running once it is ready.
+        def older_reticulum(**kwargs):
+            return mock.Mock(
+                is_shared_instance=True,
+                is_connected_to_shared_instance=False,
+                is_standalone_instance=False,
+                internal_identity=mock.Mock(return_value=None),
+            )
+
+        fake_rns.Reticulum = mock.Mock(side_effect=older_reticulum)
+        fake_rns.Reticulum.get_instance = lambda: None
         t = self._make(tmp_path)
         t.start()
         assert fake_rns.Transport.start_calls == 1
@@ -1405,6 +1493,90 @@ class TestLifecycle:
         assert rebuilt.is_running is True
         assert rebuilt.destination.hash == stale.hash
         assert rebuilt.destination in fake_rns.Transport.destinations
+
+    def test_start_after_an_exit_handler_ran_is_refused(self, fake_rns, tmp_path):
+        # RNS.Transport.exit_handler() (Transport.py:4978-4984) sets
+        # _should_run False, and nothing in RNS ever sets it back. It leaves
+        # owner and ready set, so a later start() passes both pre-existing
+        # guards and reports "connected" over a stack whose loops are dead.
+        # The remedy is a process restart, and the message must say so.
+        t = self._make(tmp_path)
+        fake_rns.Transport.exit_handler()
+        with pytest.raises(RuntimeError, match="restart the gateway"):
+            t.start()
+        assert t.is_running is False
+
+    def test_start_after_an_exit_handler_on_a_started_transport_is_refused(
+        self, fake_rns, tmp_path
+    ):
+        # The gate has to fire on a repeat start too: the adapter is still
+        # _started, so the idempotent early return would otherwise answer
+        # "already started" over dead loops.
+        t = self._make(tmp_path)
+        t.start()
+        assert t.is_running is True
+        fake_rns.Transport.exit_handler()
+        with pytest.raises(RuntimeError, match="restart the gateway"):
+            t.start()
+
+    def test_shared_instance_stop_leaves_the_daemon_alone(self, fake_rns, tmp_path):
+        # The desktop deployment shape: a client attached to a shared rnsd.
+        # stop() may deregister our own delivery destination and nothing else —
+        # it must never fire the exit handler (which would kill this process's
+        # transport loops for good) and must leave owner/ready untouched.
+        shared = mock.Mock(
+            is_shared_instance=True,
+            is_connected_to_shared_instance=True,
+            is_standalone_instance=False,
+            internal_identity=mock.Mock(return_value=None),
+        )
+        fake_rns.Reticulum.get_instance = lambda: shared
+        # RNS 1.6.1 runs Transport.start(self) inside Reticulum.__init__ even
+        # for a shared-instance client, so the local transport is already
+        # owned and ready before the adapter starts.
+        fake_rns.Transport.start(shared)
+        owner_before = fake_rns.Transport.owner
+        foreign = mock.Mock(hash=b"\x99" * 16)
+        fake_rns.Transport.destinations.append(foreign)
+
+        t = self._make(tmp_path)
+        t.start()
+        own = t.destination
+        assert own in fake_rns.Transport.destinations
+
+        t.stop()
+        assert fake_rns.Transport.exit_calls == 0
+        assert own not in fake_rns.Transport.destinations
+        assert foreign in fake_rns.Transport.destinations
+        assert fake_rns.Transport.owner is owner_before
+        assert fake_rns.Transport.ready is True
+
+        t.start()
+        assert t.is_running is True
+        assert t.destination in fake_rns.Transport.destinations
+        assert fake_rns.Transport.start_calls == 1  # daemon never restarted
+        assert fake_rns.Transport.owner is owner_before
+        assert fake_rns.Transport.exit_calls == 0
+
+    def test_stale_destination_warning_names_the_storage_path(
+        self, fake_rns, tmp_path, caplog
+    ):
+        # On a multi-profile host every profile's sweep lands in one gateway
+        # log; without the storage path the swept registration cannot be
+        # attributed to a profile.
+        first = self._make(tmp_path)
+        first.start()
+        rebuilt = self._make(tmp_path)
+        with caplog.at_level(logging.WARNING):
+            rebuilt.start()
+        swept = [
+            record
+            for record in caplog.records
+            if "Deregistering stale delivery destination"
+            in record.getMessage()
+        ]
+        assert len(swept) == 1
+        assert str(rebuilt.storage_path) in swept[0].getMessage()
 
 
 # ── Corrupt ratchet quarantine ────────────────────────────────────────

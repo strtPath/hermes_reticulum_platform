@@ -43,7 +43,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A19 | License close-out per ADR-0002: pyproject still declares ranges (`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`) where the ADR decided exact pins, and the Reticulum License's field-of-use terms appear nowhere a user actually meets them — README's License section says only "MIT", install.sh never shows them, and the PyPI wheels carry no terms text. Vendoring audit 2026-11-21: zero RNS/LXMF source blobs across every committed path and object — re-runnable as `git log --remotes --name-only --pretty=format:` (paths only) or `git rev-list --objects --remotes`, each piped to the vendoring names grep spelled out in the acceptance list below → 0 — and across every local ref; keep it that way. | - | pins match uv.lock under `uv lock --check` plus a test; suite at the pinned pair with only the two named known reds; README and install.sh state the terms verbatim, test-grepped; both vendoring nets in the acceptance list below (content grep and names grep) stay empty | merged 2026-11-23 (PR #5, squash e75e6b0; senior GO 4/5 round 2, greptile 5/5; card landed 2026-11-21 in PR #4): pins applied as rns==1.6.1 / lxmf==1.3.1, terms in README + install.sh, both vendoring nets empty |
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
 | A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): code in `dev` — merged 2026-11-27, PR #18, squash `d2a807b`; named-home install, config writes and read-only `--check` shipped |
-| A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | open, proposed 2026-11-29 |
+| A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | in-review 2026-12-02: built on `step/A23-transport-lifecycle` off dev@`acbc6e1`, rebased onto the A24 merge; collected 518 (509 + 9 new); real-base 513 passed / 2 skipped / 3 deselected, CI-stub 511 / 4 / 3; review round 1 GO 4/5, its five applicable items folded |
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | in-review 2026-12-02 (`step/A24-suite-honesty`, one PR): registered `ambient` marker with `-m "not ambient"` in `addopts` plus `--strict-markers`, `scripts/red-check.sh` with `--self-test`, the AGENTS.md rule; row 1 retired with A30 (its test left with `test_core`'s bridge tests), row 7 re-measured at `acbc6e1` |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | in-review 2026-11-30: built on `step/A30-retire-bridge`, collected 509; real-base red on the A24 parity drift only |
 | A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | ruled 2026-12-01 (D1-D11); ready to build |
@@ -1779,8 +1779,8 @@ commit `be69bd0` on dev.
 
 1. Given `Transport._should_run` is False (an exit handler ran in this
    process), When `start()` runs, Then it raises and names the restart remedy,
-   and the message is pinned by a test. Red at `be69bd0`, where `start()`
-   reports connected.
+   and the message is pinned by a test. Red at the card base `acbc6e1`
+   (measured), where `start()` reports connected.
 2. Given a shared-instance client (`is_connected_to_shared_instance` True),
    When the adapter stops and starts again, Then `stop()` deregisters only its
    own delivery destination, never calls `Transport.exit_handler`, and the
@@ -1788,18 +1788,37 @@ commit `be69bd0` on dev.
 3. Given the test fakes, Then `destinations_lock` is a non-reentrant lock,
    `expand_name` joins with `"."` and raises on a dotted app name or aspect
    (mirroring `Destination.py:98-112`), and the fake `Reticulum` constructor
-   calls `Transport.start`, so the lifecycle tests run against the 1.6.1 shape
-   by construction rather than by pre-setting `owner`.
+   calls `Transport.start`, so every test that drives the constructor path runs
+   against the 1.6.1 shape by construction; the tests that deliberately pre-set
+   `owner` (foreign owner, half-started, reuse) are the stated exceptions.
 4. Given an isolated storage path, Then the stale-destination warning names it
    (asserted on the log record), so a multi-profile host can attribute a sweep.
 5. Nit batch: QUICKSTART's "(this PR)" reference is replaced with the PR
    number that carries the fix, and the fake's `self.hash = self.hash(...)`
    is renamed so it stops reading as self-assignment.
-6. Full suite unchanged from `be69bd0` (734 passed, 4 skipped, the known
-   `test_tool_emoji` parity drift) except for the new tests.
+6. Full suite unchanged from the card base `acbc6e1` except for the new tests.
+   Base re-measured at `acbc6e1`: 509 collected — real-base 506 passed, 2
+   skipped, 1 failed (the known `test_tool_emoji` parity drift); CI-stub 502
+   passed, 7 skipped. The figure this row originally carried (734 passed, 4
+   skipped, 1 failed — the parity drift — at `be69bd0`, 739 collected) was
+   pre-A30: A30 deleted the archived bridge and eleven test files from `dev`.
 
-**Status:** open, proposed 2026-11-29, from PR #20 senior round 2 (GO 4/5).
-Build not started.
+**Status:** in-review 2026-12-02 — branch `step/A23-transport-lifecycle` off
+dev@`acbc6e1`, PR #28 into `dev`. All six rows closed: rows 1-4 built, row 5's
+rename done and `QUICKSTART.md:178` now names PR #28, row 6 re-measured at
+`acbc6e1`. Review round 1 returned GO 4/5 with seven items: six applied here
+(the `_should_run` gate moved ahead of the idempotent return plus a repeat-start
+test, the version claim in the renamed test corrected, the post-A24 stub count,
+`stop()`'s `ready` docstring, the flake record and the red-before method) and the
+seventh the optional separate card for the same version story in the CHANGELOG.
+Collected 518 = base 509 + 9 new tests in `tests/test_reticulum_transport.py`
+(`TestFakeFidelity` 5, `TestLifecycle` 4);
+`test_embedded_start_without_owner_starts_transport` is renamed
+`test_unstarted_transport_is_started`, because no released RNS (0.9.4 through
+1.6.1) leaves the daemon unstarted after the constructor. Suite at this head,
+rebased onto the A24 merge: real-base 513 passed / 2 skipped / 3 deselected, no
+failures, CI-stub 511 passed / 4 skipped / 3 deselected. Row 6's 734 figure was
+re-measured, see the row.
 
 ## Card A24: the default suite is green on any box, and a new test is seen red first
 
