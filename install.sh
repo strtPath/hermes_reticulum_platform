@@ -937,6 +937,9 @@ _run_sweep() {
             i=$((i + 1))
             continue
         fi
+        if [[ -n "$display" ]]; then
+            echo "  Announce name for $home: $display (existing, kept)"
+        fi
         _write_env_block "$home" "$this_path" "$name" "$cfgpath" no
         echo "  ✓ $home: $this_path [enabled] - announce name: $name"
         enabled_now+=("$home")

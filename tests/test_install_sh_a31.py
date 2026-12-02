@@ -441,7 +441,7 @@ def test_row07_blank_name_reasks_and_existing_name_is_kept(tmp_path):
         encoding="utf-8"
     )
     assert (p8 / ".env").read_bytes() == p8_env_before
-    assert f"Announce name for {p8}" not in out
+    assert f"Announce name for {p8}: Already Named (existing, kept)" in out
 
     script = INSTALL.read_text(encoding="utf-8")
     assert script.count("Hermes for Reticulum") == 2
