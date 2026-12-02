@@ -576,7 +576,11 @@ Measurements at the branch head:
 | 10 | `resolve_storage_path(<home>)` and the transport's own chain agree in-process under a monkeypatched `HERMES_HOME`, and the installer writes the same value | Resolver contract is green (`tests/test_paths.py` -> `14 passed`, including the bare `python3 -S` import and every order step). The comparison itself cannot run: `src/hermes_reticulum/plugin/transport.py` still resolves the literal `~/.hermes/.reticulum-gateway/storage` at its chain (A17 owns the call). | BLOCKED | A17 must make the adapter consult the home. No test was written to fake agreement; the row stays RED. |
 | 11 | `python3 scripts/security-sweep.py --untracked` clean, and the skill-doc pointer added | `python3 scripts/security-sweep.py --untracked` -> `clean: no non-synthetic identity material found`, exit 0; explicit changed paths the same; `tests/test_install_sh_a31.py::test_row11_security_sweep_clean_and_installer_has_no_literal_home` -> `1 passed`; `docs/skills/updating-the-adapter.md` contains the "A second profile on the same box" pointer to QUICKSTART's checklist | PASS |  |
 
-Red-first for the resolver:
+Red-first for the resolver. The helper was run while the branch carried only `src/` and
+`tests/` (commit `b048ad8`), so it was applicable and RED; on the final head it refuses
+with `NOT COVERED` because the card also edits docs. The primitive was then run by hand
+in a throwaway worktree at the final head (`git rm -rq --ignore-unmatch -- src;
+git checkout d50ea79 -- src`), with the same result: the node cannot import the module.
 
 ```
 $ scripts/red-check.sh tests/test_paths.py::test_config_key_wins_over_both_env_keys --base d50ea79
@@ -586,4 +590,15 @@ exit=0
 $ scripts/red-check.sh tests/test_paths.py::test_bare_interpreter_runs_the_resolver --base d50ea79
 RED: collection error names tests/test_paths.py with src/ at d50ea79
 exit=0
+
+$ scripts/red-check.sh tests/test_paths.py::test_config_key_wins_over_both_env_keys --base d50ea79   # final head
+NOT COVERED: this diff changes paths red-check never reverts: ... install.sh ...
+exit=5
+
+$ # hand primitive in a throwaway worktree at the final head, src/ reverted to d50ea79
+$ python -m pytest tests/test_paths.py::test_config_key_wins_over_both_env_keys -q -o addopts=
+E   ImportError: cannot import name 'paths' from 'hermes_reticulum.core'
+ERROR tests/test_paths.py
+1 error in 0.03s   (pytest exit 4; the node is red without src/hermes_reticulum/core/paths.py)
 ```
+
