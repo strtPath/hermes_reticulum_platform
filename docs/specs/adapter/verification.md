@@ -450,8 +450,8 @@ lost; the owner-less shape is built explicitly.
 Observed once, not a row: the full CI-stub run hit `subprocess.TimeoutExpired` in
 `tests/test_embedded_real_reticulum.py`'s 120-second child, with `OK` in the partial output.
 The file passes alone in under a second and is unmodified by this branch. The budget's
-headroom against a sub-second child is worth a look (A24/A27 own it); nothing here explains
-it, so this card records the observation and not a mechanism.
+headroom against a sub-second child is worth a look and needs its own card; nothing here
+explains it, so this card records the observation and not a mechanism.
 
 ---
 

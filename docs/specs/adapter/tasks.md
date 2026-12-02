@@ -1806,11 +1806,11 @@ commit `be69bd0` on dev.
 **Status:** in-review 2026-12-02 — branch `step/A23-transport-lifecycle` off
 dev@`acbc6e1`, PR #28 into `dev`. All six rows closed: rows 1-4 built, row 5's
 rename done and `QUICKSTART.md:178` now names PR #28, row 6 re-measured at
-`acbc6e1`. Review round 1 returned GO 4/5 with six items; five are applied here
+`acbc6e1`. Review round 1 returned GO 4/5 with seven items: six applied here
 (the `_should_run` gate moved ahead of the idempotent return plus a repeat-start
 test, the version claim in the renamed test corrected, the post-A24 stub count,
 `stop()`'s `ready` docstring, the flake record and the red-before method) and the
-sixth is the optional separate card for the same version story in the CHANGELOG.
+seventh the optional separate card for the same version story in the CHANGELOG.
 Collected 518 = base 509 + 9 new tests in `tests/test_reticulum_transport.py`
 (`TestFakeFidelity` 5, `TestLifecycle` 4);
 `test_embedded_start_without_owner_starts_transport` is renamed

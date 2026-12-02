@@ -750,8 +750,8 @@ class ReticulumTransport:
         kills the daemon for the rest of the process — ``_should_run`` goes
         False and nothing in RNS re-arms it, while ``ready`` stays True, so
         the existing guards would report a zombie as connected — and the next
-        ``start()`` would come back as a silent one (no jobloop, no inbound
-        workers, no messages). RNS registers its own exit handler with
+        ``start()`` would be refused by the gate at the top of ``start()``
+        instead of answering connected. RNS registers its own exit handler with
         atexit, so path-table and announce-cache persistence still happens at
         process exit. What this class owns is its delivery destination:
         deregister it so a later ``start()`` cannot collide with its own
