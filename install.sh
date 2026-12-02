@@ -668,14 +668,52 @@ for index, line in enumerate(lines):
         keys[key.strip()] = index
 
 
+def strip_comment(raw):
+    out = []
+    quote = None
+    i = 0
+    while i < len(raw):
+        ch = raw[i]
+        if quote is not None:
+            out.append(ch)
+            if ch == "\\" and quote == '"' and i + 1 < len(raw):
+                out.append(raw[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            out.append(ch)
+        elif ch == "#" and (i == 0 or raw[i - 1].isspace()):
+            break
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out).rstrip()
+
+
 def value_of(key):
+    """The resolver's view of a value: quotes and inline comments stripped.
+
+    _has_explicit_key (the classifier) reads through read_env_value, so an
+    empty assignment in any spelling means no key. This function must agree,
+    or the sweep offers a home that the writer then refuses to repair.
+    """
     index = keys.get(key)
     if index is None:
         return None
     stripped = lines[index].strip()
     if stripped.startswith("export "):
         stripped = stripped[len("export "):].lstrip()
-    return stripped.partition("=")[2].strip()
+    rest = stripped.partition("=")[2].strip()
+    if rest[:1] in ("'", '"'):
+        quote = rest[0]
+        end = rest.find(quote, 1)
+        return rest[1:end] if end != -1 else rest[1:]
+    return strip_comment(rest).strip()
 
 
 added = []

@@ -552,17 +552,17 @@ drove a real pty through `script -qec`, rows 1 and 5 piped stdin, row 8 is the o
 
 Measurements at the branch head:
 
-- collect: `pytest tests/ --collect-only -q` -> `540/543 tests collected (3 deselected)`
-  (518 at `d50ea79`; +14 in `tests/test_paths.py`, +11 in `tests/test_install_sh_a31.py`).
+- collect: `pytest tests/ --collect-only -q` -> `546/549 tests collected (3 deselected)`
+  (518 at `d50ea79`; +14 in `tests/test_paths.py`, +17 in `tests/test_install_sh_a31.py`).
 - real-base: `PYTHONPATH=$HOME/.hermes/hermes-agent/venv/lib/python3.11/site-packages
-  .venv/bin/python -m pytest tests/ -q` -> `538 passed, 2 skipped, 3 deselected`.
+  .venv/bin/python -m pytest tests/ -q` -> `544 passed, 2 skipped, 3 deselected`.
 - CI-stub: `env -u PYTHONPATH HOME=/tmp/empty-home-a31 HERMES_GATEWAY_ROOT=/nonexistent
   HERMES_VENV_PATH=/nonexistent .venv/bin/python -m pytest tests/ -q` ->
-  `536 passed, 4 skipped, 3 deselected`.
+  `542 passed, 4 skipped, 3 deselected`.
 
 The two modes differ by the skipif pair at `tests/test_reticulum_adapter.py:2087`
 ("runs the gateway's real inline dispatch; CI-stub mode has no real base"): it passes
-under real-base and skips under CI-stub, 540 selected either way.
+under real-base and skips under CI-stub, 546 selected either way.
 - `python3 scripts/security-sweep.py --untracked` -> `clean: no non-synthetic identity
   material found`, exit 0; the same on the explicit changed paths.
 
@@ -579,7 +579,7 @@ under real-base and skips under CI-stub, 540 selected either way.
 | 9 | README and QUICKSTART carry the "More than one profile on one machine" section; the worked example uses placeholders only; QUICKSTART's second-profile remedy greps for offer-and-accept wording; README's `--check` sentence carries row 8's line format | `tests/test_install_sh_a31.py::test_row09_two_profile_docs_and_offer_wording` -> `1 passed`; README contains `<home>: <resolved storage path> [enabled|not enabled]`; QUICKSTART's Common issues section contains `offers` and `writes it when you accept`; no 32-hex literal in the new two-profile section | PASS |  |
 | 10 | `resolve_storage_path(<home>)` and the transport's own chain agree in-process under a monkeypatched `HERMES_HOME`, and the installer writes the same value | Resolver contract is green (`tests/test_paths.py` -> `14 passed`, including the bare `python3 -S` import and every order step). The comparison itself cannot run: `src/hermes_reticulum/plugin/transport.py` still resolves the literal `~/.hermes/.reticulum-gateway/storage` at its chain (A17 owns the call). | BLOCKED | A17 must make the adapter consult the home. No test was written to fake agreement; the row stays RED. |
 | 11 | `python3 scripts/security-sweep.py --untracked` clean, and the skill-doc pointer added | `python3 scripts/security-sweep.py --untracked` -> `clean: no non-synthetic identity material found`, exit 0; explicit changed paths the same; `tests/test_install_sh_a31.py::test_row11_security_sweep_clean_and_installer_has_no_literal_home` -> `1 passed`; `docs/skills/updating-the-adapter.md` contains the "A second profile on the same box" pointer to QUICKSTART's checklist | PASS |  |
-| 12 | A named, enabled, sound home with no storage key in `config.yaml` or `.env` is offered its own path; the default home is never offered; legacy and config-key homes are not offered; an empty `.env` assignment is repaired, not duplicated | `tests/test_install_sh_a31.py::test_row12_named_enabled_home_without_a_key_is_offered_its_path` -> `1 passed`; p8 listed `[enabled, no own storage path]`, `.env` gains `RETICULUM_STORAGE_PATH=<p8>/.reticulum-gateway/storage`, name byte-identical; `p_empty` (`RETICULUM_STORAGE_PATH=`) gains one canonical assignment, second sweep reports both already set up; legacy-only and config-key homes absent from the offered block and byte-identical; a declined keyless home byte-identical and re-offered; `--enable-mesh` on an empty-key home repairs it | PASS |  |
+| 12 | A named, enabled, sound home with no storage key in `config.yaml` or `.env` is offered its own path; the default home is never offered; legacy and config-key homes are not offered; an empty `.env` assignment is repaired, not duplicated | `tests/test_install_sh_a31.py::test_row12_named_enabled_home_without_a_key_is_offered_its_path` -> `1 passed`; p8 listed `[enabled, no own storage path]`, `.env` gains `RETICULUM_STORAGE_PATH=<p8>/.reticulum-gateway/storage`, name byte-identical; `p_empty` (`RETICULUM_STORAGE_PATH=`) gains one canonical assignment, second sweep reports both already set up; `test_row12_empty_spellings_are_repaired` parametrised over bare, double-quoted, single-quoted, `export`ed, legacy and inline-comment spells each to one canonical line and a second sweep with no offer; legacy-only and config-key homes absent from the offered block and byte-identical; a declined keyless home byte-identical and repaired on the next sweep; `--enable-mesh` on a quoted-empty home repairs it | PASS |  |
 
 Red-first for the resolver. The helper was run while the branch carried only `src/` and
 `tests/` (commit `b048ad8`), so it was applicable and RED; on the final head it refuses

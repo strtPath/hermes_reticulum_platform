@@ -653,13 +653,19 @@ def test_row12_named_enabled_home_without_a_key_is_offered_its_path(tmp_path):
     assert proc3.returncode == 0, out_of(proc3)
     assert "declined:" in out_of(proc3) and str(p_declined) in out_of(proc3)
     assert snapshot(p_declined) == before_declined
+    proc3b = run_pty(
+        home2, ["--no-service", "--hermes-home", root2, "--venv", home2 / "venv"], "all\n"
+    )
+    assert proc3b.returncode == 0, out_of(proc3b)
+    declined_env = (p_declined / ".env").read_text(encoding="utf-8")
+    assert f"RETICULUM_STORAGE_PATH={p_declined}/.reticulum-gateway/storage" in declined_env
 
     p_enable = root2 / "profiles" / "p_enable"
     p_enable.mkdir()
     write(p_enable / "config.yaml", "plugins:\n  enabled: []\n")
     write(
         p_enable / ".env",
-        "RETICULUM_DISPLAY_NAME=Old Name\nRETICULUM_STORAGE_PATH=\n",
+        'RETICULUM_DISPLAY_NAME=Old Name\nRETICULUM_STORAGE_PATH=""\n',
     )
     proc4 = run_installer(
         home2,
@@ -677,6 +683,47 @@ def test_row12_named_enabled_home_without_a_key_is_offered_its_path(tmp_path):
     assert enable_env.count("RETICULUM_STORAGE_PATH=") == 1
     assert f"RETICULUM_STORAGE_PATH={p_enable}/.reticulum-gateway/storage" in enable_env
     assert "RETICULUM_DISPLAY_NAME=Enable Node" in enable_env
+
+
+EMPTY_SPELLINGS = [
+    ("plain", "RETICULUM_STORAGE_PATH=\n"),
+    ("double-quoted", 'RETICULUM_STORAGE_PATH=""\n'),
+    ("single-quoted", "RETICULUM_STORAGE_PATH=''\n"),
+    ("export-quoted", 'export RETICULUM_STORAGE_PATH=""\n'),
+    ("legacy-empty", "RETICULUM_STORAGE=\n"),
+    ("inline-comment", "RETICULUM_STORAGE_PATH=   # not set\n"),
+]
+
+
+@SCRIPT_AVAILABLE
+@pytest.mark.parametrize(
+    "spelling", [value for _, value in EMPTY_SPELLINGS], ids=[name for name, _ in EMPTY_SPELLINGS]
+)
+def test_row12_empty_spellings_are_repaired(spelling, tmp_path):
+    home = tmp_path / "home"
+    root = named_root(home)
+    p = root / "profiles" / "empty"
+    (p / "plugins" / "reticulum").mkdir(parents=True)
+    write(p / "plugins" / "reticulum" / "venv_path.txt", "/tmp/venv\n")
+    write(p / "config.yaml", "plugins:\n  enabled:\n    - reticulum\n")
+    write(p / ".env", "RETICULUM_DISPLAY_NAME=Empty Node\n" + spelling)
+
+    proc = run_pty(
+        home, ["--no-service", "--hermes-home", root, "--venv", home / "venv"], "all\n"
+    )
+    assert proc.returncode == 0, out_of(proc)
+    assert "no own storage path" in out_of(proc)
+    env = (p / ".env").read_text(encoding="utf-8")
+    assert env.count("RETICULUM_STORAGE_PATH=") == 1, env
+    assert f"RETICULUM_STORAGE_PATH={p}/.reticulum-gateway/storage" in env
+    assert "RETICULUM_DISPLAY_NAME=Empty Node" in env
+
+    proc2 = run_pty(
+        home, ["--no-service", "--hermes-home", root, "--venv", home / "venv"], "all\n"
+    )
+    out2 = out_of(proc2)
+    assert "no own storage path" not in out2
+    assert "No home needs an offer" in out2
 
 
 # ─── Row 11: sweep + no literal home paths ─────────────────────────────────
