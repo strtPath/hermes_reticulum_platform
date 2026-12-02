@@ -190,7 +190,8 @@ def test_load_config_missing_file_is_empty(tmp_path):
 
 def test_top_level_reticulum_block_is_not_the_documented_key(tmp_path):
     """D5 names platforms.reticulum.storage_path; a top-level reticulum: block
-    is not consulted (the adapter's bridge reads the platforms key)."""
+    is not consulted (the card names the platforms key; the adapter's YAML
+    bridge does not carry it yet)."""
     home = _home(tmp_path)
     _write(home / "config.yaml", "reticulum:\n  storage_path: /top-level\n")
     assert paths.resolve_storage_path(home) == str(

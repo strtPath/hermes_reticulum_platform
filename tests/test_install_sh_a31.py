@@ -413,6 +413,30 @@ def test_row06_mode_conflicts_refuse_by_name_and_write_nothing(tmp_path):
     assert "FRESH identity" in out and "old address is dead" in out
     assert (target / ".env").read_bytes() == env_before
 
+    # B1: the default home is a collision keeper even when the target lives
+    # outside its root. A copied home whose .env inherited the default path
+    # must be refused here, not enabled onto the shared identity.
+    solo = tmp_path / "solo"
+    solo.mkdir()
+    write(solo / "config.yaml", "plugins:\n  enabled: []\n")
+    write(solo / ".env", f"RETICULUM_STORAGE_PATH={shared}\n")
+    solo_before = snapshot(solo)
+    proc = run_installer(
+        home,
+        "--no-service",
+        "--hermes-home",
+        solo,
+        "--enable-mesh",
+        "--announce-name",
+        "Solo",
+        "--venv",
+        home / "venv",
+    )
+    assert proc.returncode != 0, out_of(proc)
+    out = out_of(proc)
+    assert "identity collision" in out and "FRESH identity" in out
+    assert snapshot(solo) == solo_before
+
 
 # ─── Row 7: blank name re-asks; an existing name is kept byte-identical ─────
 
@@ -466,15 +490,22 @@ def test_row08_check_prints_path_and_enabled_state_for_every_home(tmp_path):
         f"RETICULUM_STORAGE_PATH={root}/.reticulum-gateway/storage\n"
         "RETICULUM_DISPLAY_NAME=P6 Agent\n",
     )
+    # B2: installed and sound, but the loader lists no reticulum entry. The
+    # path line must say not enabled, the same answer the script gives twelve
+    # lines earlier when it refuses to print a line for an unlisted home.
+    p7 = installed_profile(root, home, "p7")
+    write(p7 / "config.yaml", "plugins:\n  enabled: []\n")
     before = snapshot(root)
     proc = run_installer(home, "--check", root)
     assert proc.returncode == 0, out_of(proc)
     out = out_of(proc)
 
-    for path in (root, p3, p4, p6):
+    for path in (root, p3, p4, p6, p7):
         line = [ln for ln in out.splitlines() if f"{path}: " in ln]
         assert line, f"no D6 line for {path}"
         assert re.search(r"\[(enabled|not enabled)\]", line[0])
+    p7_line = [ln for ln in out.splitlines() if f"{p7}: " in ln][0]
+    assert "[not enabled]" in p7_line
     assert f"{p4}: " in out and "[enabled]" in [ln for ln in out.splitlines() if f"{p4}: " in ln][0]
     assert "shared storage path:" in out
     assert snapshot(root) == before, "--check wrote into the scanned tree"

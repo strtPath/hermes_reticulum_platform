@@ -217,7 +217,7 @@ PY
             resolved="$(_check_resolve "$home")"
             listing="$(_check_listing "$home")"
             [[ -n "$resolved" ]] || return 0
-            if [[ "$listing" == "disabled" ]]; then label="not enabled"; else label="enabled"; fi
+            if [[ "$listing" == "enabled" ]]; then label="enabled"; else label="not enabled"; fi
             printf '  %s: %s [%s]\n' "$home" "$resolved" "$label"
             printf '%s\t%s\n' "$resolved" "$home" >> "$CHECK_FACTS"
             if [[ ! -d "$resolved" ]]; then
@@ -273,6 +273,11 @@ PY
     # D6: say so where two homes resolve one path (same path, different home).
     if [[ -s "$CHECK_FACTS" ]]; then
         while IFS=$'\t' read -r shared shared_home; do
+            # One warning per path, not per home: both halves of a shared
+            # pair resolve the same path, and the operator needs the pair
+            # once. Print from the first home recorded for it.
+            first="$(awk -F'\t' -v p="$shared" '$1 == p { print $2; exit }' "$CHECK_FACTS")"
+            [[ "$shared_home" == "$first" ]] || continue
             others="$(awk -F'\t' -v p="$shared" -v h="$shared_home" '$1 == p && $2 != h { print $2 }' "$CHECK_FACTS")"
             if [[ -n "$others" ]]; then
                 echo "  ⚠ shared storage path: $shared_home and $(printf '%s' "$others" | tr '\n' ' ' | sed 's/ $//') both resolve $shared"
@@ -425,8 +430,15 @@ default_home = sys.argv[1]
 homes = sys.argv[2:]
 configs = {home: load_config(home) for home in homes}
 paths = {home: resolve_storage_path(home) for home in homes}
+# The default home is always a collision keeper, even when it lives outside
+# the root being swept or the target's neighbor set. It is resolved here but
+# never printed as a row: it is the identity every other home is checked
+# against, not a home this run may offer or write.
+group_paths = dict(paths)
+if default_home and default_home not in group_paths:
+    group_paths[default_home] = resolve_storage_path(default_home)
 groups = {}
-for home, path in paths.items():
+for home, path in group_paths.items():
     groups.setdefault(path, []).append(home)
 
 for home in homes:
@@ -1030,6 +1042,12 @@ _print_block_lines() {
     facts="$(_home_facts "$HERMES_HOME_DEFAULT" "$HERMES_HOME_TARGET")"
     IFS=$'\x1f' read -r kind home path listing display cfgpath keeper collides reason <<< "$facts"
     echo ""
+    if [[ "$collides" == "yes" ]]; then
+        # A piped run must not hand the operator a block that writes another
+        # home's identity. Say what the path is and what to do instead.
+        _print_collision "$HERMES_HOME_TARGET" "$path" "$keeper" "$cfgpath"
+        return 0
+    fi
     echo "Mesh settings to put in $HERMES_HOME_TARGET/.env:"
     printf '  RETICULUM_STORAGE_PATH=%s\n' "$path"
     printf '  RETICULUM_DISPLAY_NAME=%s\n' "$display"

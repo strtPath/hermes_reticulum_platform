@@ -64,11 +64,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   display name typed by the operator (never a default) and both
   `plugins.enabled` entries, with both names removed from `plugins.disabled`.
   A non-interactive run never sweeps: it does the single-target install and
-  prints the block and the exact `--enable-mesh --announce-name` command.
+  prints the block lines, plus for a non-default target the exact
+  `--enable-mesh --announce-name` command.
   `--enable-mesh` brings one home back onto the mesh and refuses a storage path
   another home already resolves, printing the rotate-fresh instruction instead
   of copying a shared identity. `--check` now prints `<home>: <resolved path>
-  [enabled|not enabled]` for each home and names shared paths. README and
+  [enabled|not enabled]` for each installed home, plus an enabled home whose
+  plugin is not installed, and names shared paths. README and
   QUICKSTART gain the "More than one profile on one machine" section and
   QUICKSTART's troubleshooting table gains the enable-a-second-profile
   checklist; the skill doc points at it.
