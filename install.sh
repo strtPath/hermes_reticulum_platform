@@ -679,12 +679,21 @@ def value_of(key):
 
 
 added = []
-if (
-    not config_path
-    and "RETICULUM_STORAGE_PATH" not in keys
-    and "RETICULUM_STORAGE" not in keys
-):
-    added.append(f"RETICULUM_STORAGE_PATH={path}")
+path_key = None
+for candidate in ("RETICULUM_STORAGE_PATH", "RETICULUM_STORAGE"):
+    if candidate in keys:
+        path_key = candidate
+        break
+if not config_path:
+    if path_key is None:
+        added.append(f"RETICULUM_STORAGE_PATH={path}")
+    elif not value_of(path_key):
+        # An empty assignment is "unset" to the resolver and the adapter.
+        # Replace that line instead of appending a second key, or the sweep
+        # offers a home it can never repair. Keep an export prefix.
+        original = lines[keys[path_key]]
+        prefix = "export " if original.strip().startswith("export ") else ""
+        lines[keys[path_key]] = f"{prefix}RETICULUM_STORAGE_PATH={path}"
 if name:
     if "RETICULUM_DISPLAY_NAME" not in keys:
         added.append(f"RETICULUM_DISPLAY_NAME={name}")
@@ -1062,8 +1071,23 @@ _enable_mesh_run() {
 
 _print_block_lines() {
     local facts kind home path listing display cfgpath keeper collides reason
-    facts="$(_home_facts "$HERMES_HOME_DEFAULT" "$HERMES_HOME_TARGET")"
-    IFS=$'\x1f' read -r kind home path listing display cfgpath keeper collides reason <<< "$facts"
+    local other
+    local -a neighbors=()
+    while IFS= read -r other; do
+        neighbors+=("$other")
+    done < <(_enable_mesh_neighbors "$HERMES_HOME_TARGET")
+    # The target's siblings are part of the comparison: a piped install on a
+    # copied home must see the source's key as a collision, not print it as
+    # the value to write.
+    facts="$(_home_facts "$HERMES_HOME_DEFAULT" "${neighbors[@]}")"
+    local target_facts=""
+    while IFS=$'\x1f' read -r kind home path listing display cfgpath keeper collides reason; do
+        if [[ "$home" == "$HERMES_HOME_TARGET" ]]; then
+            target_facts="$kind"$'\x1f'"$home"$'\x1f'"$path"$'\x1f'"$listing"$'\x1f'"$display"$'\x1f'"$cfgpath"$'\x1f'"$keeper"$'\x1f'"$collides"
+            break
+        fi
+    done <<< "$facts"
+    IFS=$'\x1f' read -r kind home path listing display cfgpath keeper collides <<< "$target_facts"
     echo ""
     if [[ "$collides" == "yes" ]]; then
         # A piped run must not hand the operator a block that writes another

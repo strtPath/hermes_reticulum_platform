@@ -69,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   prints the block lines, plus for a non-default target the exact
   `--enable-mesh --announce-name` command.
   `--enable-mesh` brings one home back onto the mesh and refuses a storage path
-  another home already resolves, printing the rotate-fresh instruction instead
+  another home under this root or the default home already resolves, printing
+  the rotate-fresh instruction instead
   of copying a shared identity. `--check` now prints `<home>: <resolved path>
   [enabled|not enabled]` for each installed home, plus an enabled home whose
   plugin is not installed, and names shared paths. README and

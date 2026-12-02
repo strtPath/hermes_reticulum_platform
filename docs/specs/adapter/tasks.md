@@ -904,11 +904,14 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
      disable wins when a name is in both (`hermes_cli/plugins_discovery.py:112-113`,
      `:289-299`) — so "listed in `plugins.disabled`" is the disabled state, and an entry
      in `enabled` alone is the enabled one;
-   - **setup:** the home's resolved path from the D5 resolver is unique to that home.
-     The default home is exempt, because the default literal is its own.
+   - **setup:** an explicit storage key (`platforms.reticulum.storage_path` in
+     `config.yaml`, or `RETICULUM_STORAGE_PATH`/legacy `RETICULUM_STORAGE` in `.env`)
+     resolves to a path no other home resolves. A home with no explicit key is its own
+     class, below: the adapter still reads the default home's literal until A17. The
+     default home is exempt, because the default literal is its own.
 
    Then, per home, exactly one outcome, decided in this order — "offered" means the
-   third, fourth and fifth below and nothing else:
+   broken, absent, name and keyless bullets below and nothing else:
 
    - **listed in `plugins.disabled` → never touched**, whatever the other two facts say
      (a disabled home with no directory stays disabled and is not offered); reported with
@@ -921,17 +924,17 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
      installed, so offering it a "full install" would enable the hijack;
    - broken directory (no `venv_path.txt`) → offer a repair, naming the missing marker;
    - no directory → offer a full install;
-   - directory sound, enabled, an explicit storage key (or the default home), no display
-     name from any source — neither
+   - directory sound, enabled, no display name from any source — neither
      `RETICULUM_DISPLAY_NAME` nor `platforms.reticulum.display_name`, which bridges into
-     `extra` at `registration.py:72` — → offer the name alone; the directory and entries
-     are already sound, and skipping it leaves the node announcing the package default
-     (Card A32 is the runtime half);
+     `extra` at `registration.py:72` — → offer the name (and the storage block too when
+     the home has no explicit key); the directory and entries are already sound, and
+     skipping it leaves the node announcing the package default (Card A32 is the runtime
+     half);
    - directory sound, enabled, named, no explicit storage key in `config.yaml` or `.env`
-     → offer the storage block alone; the name and entries are already sound, and the
-     path is written because the running adapter falls back to the default home's literal
-     until A17 (`transport.py:311`). The default home is exempt: its resolver answer is
-     that literal by design.
+     → offer the storage block; the name and entries are already sound, and the path is
+     written because the running adapter falls back to the default home's literal until
+     A17 (`transport.py:311`). Acceptance still runs the ordinary config write. The
+     default home is exempt: its resolver answer is that literal by design.
    - directory sound, enabled, an explicit storage key, named → skip, reported as already
      set up.
 
@@ -1197,7 +1200,9 @@ warning, both above).
     When the sweep offers it and the answer is all, Then it is listed as
     `[enabled, no own storage path]`, its `.env` gains its own resolved path, its existing
     display name is kept, and a second sweep reports it as already set up. The default
-    home in the same tree is never offered.
+    home in the same tree is never offered; a home whose only key is a legacy or
+    `config.yaml` key is not offered; an empty `RETICULUM_STORAGE_PATH=` counts as no key
+    and is offered, with the empty assignment replaced rather than duplicated.
 
 **Status:** ruled 2026-12-01 — D1-D11 closed by the operator: D1 revised by them the same
 day (single-target prompt → per-profile sweep), D7 and D8 re-specified after review to

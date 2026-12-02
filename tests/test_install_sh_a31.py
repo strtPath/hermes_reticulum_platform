@@ -181,6 +181,28 @@ def test_row01_pipe_does_not_sweep_and_second_run_changes_nothing(tmp_path):
     after = snapshot(target)
     assert before == after, "a second install changed file content"
 
+    # N2: a piped install on a home whose .env names a keyless sibling's own
+    # path must print the rotation notice, not a block repeating that path.
+    p3 = home / ".hermes" / "profiles" / "p3"
+    (p3 / "plugins" / "reticulum").mkdir(parents=True)
+    write(p3 / "plugins" / "reticulum" / "venv_path.txt", "/tmp/venv\n")
+    write(p3 / "config.yaml", "plugins:\n  enabled:\n    - reticulum\n")
+    write(p3 / ".env", "RETICULUM_DISPLAY_NAME=P3 Node\n")
+    copied = home / ".hermes" / "profiles" / "p2-copy"
+    copied.mkdir()
+    write(copied / "config.yaml", "plugins:\n  enabled: []\n")
+    write(
+        copied / ".env",
+        f"RETICULUM_STORAGE_PATH={p3}/.reticulum-gateway/storage\n",
+    )
+    proc3 = run_installer(
+        home, "--no-service", "--hermes-home", copied, "--venv", home / "venv"
+    )
+    assert proc3.returncode == 0, out_of(proc3)
+    out3 = out_of(proc3)
+    assert "identity collision" in out3 and "Take a FRESH identity" in out3
+    assert "Mesh settings to put in" not in out3
+
 
 # ─── Row 2: plain install, pty, answer "all" ───────────────────────────────
 
@@ -553,30 +575,108 @@ def test_row12_named_enabled_home_without_a_key_is_offered_its_path(tmp_path):
     write(p8 / "plugins" / "reticulum" / "venv_path.txt", "/tmp/venv\n")
     write(p8 / "config.yaml", "plugins:\n  enabled:\n    - reticulum\n")
     write(p8 / ".env", "RETICULUM_DISPLAY_NAME=Legacy Node\n")
-    before = snapshot(p8)
+
+    p_legacy = root / "profiles" / "p_legacy"
+    (p_legacy / "plugins" / "reticulum").mkdir(parents=True)
+    write(p_legacy / "plugins" / "reticulum" / "venv_path.txt", "/tmp/venv\n")
+    write(p_legacy / "config.yaml", "plugins:\n  enabled:\n    - reticulum\n")
+    write(
+        p_legacy / ".env",
+        "RETICULUM_DISPLAY_NAME=Old Key\n"
+        f"RETICULUM_STORAGE={p_legacy}/own-storage\n",
+    )
+
+    p_cfg = root / "profiles" / "p_cfg"
+    (p_cfg / "plugins" / "reticulum").mkdir(parents=True)
+    write(p_cfg / "plugins" / "reticulum" / "venv_path.txt", "/tmp/venv\n")
+    write(
+        p_cfg / "config.yaml",
+        "platforms:\n  reticulum:\n    storage_path: " + str(p_cfg / "own-storage") + "\n"
+        "plugins:\n  enabled:\n    - reticulum\n",
+    )
+    write(p_cfg / ".env", "RETICULUM_DISPLAY_NAME=Config Key\n")
+
+    p_empty = root / "profiles" / "p_empty"
+    (p_empty / "plugins" / "reticulum").mkdir(parents=True)
+    write(p_empty / "plugins" / "reticulum" / "venv_path.txt", "/tmp/venv\n")
+    write(p_empty / "config.yaml", "plugins:\n  enabled:\n    - reticulum\n")
+    write(
+        p_empty / ".env",
+        "RETICULUM_DISPLAY_NAME=Empty Key Node\nRETICULUM_STORAGE_PATH=\n",
+    )
+    untouched = {p: snapshot(p) for p in (p_legacy, p_cfg)}
 
     proc = run_pty(
         home, ["--no-service", "--hermes-home", root, "--venv", home / "venv"], "all\n"
     )
     assert proc.returncode == 0, out_of(proc)
     out = out_of(proc)
-    assert "no own storage path" in out, out
+    offered = out.split("The following Hermes homes need Reticulum setup:", 1)[1]
+    offered = offered.split("Set up all of them", 1)[0]
+    assert str(p8) in offered and str(p_empty) in offered
+    assert str(p_legacy) not in offered and str(p_cfg) not in offered
+    assert not any(line.startswith(f"  {root}: ") for line in offered.splitlines())
+
     env = (p8 / ".env").read_text(encoding="utf-8")
     assert f"RETICULUM_STORAGE_PATH={p8}/.reticulum-gateway/storage" in env
     assert "RETICULUM_DISPLAY_NAME=Legacy Node" in env
     assert (p8 / "plugins" / "reticulum" / "venv_path.txt").is_file()
-    assert snapshot(p8) != before
-    # The default home is exempt, never offered as a keyless home.
-    offered = out.split("The following Hermes homes need Reticulum setup:", 1)[1]
-    offered = offered.split("Set up all of them", 1)[0]
-    assert not any(line.startswith(f"  {root}: ") for line in offered.splitlines())
+
+    empty = (p_empty / ".env").read_text(encoding="utf-8")
+    assert empty.count("RETICULUM_STORAGE_PATH=") == 1
+    assert f"RETICULUM_STORAGE_PATH={p_empty}/.reticulum-gateway/storage" in empty
+    assert "RETICULUM_DISPLAY_NAME=Empty Key Node" in empty
+    for path, before in untouched.items():
+        assert snapshot(path) == before, path
 
     proc2 = run_pty(
         home, ["--no-service", "--hermes-home", root, "--venv", home / "venv"], "all\n"
     )
     out2 = out_of(proc2)
     assert "no own storage path" not in out2
-    assert "already set up" in out2 and str(p8) in out2.split("already set up:", 1)[1]
+    already = out2.split("already set up:", 1)[1]
+    assert str(p8) in already and str(p_empty) in already
+
+    # A declined keyless home is untouched and offered again; --enable-mesh on
+    # an empty-key home repairs the assignment it was offered for.
+    home2 = tmp_path / "home2"
+    root2 = named_root(home2, "Root Two")
+    p_declined = root2 / "profiles" / "p_declined"
+    (p_declined / "plugins" / "reticulum").mkdir(parents=True)
+    write(p_declined / "plugins" / "reticulum" / "venv_path.txt", "/tmp/venv\n")
+    write(p_declined / "config.yaml", "plugins:\n  enabled:\n    - reticulum\n")
+    write(p_declined / ".env", "RETICULUM_DISPLAY_NAME=Declined Node\n")
+    before_declined = snapshot(p_declined)
+    proc3 = run_pty(
+        home2, ["--no-service", "--hermes-home", root2, "--venv", home2 / "venv"], "no\n"
+    )
+    assert proc3.returncode == 0, out_of(proc3)
+    assert "declined:" in out_of(proc3) and str(p_declined) in out_of(proc3)
+    assert snapshot(p_declined) == before_declined
+
+    p_enable = root2 / "profiles" / "p_enable"
+    p_enable.mkdir()
+    write(p_enable / "config.yaml", "plugins:\n  enabled: []\n")
+    write(
+        p_enable / ".env",
+        "RETICULUM_DISPLAY_NAME=Old Name\nRETICULUM_STORAGE_PATH=\n",
+    )
+    proc4 = run_installer(
+        home2,
+        "--no-service",
+        "--hermes-home",
+        p_enable,
+        "--enable-mesh",
+        "--announce-name",
+        "Enable Node",
+        "--venv",
+        home2 / "venv",
+    )
+    assert proc4.returncode == 0, out_of(proc4)
+    enable_env = (p_enable / ".env").read_text(encoding="utf-8")
+    assert enable_env.count("RETICULUM_STORAGE_PATH=") == 1
+    assert f"RETICULUM_STORAGE_PATH={p_enable}/.reticulum-gateway/storage" in enable_env
+    assert "RETICULUM_DISPLAY_NAME=Enable Node" in enable_env
 
 
 # ─── Row 11: sweep + no literal home paths ─────────────────────────────────
