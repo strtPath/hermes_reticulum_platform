@@ -1908,8 +1908,9 @@ clone before being written down here:
 
 - **Row 1 retires with A30.** `test_sd_notify_sends_to_socket` lived in `test_core`'s bridge
   tests; A30 deleted them with the package, so no test in this tree binds a UNIX socket under
-  `tmp_path`. The row stays as the record of what was measured at `aee762d`; the `TMPDIR` story
-  is gone rather than fixed, and row 2 now carries the whole environment claim.
+  `tmp_path`, and the row's `tests/test_core.py:269-278` citations are out of range now (the
+  file is 90 lines). The row stays as the record of what was measured at `aee762d`; the
+  `TMPDIR` story is gone rather than fixed, and row 2 now carries the whole environment claim.
 - **Rows 3, 4 and 7 are measured at `acbc6e1`, not at `aee762d`.** A30's deletions moved the
   base: real-base is `1 failed, 506 passed, 2 skipped` and CI-stub `502 passed, 7 skipped`,
   509 collected. With the fence in place real-base is `504 passed, 2 skipped, 3 deselected`
