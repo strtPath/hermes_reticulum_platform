@@ -885,12 +885,13 @@ of the identity collision A17's code guard does not cover. Four pieces.
 
 **Sweep root, pinned.** The run's target home resolves as today — `--hermes-home` >
 `HERMES_HOME` > `${HOME}/.hermes` (`install.sh:200-212`). The sweep root is that home's
-Hermes root: when the target's parent is a directory named `profiles` that passes A21's
-root predicate, the root is the parent; otherwise the root is the target home itself. So
-`install.sh --hermes-home <root>/profiles/p2` sweeps `<root>` and its `profiles/*`, while
-a plain `install.sh` sweeps the default home alone (it is a home, not a root, so it has
-no siblings). `--check`'s own root rule (`install.sh:115`) is unchanged; the installer
-does not borrow it.
+Hermes root: when the target's parent is a directory named `profiles` whose *parent*
+passes A21's root predicate (`install.sh:37-45`; the profiles-container refusal at
+`:211-212` already spells this shape), the root is that grandparent; otherwise the root
+is the target home itself. So `install.sh --hermes-home <root>/profiles/p2` sweeps
+`<root>` and its `profiles/*`, while a plain `install.sh` sweeps the default home alone
+(it is a home, not a root, so it has no siblings). `--check`'s own root rule
+(`install.sh:114`) is unchanged; the installer does not borrow it.
 
 1. `install.sh` — an interactive per-profile sweep. On a TTY, enumerate the root home
    plus `profiles/*` and classify each home by three orthogonal facts (D8), never by one
@@ -905,11 +906,28 @@ does not borrow it.
    - **setup:** the home's resolved path from the D5 resolver is unique to that home.
      The default home is exempt, because the default literal is its own.
 
-   Then, per home: broken directory → offer a repair, naming the missing marker; no
-   directory → offer a full install; listed in `plugins.disabled` → never touched,
-   reported as disabled with the identity it shares (D10's summary line); enabled and
-   the resolved path belongs to another home → the rotation notice and A17's migration
-   steps print and nothing is written (D4); otherwise → offer setup.
+   Then, per home, one outcome — and "offered" means only the first, second and fifth
+   below:
+
+   - broken directory → offer a repair, naming the missing marker;
+   - no directory → offer a full install;
+   - listed in `plugins.disabled` → never touched, reported as disabled with the identity
+     it shares (D10's summary line); its route back is `--enable-mesh`, not a routine
+     sweep;
+   - directory sound, enabled, resolved path belongs to another home → D4's notice plus
+     the rotate-fresh instruction below, and nothing is written;
+   - directory sound, enabled, own path, **no display name** → offer the name alone; the
+     directory and entries are already sound, and skipping it leaves the node announcing
+     the package default (Card A32 is the runtime half);
+   - directory sound, enabled, own path, named → skip, reported as already set up.
+
+   **The instruction for a collision is rotate-fresh, never copy.** A17's migration steps
+   copy the old storage directory over the new path to carry an address across
+   (a17-spec.md:171-180); applied to the second home of a shared-path pair they copy the
+   shared identity and reproduce the hijack at two paths, which D3 admits the guard
+   cannot see. So a colliding home is told to take a **new** identity, announce its new
+   name, and tell peers the old address is dead, and the summary says which home keeps
+   the shared identity — the one that legitimately owns it.
 
    The offered homes get one question — all, choose each, or no — and "choose each"
    walks them one at a time, in the order the question listed them, yes/no per home.
@@ -958,9 +976,11 @@ does not borrow it.
    name in `plugins.disabled`, is reported as already set up and nothing is written. It
    refuses — nonzero, naming the conflict — when the home's explicit
    `RETICULUM_STORAGE_PATH` resolves to a path another home resolves, printing D4's
-   migration steps and writing nothing, and it refuses with `--check` (read-only) or
+   rotate-fresh instruction and writing nothing, and it refuses with `--check` (read-only) or
    `--global` (no home to enable); `--announce-name` without `--enable-mesh` is refused
-   too.
+   too. With no `--hermes-home` it targets the resolved default home, and it accepts a
+   home outside the sweep root when that home is named explicitly — both benign, because
+   the operator named exactly one home.
 
 3. README/QUICKSTART: a "More than one profile on one machine" section — every profile
    that enables the platform needs its own storage path, a chosen display name and an
@@ -1020,15 +1040,18 @@ operator *at setup* that a second profile is a second mesh identity.
   a17-spec §2 claims the same flock covers two gateways, and the copied-identity case is
   invisible to both ("two paths, one identity").
 - **D4 — (a), with the explicit-key rule.** Re-running against an already-colliding
-  profile writes its own path and prints the migration steps, naming any profile whose
+  profile writes its own path and prints the rotate-fresh instruction, naming any profile whose
   address moves. An explicit `RETICULUM_STORAGE_PATH` is never rewritten — not even when
-  it names the shared path: there the run prints the rotation notice and the migration
-  steps and writes nothing. That rule is what keeps D4 and never-overwrite from
+  it names the shared path: there the run prints the rotation notice and the rotate-fresh
+  instruction (a new identity for the colliding home, not a copy of the shared one) and
+  writes nothing. That rule is what keeps D4 and never-overwrite from
   contradicting each other, and it is what a copied profile hits (its `.env` inherits the
   source's absolute path).
 - **D5 — one Python resolver, called from the installer.** A stdlib-only
-  `hermes_reticulum/core/paths.py` exposing `resolve_storage_path(home)`; the installer
-  runs `python3 -m hermes_reticulum.core.paths --home <home>` with
+  `hermes_reticulum/core/paths.py` exposing `resolve_storage_path(home)`, which returns
+  A17 §1's rule — `<home>/.reticulum-gateway/storage` (a17-spec.md:69-77), the same value
+  `transport.py:311` will resolve once A17 lands; the installer runs
+  `python3 -m hermes_reticulum.core.paths --home <home>` with
   `PYTHONPATH=$SCRIPT_DIR/src` and writes what it returns; A17 imports the same function.
   Not `cli.py`: A30 retired that entry point to a shim that exits 2.
 - **D6 — the path line, exit 0.** `--check` prints a resolved storage path for every
@@ -1053,7 +1076,7 @@ operator *at setup* that a second profile is a second mesh identity.
   never enable a profile nobody asked about.
 - **D10 — a way back onto the mesh, per home** (the operator's ask): `--enable-mesh`.
   Its scope is homes with no explicit path, or an explicit path that is already their
-  own; a colliding explicit path is refused with the migration steps rather than written
+  own; a colliding explicit path is refused with the rotate-fresh instruction rather than written
   over (D4). It clears `plugins.disabled`, because the loader's deny-list wins and a
   write to `enabled` alone would leave the plugin off while reporting success.
 - **D11 — the operator chooses the announce name; nothing ships a default** (the
@@ -1083,28 +1106,35 @@ runs in-process. No row runs against the live gateway (A21's fence and its
    `.env` is absent or byte-identical, no question appears, and the run prints the three
    block lines — `RETICULUM_STORAGE_PATH=<resolved path>`, `RETICULUM_DISPLAY_NAME=`,
    `# HERMES_RETICULUM_ALLOWED_USERS=` — plus `--enable-mesh --announce-name <name>` as
-   part of the printed command. And When the same home is installed twice, Then no file's
-   content changes (`diff -r --exclude=venv_path.txt --exclude=__pycache__`).
+   part of the printed command, together with the warning that until that command runs
+   the home resolves the shared default path and announces under the package name. And
+   When the same home is installed twice, Then no file's content changes
+   (`diff -r --exclude=venv_path.txt --exclude=__pycache__`).
 2. Given a temp root holding the root home and three profiles — p2 with no plugin, p3
    enabled and already carrying its own resolved path and display name, p4 listed in
    `plugins.disabled` — When the run is driven through a pty and the answer is "all",
    Then p2 gets the directory, the block, both `enabled` entries and no `disabled`
    entries; p3's and p4's `config.yaml` and `.env` are byte-identical afterwards; and
    the summary lists p3 as already set up and p4 as disabled, separately from p2.
-3. Given the same homes, When the answer is "choose each", the question lists them
-   p2 then p4, p2 is answered no and p4 yes, Then p2 has no plugin directory, no `.env`
-   block and neither entry (D7), p4 has all of them and neither name left in
-   `plugins.disabled`, and the summary names p2 as declined.
+3. Given the same root plus p5, whose `plugins/reticulum/` has no `venv_path.txt`, When
+   the answer is "choose each", the question lists p2 then p5 (p3 and p4 are not offered),
+   p2 is answered no and p5 yes, Then p2 has no plugin directory, no `.env` block and
+   neither entry (D7), p5 is repaired with the marker, the block, both entries and a
+   name, p3 and p4 are untouched, and the summary names p2 as declined.
 4. Given a home with `plugins/reticulum/` present and no `venv_path.txt` — A21's broken
    install — When the sweep classifies it, Then it is offered a repair that names the
    missing marker, it is not reported as disabled, and a decline writes nothing.
 5. Given a home enabled with a resolved path equal to another home's and no explicit
    key of its own, When the sweep reaches it, Then the rotation notice names the home,
-   A17's migration steps print, and no file in it changes (D4).
+   the rotate-fresh instruction prints (new identity, new announce name, tell peers the
+   old address is dead) and names the home that keeps the shared identity, and no file in
+   it changes (D4, S1).
 6. Given a home copied with its source's `.env` intact — an explicit
    `RETICULUM_STORAGE_PATH` naming the source's directory — When the sweep reaches it,
-   Then the outcome is row 5's: notice, migration steps, no write. The inherited value is
-   never rewritten.
+   Then the outcome is row 5's: notice, rotate-fresh instruction, no write, and the
+   inherited value is never rewritten. The fixture also pins the classification inputs it
+   depends on: the directory is sound and both names are in `plugins.enabled`, so the
+   collision test is reached rather than the disabled state.
 7. Given the p4 home from row 2 (listed in `plugins.disabled`), When `install.sh
    --no-service --hermes-home <p4> --enable-mesh --announce-name MeshProfile --venv
    <tmp>/venv` runs piped, Then p4 carries its own resolved path, that name and both
@@ -1114,10 +1144,11 @@ runs in-process. No row runs against the live gateway (A21's fence and its
 8. Given the same home, When `--enable-mesh` runs with `--check`, with `--global`,
    without `--announce-name`, or with no `--enable-mesh` but `--announce-name`, Then each
    exits nonzero naming the conflict and writes nothing; and When the home's explicit
-   path resolves to another home's, Then it exits nonzero with D4's migration steps
-   instead of writing.
+   path resolves to another home's, Then it exits nonzero with the rotate-fresh
+   instruction instead of writing.
 9. Given an accepted home with no `RETICULUM_DISPLAY_NAME`, When the announce-name
-   prompt is answered blank, Then it asks again and no `.env` is written; When a name is
+   prompt is answered blank, Then it asks again, the directory and both entries still
+   land (acceptance already happened), and only the `.env` block waits; When a name is
    typed, Then it is written verbatim; When the home already carries one, Then the prompt
    shows it and the value is byte-identical. And the only occurrences of "Hermes for
    Reticulum" in `install.sh` are the banner at `:3` and `:224` (D11).
@@ -1139,8 +1170,8 @@ runs in-process. No row runs against the live gateway (A21's fence and its
 13. `python3 scripts/security-sweep.py --untracked` clean, and the skill-doc pointer
     added per the standing spec-code-skill rule.
 
-**Status:** ruled 2026-12-01 — D1-D11 closed by the operator, D1 revised by them the same
-day (single-target prompt → per-profile sweep), D8 and D7 re-specified after review to
+**Status:** ruled 2026-12-01 — D1-D11 closed by the operator (D1 revised by them the same
+day, D7 and D8 re-specified after review, D9 and D10's scope decided; see each entry) (single-target prompt → per-profile sweep), D8 and D7 re-specified after review to
 match the code (the loader's `plugins.disabled` deny-list, and copies that inherit an
 absolute path), D9's non-sweep rule and D10's scope are recorded where they were made.
 Build in a fresh session, to the acceptance list above. Citations into `tasks.md` here
@@ -1498,8 +1529,8 @@ home or a profile install manufactures the default home), nothing more; the `:19
 comment above the heredoc names the old config path literally and should be updated with
 the two lines. Joining the early-exit branches is A6's work, not this card's. A6's prompt stays
 A6's. **Amended 2026-12-01 by A31 D7:** the plugin entries become conditional on
-A31's mesh prompt — a named home that declines (or is never asked) gets neither
-entry, so row 2's "both plugin names in `plugins.enabled`" describes an install
+A31's mesh prompt — a named home that declines the offer gets neither entry (a home
+never asked, the no-TTY path, keeps them exactly as this decision writes them), so row 2's "both plugin names in `plugins.enabled`" describes an install
 that accepted. `approvals.timeout: 900` stays unconditional there.
 
 D-6. **Archived bridge unit.** The rendered unit goes to `${HOME}/.config/systemd/user/`
