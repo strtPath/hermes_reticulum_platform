@@ -1815,9 +1815,10 @@ Collected 518 = base 509 + 9 new tests in `tests/test_reticulum_transport.py`
 (`TestFakeFidelity` 5, `TestLifecycle` 4);
 `test_embedded_start_without_owner_starts_transport` is renamed
 `test_unstarted_transport_is_started`, because no released RNS (0.9.4 through
-1.6.1) leaves the daemon unstarted after the constructor. Suite: real-base 515
-passed / 2 skipped / 1 failed (the parity drift only, proved at the base),
-CI-stub 511 passed / 7 skipped. Row 6's 734 figure was re-measured, see the row.
+1.6.1) leaves the daemon unstarted after the constructor. Suite at this head,
+rebased onto the A24 merge: real-base 513 passed / 2 skipped / 3 deselected, no
+failures, CI-stub 511 passed / 4 skipped / 3 deselected. Row 6's 734 figure was
+re-measured, see the row.
 
 ## Card A24: the default suite is green on any box, and a new test is seen red first
 
