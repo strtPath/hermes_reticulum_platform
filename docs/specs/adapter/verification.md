@@ -413,6 +413,45 @@ unchanged; the gate they pin is untouched.
 
 ---
 
+## Card A23: embedded transport lifecycle, close the seams PR #20 left
+
+Built on `step/A23-transport-lifecycle` off dev@`acbc6e1`. The card's three library
+citations were re-checked against the installed RNS 1.6.1 wheel (the box's `reticulum-env`
+venv, `lib/python3.14/site-packages/RNS`) before coding, and all three land
+exactly: `Transport.exit_handler` sets `_should_run = False` at `Transport.py:4980`,
+`destinations_lock = Lock()` is a plain lock at `Transport.py:288`, and
+`Destination.expand_name` joins with `"."` and raises `ValueError` on a dot at
+`Destination.py:98-112`. `Reticulum.__init__` calls `Transport.start(self)` unconditionally at
+`Reticulum.py:404`, which is the constructor shape the fake now models.
+
+| # | Acceptance criterion | Evidence | Result | Gap |
+|---|---|---|---|---|
+| 1 | A start after an exit handler raises and names the restart remedy, pinned by a test | `tests/test_reticulum_transport.py::TestLifecycle::test_start_after_an_exit_handler_ran_is_refused` — the fake's `exit_handler` mirrors `Transport.py:4980` (`_should_run = False`, nothing re-arms it), then `start()` raises `RuntimeError` matching `restart the gateway` and `is_running` stays `False`. Gate at `src/hermes_reticulum/plugin/transport.py:432-437`, ahead of the owner/ready guards so a dead daemon is never reported connected. Red before: without the gate the call returns normally (`DID NOT RAISE`) | PASS | - |
+| 2 | A shared-instance client's `stop()` deregisters only its own destination, never calls `exit_handler`, and leaves `owner`/`ready` alone | `::TestLifecycle::test_shared_instance_stop_leaves_the_daemon_alone` — `is_connected_to_shared_instance=True` with a foreign destination pre-registered: after `stop()` the foreign one is still there, ours is gone, `exit_calls == 0`, `owner`/`ready` unchanged; the restart re-registers and `start_calls` stays 1. Green at the base as well: the contract already held and nothing exercised it, so this row is the coverage, not a behaviour change | PASS | - |
+| 3 | The fakes carry 1.6.1's shapes: plain lock, dotted `expand_name` that rejects dots, constructor starts the transport | `TestFakeFidelity::test_destinations_lock_is_not_reentrant` (type is `threading.Lock()`, not `RLock`), `::test_expand_name_joins_with_dots` (`lxmf.delivery`, `lxmf.delivery.path`), `::test_expand_name_rejects_a_dot_in_the_app_name`, `::test_expand_name_rejects_a_dot_in_an_aspect` (both `ValueError`, message pinned to `app names` / `aspects`), `::test_reticulum_constructor_starts_the_transport` (the fixture's `Reticulum` constructor calls `Transport.start`, mirroring `Reticulum.py:404`; `owner` is the instance and `ready` is True). The fake also flips `_should_run` in its `exit_handler`, without which row 1's shape is unreachable | PASS | - |
+| 4 | The stale-destination warning names the isolated storage path, asserted on the log record | `::TestLifecycle::test_stale_destination_warning_names_the_storage_path` — caplog finds exactly one `Deregistering stale delivery destination` record and asserts its `getMessage()` contains `rebuilt.storage_path`; message at `transport.py:733-741`. Red before: the same record carried no path | PASS | - |
+| 5 | Nit batch: the fake's `self.hash = self.hash(...)` renamed; QUICKSTART's "(this PR)" replaced with the PR number | Rename done at the fake's `__init__`: `self.hash = _FakeDestination.hash(...)`, the form `Destination.py:204` itself uses (`self.hash = Destination.hash(...)`), so the name no longer reads as self-assignment and the class lookup is explicit. QUICKSTART half **open**: `QUICKSTART.md:178` still reads "(this PR)" — the replacement needs the PR number, which exists only once the PR is opened | PASS | QUICKSTART nit open by design: the number is not knowable in the build session |
+| 6 | Full suite unchanged from the card base except the new tests | Base re-measured at `acbc6e1` (the card's 734 was written at `be69bd0`, before A30 deleted the bridge and eleven test files): 509 collected. Real-base base `1 failed, 506 passed, 2 skipped`; head `1 failed, 514 passed, 2 skipped` — the same single failure, `tests/test_tool_emoji.py::TestParityWithInstalledGateway::test_table_has_no_undeclared_extras` (the A24 parity drift), and the delta is exactly the 8 new tests. CI-stub (fresh empty `HOME` + both `HERMES_*` roots at `/nonexistent`, `env -u PYTHONPATH`) base `502 passed, 7 skipped`, head `510 passed, 7 skipped`, exit 0 both. Collected 517 = 509 + 8 | PASS | - |
+
+Red-before, measured at the unmodified base `acbc6e1` (tests written first, source and fake
+untouched): the 8 new nodes give `7 failed, 1 passed` — rows 1, 3 and 4 red as
+`DID NOT RAISE` / wrong fake shape / warning without the path, and row 2's pin already green
+because stop() never called the exit handler. Green after: the whole transport file
+`102 passed`, and the two full-suite modes as in row 6.
+
+One test is renamed rather than repurposed: `test_embedded_start_without_owner_starts_transport`
+became `test_transport_left_unstarted_by_an_older_rns_is_started`, because with the
+1.6.1-shaped fake the constructor starts the daemon and the old name would have asserted a
+branch that no longer occurs; the pre-1.6 shape is now built explicitly.
+
+Observed once, not a row: the full CI-stub run hit `subprocess.TimeoutExpired` in
+`tests/test_embedded_real_reticulum.py`'s 120-second child (the child had printed `OK`; the
+parent was still draining the pipes). The file alone passes in ~7 s and the next full stub run
+was green, so it is a wall-clock flake on a loaded box, not a regression — the same file is
+unmodified by this branch.
+
+---
+
 ## Card A30: retire the standalone bridge to an archive branch
 
 Archive first, delete second: branch `archive/hermes-reticulum-bridge` and annotated tag

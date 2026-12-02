@@ -423,6 +423,19 @@ class ReticulumTransport:
             logger.info("Transport already started (idempotent start)")
             return
 
+        # A previous RNS exit handler in this process (RNS.exit(), or the
+        # atexit hook it registers) set Transport._should_run False, and
+        # nothing in RNS ever sets it back: every transport loop is gone for
+        # the life of the process. owner and ready stay set, so the ownership
+        # and readiness guards below would both pass and start() would report
+        # "connected" over a stack that processes nothing.
+        if getattr(RNS.Transport, "_should_run", True) is False:
+            raise RuntimeError(
+                "RNS Transport is no longer running in this process: its exit "
+                "handler ran and set Transport._should_run = False, and RNS "
+                "never re-arms it — restart the gateway process to reconnect"
+            )
+
         # A stop() armed the probe-abort flag; a start() after stop() is a
         # supported sequence and must re-arm probing, or every later
         # cold-path send silently skips its request and wait (Greptile P1
@@ -720,8 +733,9 @@ class ReticulumTransport:
         for destination in stale:
             logger.warning(
                 "Deregistering stale delivery destination %s left by a "
-                "previous connect on the reused RNS instance",
+                "previous connect on the reused RNS instance (storage %s)",
                 RNS.hexrep(destination.hash, delimit=False)[:8],
+                self.storage_path,
             )
             RNS.Transport.deregister_destination(destination)
 
