@@ -1995,6 +1995,7 @@ clone before being written down here:
    | a base-side collection error that does not name the node's file | `DID NOT RUN`, never `RED` |
    | `src/` reverted and the test passes | `GREEN WITHOUT THE FIX`, exit nonzero |
    | the diff touches a path outside `src/` | `NOT COVERED`, naming the path |
+   | a change under `tests/` (a fixture, a helper the node imports) makes the node pass without `src/` | not detectable: `tests/` stays at HEAD, so the verdict is about `src/` only and the caller owns keeping the instrument honest |
    | `SIGINT` or `SIGTERM` mid-test | a trap prints the leaked worktree path before exiting |
    | `SIGKILL` mid-test | nothing is printed; `git worktree list` shows it and the docs say how to remove it |
 

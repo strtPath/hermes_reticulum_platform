@@ -113,9 +113,10 @@ cut at HEAD, so an uncommitted test is not there. Running pytest by hand needs `
 for an `ambient` test (a bare node id is deselected with a count and no reason); the helper
 clears the fence itself, so do not pass the flag to it. Put the raw verdict line in the PR
 body, not a summary of it — `docs/specs/adapter/tasks.md` (card A24) says what each outcome
-means, and a diff that reaches outside `src/` and `tests/` reports `NOT COVERED` because
-`src/` is all the helper reverts: `tests/` stays at HEAD, so a test that passes only because
-of a tests/-side change is not something the helper can see.
+means. A diff with nothing under `src/` reports `NOT APPLICABLE`; a fix that also touches a
+path outside `src/` and `tests/` reports `NOT COVERED`, because `src/` is all the helper
+reverts. `tests/` stays at HEAD, so a test that passes only because of a tests/-side change
+is not something the helper can see.
 
 ## Layout
 
