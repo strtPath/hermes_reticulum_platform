@@ -58,7 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Per-profile mesh bring-up** (card A31): `install.sh` sweeps a Hermes root's
   homes on a TTY and classifies each by its plugin directory, its
   `plugins.enabled`/`plugins.disabled` listing and its resolved storage path,
-  then offers the ones that need work (all, choose each, or none). An accepted
+  then offers the ones that need work (all, choose each, or none), including an
+  enabled, named home that has no storage key, which gets its own path written
+  while its name is kept. An accepted
   home gets the plugin directory, a `# Reticulum` block in its `.env` with its
   own path from the new stdlib-only `hermes_reticulum.core.paths` resolver, a
   display name typed by the operator (never a default) and both

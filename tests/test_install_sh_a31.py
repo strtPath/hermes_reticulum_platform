@@ -541,6 +541,44 @@ def test_row09_two_profile_docs_and_offer_wording():
     assert "QUICKSTART.md" in skill and "Enabling a second profile" in skill
 
 
+# ─── Row 12: a named, enabled home with no key is offered its path ──────────
+
+
+@SCRIPT_AVAILABLE
+def test_row12_named_enabled_home_without_a_key_is_offered_its_path(tmp_path):
+    home = tmp_path / "home"
+    root = named_root(home)
+    p8 = root / "profiles" / "p8"
+    (p8 / "plugins" / "reticulum").mkdir(parents=True)
+    write(p8 / "plugins" / "reticulum" / "venv_path.txt", "/tmp/venv\n")
+    write(p8 / "config.yaml", "plugins:\n  enabled:\n    - reticulum\n")
+    write(p8 / ".env", "RETICULUM_DISPLAY_NAME=Legacy Node\n")
+    before = snapshot(p8)
+
+    proc = run_pty(
+        home, ["--no-service", "--hermes-home", root, "--venv", home / "venv"], "all\n"
+    )
+    assert proc.returncode == 0, out_of(proc)
+    out = out_of(proc)
+    assert "no own storage path" in out, out
+    env = (p8 / ".env").read_text(encoding="utf-8")
+    assert f"RETICULUM_STORAGE_PATH={p8}/.reticulum-gateway/storage" in env
+    assert "RETICULUM_DISPLAY_NAME=Legacy Node" in env
+    assert (p8 / "plugins" / "reticulum" / "venv_path.txt").is_file()
+    assert snapshot(p8) != before
+    # The default home is exempt, never offered as a keyless home.
+    offered = out.split("The following Hermes homes need Reticulum setup:", 1)[1]
+    offered = offered.split("Set up all of them", 1)[0]
+    assert not any(line.startswith(f"  {root}: ") for line in offered.splitlines())
+
+    proc2 = run_pty(
+        home, ["--no-service", "--hermes-home", root, "--venv", home / "venv"], "all\n"
+    )
+    out2 = out_of(proc2)
+    assert "no own storage path" not in out2
+    assert "already set up" in out2 and str(p8) in out2.split("already set up:", 1)[1]
+
+
 # ─── Row 11: sweep + no literal home paths ─────────────────────────────────
 
 

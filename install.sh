@@ -426,6 +426,21 @@ def _display_name(home, cfg):
     return (str(value) if value else "").replace("\t", " ").replace("\n", " ")
 
 
+def _has_explicit_key(home, cfg):
+    """A key the adapter can read today, not A17's future default.
+
+    The running adapter falls back to the default home's literal when a home
+    has no key (transport.py:311), so a keyless home must be offered the block
+    even though the resolver can name the path it would like to use.
+    """
+    if _config_path(cfg):
+        return True
+    return bool(
+        read_env_value(home, "RETICULUM_STORAGE_PATH")
+        or read_env_value(home, "RETICULUM_STORAGE")
+    )
+
+
 default_home = sys.argv[1]
 homes = sys.argv[2:]
 configs = {home: load_config(home) for home in homes}
@@ -475,6 +490,8 @@ for home in homes:
         kind = "notenabled"
     elif not _display_name(home, cfg):
         kind = "name"
+    elif home != default_home and not _has_explicit_key(home, cfg):
+        kind = "path"
     else:
         kind = "skip"
     print(
@@ -856,6 +873,11 @@ _run_sweep() {
                 offered+=("$home")
                 offered_kind+=("$kind")
                 ;;
+            path)
+                echo "  $home: ${paths[$i]} [enabled, no own storage path]"
+                offered+=("$home")
+                offered_kind+=("$kind")
+                ;;
         esac
         i=$((i + 1))
     done
@@ -875,6 +897,7 @@ _run_sweep() {
             broken|broken-empty) echo "  ${offered[$i]} - broken install" ;;
             notenabled) echo "  ${offered[$i]} - installed, not enabled" ;;
             name) echo "  ${offered[$i]} - enabled, no announce name" ;;
+            path) echo "  ${offered[$i]} - enabled, no own storage path" ;;
         esac
         i=$((i + 1))
     done
