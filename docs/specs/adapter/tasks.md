@@ -1803,9 +1803,9 @@ commit `be69bd0` on dev.
    eleven test files from `dev`.
 
 **Status:** in-review 2026-12-02 — branch `step/A23-transport-lifecycle` off
-dev@`acbc6e1`, one PR into `dev`. Rows 1-4 built; row 5's rename done, its
-QUICKSTART half open (`QUICKSTART.md:178` still says "(this PR)", which needs the
-number this PR gets). Collected 517 = base 509 + 8 new tests in
+dev@`acbc6e1`, PR #28 into `dev`. All six rows closed: rows 1-4 built, row 5's
+rename done and `QUICKSTART.md:178` now names PR #28, row 6 re-measured at
+`acbc6e1`. Collected 517 = base 509 + 8 new tests in
 `tests/test_reticulum_transport.py` (`TestFakeFidelity` 5, `TestLifecycle` 3);
 `test_embedded_start_without_owner_starts_transport` is renamed
 `test_transport_left_unstarted_by_an_older_rns_is_started` and now builds the
