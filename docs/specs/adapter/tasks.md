@@ -1904,7 +1904,8 @@ clone before being written down here:
 
 **Blocked by:** nothing.
 
-**Amended 2026-12-02 at build time** (three rows changed under this card by the tree):
+**Amended 2026-12-02 at build time** (three amendments touching five rows: row 1 retired;
+3, 4 and 7 re-measured at the current base; 5 re-read):
 
 - **Row 1 retires with A30.** `test_sd_notify_sends_to_socket` lived in `test_core`'s bridge
   tests; A30 deleted them with the package, so no test in this tree binds a UNIX socket under
@@ -1982,7 +1983,7 @@ clone before being written down here:
    | fix adds a new module under `src/` (the test cannot import it without the fix) | `RED`, reported as a collection error, and still `RED` |
    | fix is committed and an untracked copy sits in the main tree | the committed case's verdict, never `GREEN WITHOUT THE FIX` |
    | an unrelated tracked edit sits under `src/` in the main tree | ignored; verdict identical to the clean-tree run |
-   | `scripts/red-check.sh --self-test`, which builds base → parent → fix in a temp dir outside pytest and runs the fix's node twice | `--base <parent commit>` is `RED`; `--base <fork point>` is `GREEN WITHOUT THE FIX`; the pair proves the flag load-bearing, and the self-test names the three commits so a reviewer can rebuild it by hand. PR #20's branch is **not** that fixture: its ref has moved onto the later fix, so both readings report `RED` |
+   | `scripts/red-check.sh --self-test`, which builds base → parent → fix in a temp dir outside pytest and runs the fix's node twice, plus a same-size pair (fix differs from its parent by one character, so a reused `.pyc` would report `GREEN`) | `--base <parent commit>` is `RED`; `--base <fork point>` is `GREEN WITHOUT THE FIX`; the pair proves the flag load-bearing, the same-size pair is `RED`, and the self-test names every commit so a reviewer can rebuild it by hand. PR #20's branch is **not** that fixture: its ref has moved onto the later fix, so both readings report `RED` |
    | `--base` omitted | usage line on stderr, nonzero exit, nothing run |
    | `--base` not an ancestor of `HEAD` | refused, nonzero exit, nothing run |
    | `--base` equal to `HEAD` | refused as vacuous, nonzero exit, nothing run |
