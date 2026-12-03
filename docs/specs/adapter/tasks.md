@@ -48,6 +48,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | merged 2026-11-30 (PR #24, squash `b1b9aee`): built on `step/A30-retire-bridge`, collected 509; the one real-base red was the A24 parity drift, fenced by PR #27 |
 | A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
 | A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves the substitution sites and the example | ruled 2026-12-03 (D1-D7); ready to build |
+| A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the child exits on its own within seconds and on SIGTERM; a wedged child hits its own bound before `subprocess.run`'s 120 s timeout | open, proposed 2026-12-03 (issue #30); A32 is still in PR #26 |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -2500,6 +2501,78 @@ nodes silent. This card changes neither the gate nor the activation logic.
     README.md QUICKSTART.md docs/skills/repo-navigation.md` returns no hit.
 
 **Status:** ruled 2026-12-03 (D1-D7); ready to build. Branch off `dev@ad48568`.
+## Card A33: the embedded-transport scenario child outlives a killed pytest run
+
+**Build:** Give the `SCENARIO` child in `tests/test_embedded_real_reticulum.py` its own
+way out. The test spawns it with `subprocess.run(..., timeout=120)` (`:130-136`); that
+timeout handles a wedged scenario only while the pytest process is alive to enforce it.
+When an outer harness timeout SIGKILLs pytest, the child reparents to `systemd --user`
+and stays: its only exit is `os._exit(0)` at `:116` after the assertions pass, and
+nothing watches the parent. Measured on 2026-12-03: a child of this test started
+2026-12-02 01:53 was still running 31 hours later, reparented to `systemd --user`; it
+survived SIGTERM, and SIGKILL ended it. Issue #30 records two earlier children from the
+same test, found on the morning of 2026-12-02. RNS 1.6.1 installs SIGTERM/SIGINT
+handlers in `Reticulum.__init__` that call `RNS.exit()` and `os._exit(0)`, so a kill
+should work while the main thread is responsive; the measured orphan did not take it,
+and that is the reason the fix below rests on a watchdog rather than on a signal.
+
+The child should:
+
+1. record its parent pid at start, then run a daemon watchdog that checks
+   `os.getppid()` twice a second and calls `os._exit(1)` when it changes (the parent
+   died and the child was reparented);
+2. enforce its own wall-clock deadline inside the 120 s timeout and `os._exit(1)` when
+   it passes, with the bound overridable by an env var so a test can set it to two
+   seconds;
+3. remove its `tempfile.mkdtemp(prefix="hermes-embedded-")` tree on the way out, so an
+   orphan (if one ever escapes) does not also leave config and storage behind.
+
+`subprocess.run`'s timeout stays as the parent-side path. Nothing in `src/` changes.
+
+**Spec basis:** none; this is test honesty, the class A24 owns ("a test must not
+outlive its run"). It closes the reproduction in issue #30.
+
+**Blocked by:** nothing. A32 is unrelated and still in PR #26.
+
+**Open decisions (operator ruling needed):**
+
+- D1: mechanism. Recommendation: the parent-pid watchdog plus the child deadline —
+  portable, no `preexec_fn` in a pytest process that already has threads, and no
+  Linux-only syscall. The issue also lists `prctl(PR_SET_PDEATHSIG, SIGKILL)`; it is
+  kernel-delivered and faster, but `preexec_fn` is documented unsafe in a threaded
+  process and macOS has no counterpart. Do not add both.
+- D2: does the child install its own SIGTERM/SIGINT handlers (replacing RNS's) that
+  call `os._exit(1)`? Recommendation: yes, but as a stopgap only. It makes the
+  operator's `kill` work in the ordinary case and costs two lines. It cannot replace
+  the watchdog: the measured orphan survived SIGTERM, so a state exists where the
+  handler does not run.
+- D3: does the child delete its temp tree, or is that pytest's job? Recommendation:
+  delete it in the child's exit path. A killed parent never runs pytest's cleanup, so
+  the orphan keeps its config and storage directories; removing them costs one
+  `shutil.rmtree(..., ignore_errors=True)`.
+
+**Acceptance:**
+
+1. Given the ordinary scenario, When the suite runs, Then it exits 0 and prints `OK`;
+   the collected count is the base count plus the new tests, with no new skips.
+2. Given a parent process that starts the scenario child and is then SIGKILLed, When
+   three seconds pass, Then the child has exited on its own and no process whose
+   command line carries the `SCENARIO` source remains.
+3. Given a running child, When it is sent SIGTERM, Then it exits within two seconds
+   instead of surviving (today it survives).
+4. Given a child wedged with its parent still alive, When its deadline (set to two
+   seconds by the test's env override) passes, Then it exits nonzero before
+   `subprocess.run`'s 120 s timeout would fire.
+5. Given the child's exit path, When it ends by any of the above routes, Then its
+   `hermes-embedded-` temp directory is gone.
+6. The new regression test is seen red against the base
+   (`scripts/red-check.sh <node> --base ad48568`, or the scratch-branch form the
+   card's docs diff requires), and green at the head.
+7. Both suite modes are green at the head with the base pass/skip counts plus the new
+   tests.
+
+**Status:** open, proposed 2026-12-03 from issue #30 and the live recurrence measured
+the same morning. Build not started; awaiting D1-D3.
 
 ## Branch and PR workflow
 
