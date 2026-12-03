@@ -46,7 +46,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | merged 2026-12-02 (PR #28, squash `d50ea79`): built on `step/A23-transport-lifecycle` off dev@`acbc6e1`, rebased onto the A24 merge; collected 518 (509 + 9 new); real-base 513 passed / 2 skipped / 3 deselected, CI-stub 511 / 4 / 3; review round 1 GO 4/5, its five applicable items folded |
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | merged 2026-12-02 (PR #27, squash `2bb58ba`); one PR from `step/A24-suite-honesty`: registered `ambient` marker with `-m "not ambient"` in `addopts` plus `--strict-markers`, `scripts/red-check.sh` with `--self-test`, the AGENTS.md rule; row 1 retired with A30 (its test left with `test_core`'s bridge tests), row 7 re-measured at `acbc6e1` |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | merged 2026-11-30 (PR #24, squash `b1b9aee`): built on `step/A30-retire-bridge`, collected 509; the one real-base red was the A24 parity drift, fenced by PR #27 |
-| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
+| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -445,9 +445,9 @@ plugin shipping).
 **Blocked by:** A1.
 **Acceptance:** Given a fresh checkout with only `config.yaml` set (no env vars), When the
 gateway starts, Then the adapter announces with the configured display name and cadence.
-**Progress:** the transport now receives `PlatformConfig.extra` (connect() passes it), so a
-setting that reaches the adapter is no longer dropped on the floor before the transport. The
-`apply_yaml_config_fn` registration itself remains to be added.
+**Progress:** the transport receives `PlatformConfig.extra` (`connect()` passes it), so a
+setting that reaches the adapter is no longer dropped before the transport; the
+`apply_yaml_config_fn` registration landed with the merge below.
 **Status:** merged 2026-11-28 (PR #15, squash `76d7696`); branch off dev@`91f97f0`. Hook registered table-driven through
 `_shared.apply_yaml_bridge` (`display_name`, `announce_interval`); §17.5 closed with it.
 Live row (gateway start announcing from YAML-only config) not run on the box yet; the
@@ -1222,8 +1222,9 @@ warning, both above).
     approvals) while the global setup still ran; the same fixture answered all installs
     it. A piped run keeps the single-target install.
 
-**Status:** ruled 2026-12-01 — D1-D11 closed by the operator: D1 revised by them the same
-day (single-target prompt → per-profile sweep), D7 and D8 re-specified after review to
+**Status:** merged 2026-12-03 (PR #31, squash `ad48568`). Ruled 2026-12-01 — D1-D11
+closed by the operator: D1 revised by them the same day (single-target prompt → per-profile
+sweep), D7 and D8 re-specified after review to
 match the code (the loader's `plugins.disabled` deny-list, and copies that inherit an
 absolute path), D9's non-sweep rule and D10's scope decided. D8 was narrowed again on
 2026-12-02 during the build review: the setup fact is an explicit storage key, and a
@@ -1777,11 +1778,12 @@ belongs to (or refuse a mismatch by name), assert the venv's `sys.version_info[:
 gateway's in a test, and never prepend a foreign-ABI `site-packages`. Card it separately per the
 no-scope-expansion rule.
 
-**Status:** open, proposed 2026-11-26 — peer recommendation adopted by the operator; passed
-senior review **GO 4/5** (fifth pass, 2026-11-27) with zero blocking issues and that pass's
-eight non-blocking nits folded in; carded into `tasks.md` 2026-11-27 (this PR); build not
-started. Line references to `tasks.md` inside this card are coordinates as of dev@`faa63b5`,
-where they were measured. Evidence rows: `verification.md` § Card A21.
+**Status:** merged 2026-11-28 (PR #18, squash `d2a807b`); proposed 2026-11-26 — peer
+recommendation adopted by the operator; passed senior review **GO 4/5** (fifth pass,
+2026-11-27) with zero blocking issues and that pass's eight non-blocking nits folded in;
+carded into `tasks.md` 2026-11-27 (this PR). Line references to `tasks.md` inside this card
+are coordinates as of dev@`faa63b5`, where they were measured. Evidence rows:
+`verification.md` § Card A21.
 
 
 ## Card A23: embedded transport lifecycle, close the seams PR #20 left
