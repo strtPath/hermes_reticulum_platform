@@ -48,7 +48,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | merged 2026-11-30 (PR #24, squash `b1b9aee`): built on `step/A30-retire-bridge`, collected 509; the one real-base red was the A24 parity drift, fenced by PR #27 |
 | A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
 | A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves the substitution sites and the example | ruled 2026-12-03 (D1-D7); ready to build |
-| A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | open, proposed 2026-12-03 (issue #30); A32 lives in PR #26 |
+| A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | open, proposed 2026-12-03 (issue #30); Card A32 is in this file |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -2545,7 +2545,7 @@ The child should:
 **Spec basis:** none; this is test honesty, the class A24 owns ("a test must not
 outlive its run"). It closes the reproduction in issue #30.
 
-**Blocked by:** nothing. A32 lives in PR #26 and does not block this card.
+**Blocked by:** nothing. Card A32 is in this file and does not block this card.
 
 **Open decisions (operator ruling needed):**
 
@@ -2577,13 +2577,13 @@ outlive its run"). It closes the reproduction in issue #30.
    The new tests sit in the same module and inherit its `pytest.importorskip("RNS")`
    and `("LXMF")`, so a box without RNS counts them as skips; name the expected passed
    and skipped counts per mode in the PR.
-2. Given a frozen copy of the base scenario and the fixed scenario, both carrying the
-   same test-only stall hook, When the parent is SIGKILLed at two points, as soon as
-   the child is visible (before its temp tree) and again after it reports ready, Then
-   the base copy still runs past the window and the fixed child exits nonzero within a
-   ten-second polling deadline, with its exit cause written to a file or inherited fd
-   (not the dead parent's stdout) and naming the parent-death branch, not the 110 s
-   deadline. The matcher is pinned to `/proc/<pid>/cmdline` (or `ps -ww -eo args=`),
+2. Given a frozen copy of the base scenario and the fixed scenario, both with the default
+   110 s deadline and carrying the same test-only stall hook, When the parent is SIGKILLed
+   at two points, as soon as the child is visible (before its temp tree) and again after it
+   reports ready, Then the base copy still runs past the window and the fixed child exits
+   nonzero within a ten-second polling deadline, with its exit cause written to a file or
+   inherited fd (not the dead parent's stdout) and naming the parent-death branch, not the
+   110 s deadline. The matcher is pinned to `/proc/<pid>/cmdline` (or `ps -ww -eo args=`),
    and the test proves its candidate set was non-empty before asserting it is empty.
    It then SIGKILLs the base copy and asserts it is gone.
 3. Given a child driven into RNS's exit path with the one-shot guard already set and a
