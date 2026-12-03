@@ -608,3 +608,42 @@ ERROR tests/test_paths.py
 1 error in 0.03s   (pytest exit 4; the node is red without src/hermes_reticulum/core/paths.py)
 ```
 
+## Card A32: No display name, no announce
+
+Built on `step/A32-no-display-name-no-announce` off `dev@7f896e0` (2026-12-03).
+
+| # | Acceptance criterion | Evidence | Result | Gap |
+|---|---|---|---|---|
+| 1 | An unnamed transport registers the destination, makes no `announce()` call, starts no timer, logs no announce lines, and logs one WARNING naming the setting and the storage path | `tests/test_reticulum_transport.py::TestNoDisplayName::test_start_without_name_registers_but_announces_nothing` -> `1 passed`; `destination is not None`, `announce_count == 0`, `_announce_timer is None`; the WARNING matches `RETICULUM_DISPLAY_NAME`, `display_name` and `t.storage_path`; neither `Announced delivery identity` nor `Periodic re-announce` is in `caplog.text` | PASS |  |
+| 2 | A named transport announces exactly once with that name and arms a timer at the configured interval | `tests/test_reticulum_transport.py::TestNoDisplayName::test_name_from_env_announces_once_and_arms_the_timer` -> `1 passed`; `announce_count == 1`, `announced_display_name == "MeshGateway"`, `_announce_timer is not None` (default 60 min) | PASS |  |
+| 3 | A named transport with interval 0 announces once and starts no timer | `tests/test_reticulum_transport.py::TestAnnounceOnStart::test_interval_zero_disables_periodic_timer` -> `1 passed`; `announce_count == 1`, `_announce_timer is None` | PASS |  |
+| 4 | `set_display_name("MeshGateway")` on a started unnamed transport announces immediately and starts the timer | `tests/test_reticulum_transport.py::TestNoDisplayName::test_runtime_name_on_a_silent_node_announces_and_arms_the_timer` -> `1 passed`; starts with `_announce_timer is None`; after the rename `destination.announce_count == 1`, `announced_display_name == "MeshGateway"`, `_announce_timer is not None` | PASS |  |
+| 5 | `set_display_name("MeshGateway2")` on a named interval-0 transport announces once and installs no timer | `tests/test_reticulum_transport.py::TestNoDisplayName::test_runtime_name_with_interval_zero_announces_once_no_timer` -> `1 passed`; count moves 1 -> 2, `_announce_timer is None` before and after | PASS |  |
+| 6 | Clearing a name empties both attributes, stops the timer, makes no announce, and a later explicit announce carries no name | `tests/test_reticulum_transport.py::TestDisplayName::test_clearing_display_name_stops_timer_and_announces_nothing` -> `1 passed`; `transport.display_name == ""`, `destination.display_name == ""`, `_announce_timer is None`, `announce_count` unchanged by the clear, and `destination.announce()` then records `announced_display_name == ""` | PASS |  |
+| 7 | A whitespace-only name trims to empty and behaves as row 1 | `tests/test_reticulum_transport.py::TestNoDisplayName::test_whitespace_only_name_is_empty_and_silent` -> `1 passed`; `transport.display_name == ""`, `announce_count == 0`, `_announce_timer is None`, WARNING present | PASS |  |
+| 8 | The package-name literal leaves the plugin and the example env file | `git grep -n '"Hermes for Reticulum"' -- src/hermes_reticulum/plugin config/env.example` -> no output, exit 1 (no hits); the literal remains only in module docstrings, `install.sh` and the README as the product name | PASS |  |
+| 9 | The spec edits land, the named tests pass, both suite modes are green, and each changed-behavior test is seen red at the base | `docs/specs/adapter/spec.md` §12 no longer has a default-name fallback; `docs/specs/adapter/a17-spec.md` §3 derives no default and cites `registration.py:133-144`; the A17 D11 note says A32 retires the runtime default. Real-base: `552 passed, 2 skipped, 3 deselected` (base `545 / 2 / 3`); CI-stub: `550 passed, 4 skipped, 3 deselected` (base `543 / 4 / 3`). Raw red-check verdicts below. The two named-node tests (rows 2 and 5) pin behavior that predates the card and pass at the base by design; every test that asserts the changed behavior is RED at `7f896e0` | PASS |  |
+| 10 | CHANGELOG carries the silent-node upgrade note, and README/QUICKSTART/repo-navigation stop promising a registration or an announce | `CHANGELOG.md` Unreleased "Changed" has the silent-node entry, including the no-final-announce upgrade note; `README.md:70` and `:140`, `QUICKSTART.md:183/:186/:192` and `docs/skills/repo-navigation.md:60` say the name is required for env-only enablement and required to be discoverable; `git grep -n "never registers" README.md QUICKSTART.md docs/skills/repo-navigation.md` -> no output, exit 1 | PASS |  |
+
+Red-first. The code and tests were committed together as `a9fbf38` before the docs, so the
+helper could see the fix; every verdict below ran at that head with `src/` reverted to the
+branch point.
+
+```
+$ scripts/red-check.sh tests/test_reticulum_transport.py::TestNoDisplayName::test_start_without_name_registers_but_announces_nothing --base 7f896e0
+RED: the test fails with src/ at 7f896e0
+$ scripts/red-check.sh tests/test_reticulum_transport.py::TestNoDisplayName::test_whitespace_only_name_is_empty_and_silent --base 7f896e0
+RED: the test fails with src/ at 7f896e0
+$ scripts/red-check.sh tests/test_reticulum_transport.py::TestNoDisplayName::test_runtime_name_on_a_silent_node_announces_and_arms_the_timer --base 7f896e0
+RED: the test fails with src/ at 7f896e0
+$ scripts/red-check.sh tests/test_reticulum_transport.py::TestDisplayName::test_clearing_display_name_stops_timer_and_announces_nothing --base 7f896e0
+RED: the test fails with src/ at 7f896e0
+$ scripts/red-check.sh tests/test_reticulum_transport.py::TestConstruction::test_default_interval_is_60 --base 7f896e0
+RED: the test fails with src/ at 7f896e0
+$ scripts/red-check.sh tests/test_reticulum_transport.py::TestNamedArgumentChain::test_display_name_chain_env_beats_extra_beats_kwarg --base 7f896e0
+RED: the test fails with src/ at 7f896e0
+$ scripts/red-check.sh tests/test_reticulum_adapter.py::TestAdapterConfigValidation::test_no_display_name_keeps_the_adapter_name_empty --base 7f896e0
+RED: the test fails with src/ at 7f896e0
+$ scripts/red-check.sh tests/test_reticulum_adapter.py::TestAdapterConfigValidation::test_connect_log_names_the_silent_node --base 7f896e0
+RED: the test fails with src/ at 7f896e0
+```
