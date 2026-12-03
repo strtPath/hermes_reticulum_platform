@@ -28,7 +28,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A4 | Command feedback: verify the gateway-handled commands on the mesh; send-failure truth as a WARNING | A1 | `/status`, `/resume`, `/new`→`yes` answered on the phone with zero adapter command code; failed LXMF delivery logs a WARNING | code in `dev` (merged 2026-11-21, PR #1; post-merge senior follow-ups same day); rows 1-3 phone exercise open |
 | A5 | `/new` ack names new session id + auto-title — **dropped 2026-11-04 (peer)**; the ack is gateway-side and already carries the title | A4 | none; verification only | dropped |
 | A6 | Tool-call visibility: declare the platform's display tier/overrides so the gateway's existing progress lane renders (low tier by default; mid-turn commentary kept on; `/verbose` is the gateway's command) | A4 | a 22-tool turn is no longer silent after the peer opts in with `/verbose`; mid-turn commentary reaches the peer; `/verbose off` truncates like the CLI | open (amended 2026-11-04) |
-| A7 | YAML config hook (`apply_yaml_config_fn`), display name + announce interval as config keys | A1 | `config.yaml` keys work without env vars | open |
+| A7 | YAML config hook (`apply_yaml_config_fn`), display name + announce interval as config keys | A1 | `config.yaml` keys work without env vars | merged 2026-11-28 (PR #15, squash `76d7696`); the live gateway-start row stays untested |
 | A8 | Ship `approvals.timeout: 900` with LoRa rationale | A1 | mesh approvals survive LoRa latency | done |
 | A9 | P-13 command audit — **dropped 2026-11-04 (peer)**; P-5/P-6 already superseded by gateway commands | A4 | none; no build | dropped |
 | A10 | P-8 `/clarify` verification (source read done; live run outstanding) | A4 | `/clarify` resolves on the mesh or a findings doc proves the gateway gap | open (amended 2026-11-04) |
@@ -42,11 +42,11 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A18 | `docs/skills/repo-navigation.md` is stale: its code map lists five pre-move paths (`src/hermes_reticulum/{cli,core/*}.py`, now under `bridge/`), says "build cards A1-A10" while tasks.md runs to A17, and still calls `adapter` a live branch (deleted 2026-10-24) | - | every path in the navigation table resolves in-tree; card and branch references match the tree | open, proposed 2026-11-21 (PR #3 review, finding F3) |
 | A19 | License close-out per ADR-0002: pyproject still declares ranges (`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`) where the ADR decided exact pins, and the Reticulum License's field-of-use terms appear nowhere a user actually meets them — README's License section says only "MIT", install.sh never shows them, and the PyPI wheels carry no terms text. Vendoring audit 2026-11-21: zero RNS/LXMF source blobs across every committed path and object — re-runnable as `git log --remotes --name-only --pretty=format:` (paths only) or `git rev-list --objects --remotes`, each piped to the vendoring names grep spelled out in the acceptance list below → 0 — and across every local ref; keep it that way. | - | pins match uv.lock under `uv lock --check` plus a test; suite at the pinned pair with only the two named known reds; README and install.sh state the terms verbatim, test-grepped; both vendoring nets in the acceptance list below (content grep and names grep) stay empty | merged 2026-11-23 (PR #5, squash e75e6b0; senior GO 4/5 round 2, greptile 5/5; card landed 2026-11-21 in PR #4): pins applied as rns==1.6.1 / lxmf==1.3.1, terms in README + install.sh, both vendoring nets empty |
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
-| A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): code in `dev` — merged 2026-11-27, PR #18, squash `d2a807b`; named-home install, config writes and read-only `--check` shipped |
-| A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | in-review 2026-12-02: built on `step/A23-transport-lifecycle` off dev@`acbc6e1`, rebased onto the A24 merge; collected 518 (509 + 9 new); real-base 513 passed / 2 skipped / 3 deselected, CI-stub 511 / 4 / 3; review round 1 GO 4/5, its five applicable items folded |
-| A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | in-review 2026-12-02 (`step/A24-suite-honesty`, one PR): registered `ambient` marker with `-m "not ambient"` in `addopts` plus `--strict-markers`, `scripts/red-check.sh` with `--self-test`, the AGENTS.md rule; row 1 retired with A30 (its test left with `test_core`'s bridge tests), row 7 re-measured at `acbc6e1` |
-| A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | in-review 2026-11-30: built on `step/A30-retire-bridge`, collected 509; real-base red on the A24 parity drift only |
-| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | in-review 2026-12-02: built on `step/A31-per-profile-mesh-bringup` (PR #31) off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
+| A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | merged 2026-11-28 (PR #18, squash `d2a807b`); card landed 2026-11-27 (senior GO 4/5 fifth pass); named-home install, config writes and read-only `--check` shipped |
+| A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | merged 2026-12-02 (PR #28, squash `d50ea79`): built on `step/A23-transport-lifecycle` off dev@`acbc6e1`, rebased onto the A24 merge; collected 518 (509 + 9 new); real-base 513 passed / 2 skipped / 3 deselected, CI-stub 511 / 4 / 3; review round 1 GO 4/5, its five applicable items folded |
+| A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | merged 2026-12-02 (PR #27, squash `2bb58ba`); one PR from `step/A24-suite-honesty`: registered `ambient` marker with `-m "not ambient"` in `addopts` plus `--strict-markers`, `scripts/red-check.sh` with `--self-test`, the AGENTS.md rule; row 1 retired with A30 (its test left with `test_core`'s bridge tests), row 7 re-measured at `acbc6e1` |
+| A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | merged 2026-11-30 (PR #24, squash `b1b9aee`): built on `step/A30-retire-bridge`, collected 509; the one real-base red was the A24 parity drift, fenced by PR #27 |
+| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -445,10 +445,10 @@ plugin shipping).
 **Blocked by:** A1.
 **Acceptance:** Given a fresh checkout with only `config.yaml` set (no env vars), When the
 gateway starts, Then the adapter announces with the configured display name and cadence.
-**Progress:** the transport now receives `PlatformConfig.extra` (connect() passes it), so a
-setting that reaches the adapter is no longer dropped on the floor before the transport. The
-`apply_yaml_config_fn` registration itself remains to be added.
-**Status:** in-review — PR #15 off dev@`91f97f0`. Hook registered table-driven through
+**Progress:** the transport receives `PlatformConfig.extra` (`connect()` passes it), so a
+setting that reaches the adapter is no longer dropped before the transport; the
+`apply_yaml_config_fn` registration landed with the merge below.
+**Status:** merged 2026-11-28 (PR #15, squash `76d7696`); branch off dev@`91f97f0`. Hook registered table-driven through
 `_shared.apply_yaml_bridge` (`display_name`, `announce_interval`); §17.5 closed with it.
 Live row (gateway start announcing from YAML-only config) not run on the box yet; the
 deployment keeps its `.env` path, which the card deliberately leaves working.
@@ -1222,8 +1222,9 @@ warning, both above).
     approvals) while the global setup still ran; the same fixture answered all installs
     it. A piped run keeps the single-target install.
 
-**Status:** ruled 2026-12-01 — D1-D11 closed by the operator: D1 revised by them the same
-day (single-target prompt → per-profile sweep), D7 and D8 re-specified after review to
+**Status:** merged 2026-12-03 (PR #31, squash `ad48568`). Ruled 2026-12-01 — D1-D11
+closed by the operator: D1 revised by them the same day (single-target prompt → per-profile
+sweep), D7 and D8 re-specified after review to
 match the code (the loader's `plugins.disabled` deny-list, and copies that inherit an
 absolute path), D9's non-sweep rule and D10's scope decided. D8 was narrowed again on
 2026-12-02 during the build review: the setup fact is an explicit storage key, and a
@@ -1237,7 +1238,8 @@ carries three dated amendments from this card — D-2 and D-4 (the interactive w
 single target, sweep, `--enable-mesh`) and D-5 (conditional entries) — so its record
 reads as amended rather than contradicted.
 
-**Built** 2026-12-02 on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`, PR #31:
+**Built** 2026-12-02 on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`, PR #31,
+merged 2026-12-03 (squash `ad48568`):
 the sweep, `--enable-mesh`, the D5 resolver and the operator docs are in place; collected
 550 (518 at base), real-base 545 passed / 2 skipped / 3 deselected and CI-stub 543
 passed / 4 skipped / 3 deselected (the two modes differ by a skipif pair);
@@ -1776,11 +1778,12 @@ belongs to (or refuse a mismatch by name), assert the venv's `sys.version_info[:
 gateway's in a test, and never prepend a foreign-ABI `site-packages`. Card it separately per the
 no-scope-expansion rule.
 
-**Status:** open, proposed 2026-11-26 — peer recommendation adopted by the operator; passed
-senior review **GO 4/5** (fifth pass, 2026-11-27) with zero blocking issues and that pass's
-eight non-blocking nits folded in; carded into `tasks.md` 2026-11-27 (this PR); build not
-started. Line references to `tasks.md` inside this card are coordinates as of dev@`faa63b5`,
-where they were measured. Evidence rows: `verification.md` § Card A21.
+**Status:** merged 2026-11-28 (PR #18, squash `d2a807b`); proposed 2026-11-26 — peer
+recommendation adopted by the operator; passed senior review **GO 4/5** (fifth pass,
+2026-11-27) with zero blocking issues and that pass's eight non-blocking nits folded in;
+carded into `tasks.md` 2026-11-27 (this PR). Line references to `tasks.md` inside this card
+are coordinates as of dev@`faa63b5`, where they were measured. Evidence rows:
+`verification.md` § Card A21.
 
 
 ## Card A23: embedded transport lifecycle, close the seams PR #20 left
@@ -1852,8 +1855,8 @@ commit `be69bd0` on dev.
    skipped, 1 failed — the parity drift — at `be69bd0`, 739 collected) was
    pre-A30: A30 deleted the archived bridge and eleven test files from `dev`.
 
-**Status:** in-review 2026-12-02 — branch `step/A23-transport-lifecycle` off
-dev@`acbc6e1`, PR #28 into `dev`. All six rows closed: rows 1-4 built, row 5's
+**Status:** merged 2026-12-02 (PR #28, squash `d50ea79`) — branch `step/A23-transport-lifecycle` off
+dev@`acbc6e1`. All six rows closed: rows 1-4 built, row 5's
 rename done and `QUICKSTART.md:178` now names PR #28, row 6 re-measured at
 `acbc6e1`. Review round 1 returned GO 4/5 with seven items: six applied here
 (the `_should_run` gate moved ahead of the idempotent return plus a repeat-start
@@ -2085,7 +2088,7 @@ clone before being written down here:
    deselected`, exit 0. The `3 deselected` is the parity class, and the deleted `TMPDIR`
    test is why the absolute numbers differ from the card's `aee762d` accounting.
 
-**Status:** in-review 2026-12-02 (`step/A24-suite-honesty`). Build complete: registered
+**Status:** merged 2026-12-02 (PR #27, squash `2bb58ba`); branch `step/A24-suite-honesty`. Build complete: registered
 `ambient` marker + `--strict-markers` in `pyproject.toml`, the three parity tests fenced,
 `scripts/red-check.sh` with `--self-test`, and the AGENTS.md rule. Evidence in the card
 amendment above and in `verification.md`. Card landed 2026-11-29; review history: round 1
@@ -2291,7 +2294,7 @@ tree, so "the archive branch" has a stale look-alike; this card names the exact 
    naming the archive branch and tag, and the other 45 are byte-identical: 2 edited, 45
    untouched, 47 in `docs/` after the card.
 
-**Status:** in-review 2026-11-30 — branch `step/A30-retire-bridge` off dev@`f51cf96`, one PR into
+**Status:** merged 2026-11-30 (PR #24, squash `b1b9aee`) — branch `step/A30-retire-bridge` off dev@`f51cf96`, one PR into
 `dev`; archive branch `archive/hermes-reticulum-bridge` + annotated tag `bridge-archive-v0.3.1`
 pushed before the removal commit. Build not started -> built: package, both units and eleven test
 files gone; `test_core` (6 tests), `test_inbound_authenticity` (10) and `test_tool_emoji` (12)
