@@ -2403,9 +2403,9 @@ entirely on this side.
    the default-name fallback, and `docs/specs/adapter/a17-spec.md` §3 to retire the
    derived `Hermes (<profile>)` default while keeping its ruled gate (D7). Remove
    `a17-spec.md:104`'s "The default profile keeps `Hermes for Reticulum`", update the
-   A17 card's deferral note in `tasks.md:1126-1131`, and correct
-   `docs/skills/repo-navigation.md:60`, which still calls the name mandatory. These spec
-   edits are deliverables of this card, not a later pass. A17 §3 also cites
+   A17 card's D11 note that ends "Card A32 (PR #26) proposes retiring it at runtime too",
+   and correct `docs/skills/repo-navigation.md:60`, which still calls the name mandatory.
+   These spec edits are deliverables of this card, not a later pass. A17 §3 also cites
    `registration.py:97-108` for a function that now lives at `:133-144`; update that
    reference.
 6. **Tests** pin the behaviours, including the tests that encode the old default or its
@@ -2483,8 +2483,9 @@ nodes silent. This card changes neither the gate nor the activation logic.
    README as the product name.
 9. The spec edits land: `spec.md` §12 no longer says an empty result falls through to the
    default, and `a17-spec.md` §3 no longer derives `Hermes (<profile>)` or keeps
-   `Hermes for Reticulum` as the default profile's name, while keeping its gate. The
-   tests named in build step 6 pass. The suite is green in both modes, with A24 row 2's
+   `Hermes for Reticulum` as the default profile's name, while keeping its gate. The A17
+   card's D11 note no longer says "Card A32 (PR #26) proposes retiring it at runtime too".
+   The tests named in build step 6 pass. The suite is green in both modes, with A24 row 2's
    commands verbatim: real-base `TMPDIR=<76 chars>
    PYTHONPATH=$HOME/.hermes/hermes-agent/venv/lib/python3.11/site-packages .venv/bin/python
    -m pytest tests/ -q`, and CI-stub `TMPDIR=<76 chars> env -u PYTHONPATH HOME=<fresh
