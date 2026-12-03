@@ -55,6 +55,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   (docs/mesh-bridge-findings-2026-11-29-embedded-double-transport-start.md).
 
 ### Added
+- **Per-profile mesh bring-up** (card A31): `install.sh` sweeps a Hermes root's
+  homes on a TTY and classifies each by its plugin directory, its
+  `plugins.enabled`/`plugins.disabled` listing and its resolved storage path,
+  then offers the ones that need work (all, choose each, or none), including an
+  enabled, named home that has no storage key, which gets its own path written
+  while its name is kept, and the rotate-fresh notice for that repair (worded
+  so a home that never ran is not told it has an old address to bury). An
+  interactive run installs the target only if the sweep accepts it; the
+  single-target install is the pipe path. An accepted
+  home gets the plugin directory, a `# Reticulum` block in its `.env` with its
+  own path from the new stdlib-only `hermes_reticulum.core.paths` resolver, a
+  display name typed by the operator (never a default) and both
+  `plugins.enabled` entries, with both names removed from `plugins.disabled`.
+  A non-interactive run never sweeps: it does the single-target install and
+  prints the block lines, plus for a non-default target the exact
+  `--enable-mesh --announce-name` command.
+  `--enable-mesh` brings one home back onto the mesh and refuses a storage path
+  that another home under this root, or the default home, already resolves,
+  printing the rotate-fresh instruction instead
+  of copying a shared identity. `--check` now prints `<home>: <resolved path>
+  [enabled|not enabled]` for each installed home, plus an enabled home whose
+  plugin is not installed, and names shared paths. README and
+  QUICKSTART gain the "More than one profile on one machine" section and
+  QUICKSTART's troubleshooting table gains the enable-a-second-profile
+  checklist; the skill doc points at it.
 - **Behaviour settings in `config.yaml`** (card A7, PR #15): `display_name`
   and `announce_interval` under the platform's plugin config now reach the
   adapter through the gateway's YAML bridge hook, with an operator env var

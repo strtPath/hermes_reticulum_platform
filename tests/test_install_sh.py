@@ -573,7 +573,12 @@ def test_row06_check_drift_report(root_tree):
     # p2 is green now; the exit stays nonzero on p4's missing marker and
     # p5's empty one — the code is part of the contract, not a suggestion.
     assert recheck.returncode != 0
-    assert str(p2) not in out_of(recheck)
+    recheck_out = out_of(recheck)
+    # A31/D6: --check now prints a path line for every installed home, so
+    # "p2 absent from the output" is no longer the green signal. The stale
+    # marker line is: p2 reads [enabled] and carries no stale-root report.
+    assert f"{p2}: " in recheck_out
+    assert f"stale marker root in {p2}" not in recheck_out
 
 
 def test_row06b_never_installed_profile_reported_on_green_tree(tmp_path_factory):
