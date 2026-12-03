@@ -1830,12 +1830,13 @@ class TestNoDisplayName:
                 r.getMessage() for r in caplog.records
                 if r.levelno == logging.WARNING
             ]
-            assert any(
-                "RETICULUM_DISPLAY_NAME" in line
+            matches = [
+                line for line in warnings
+                if "RETICULUM_DISPLAY_NAME" in line
                 and "display_name" in line
                 and t.storage_path in line
-                for line in warnings
-            ), warnings
+            ]
+            assert len(matches) == 1, warnings
         finally:
             t.stop()
 
