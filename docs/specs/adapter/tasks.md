@@ -47,7 +47,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | merged 2026-12-02 (PR #27, squash `2bb58ba`); one PR from `step/A24-suite-honesty`: registered `ambient` marker with `-m "not ambient"` in `addopts` plus `--strict-markers`, `scripts/red-check.sh` with `--self-test`, the AGENTS.md rule; row 1 retired with A30 (its test left with `test_core`'s bridge tests), row 7 re-measured at `acbc6e1` |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | merged 2026-11-30 (PR #24, squash `b1b9aee`): built on `step/A30-retire-bridge`, collected 509; the one real-base red was the A24 parity drift, fenced by PR #27 |
 | A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
-| A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `transport.py:286-290` and `adapter.py:302-312`, and `start()` announces unconditionally, so every such node shows up in peers' contact lists as the same string | - | an unnamed node registers its destination and announces nothing, logs the missing setting, and `gateway status` says it is not announcing; a name set before or after start is what puts it on the mesh | open, proposed 2026-12-01 |
+| A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves `src/` and the example | ruled 2026-12-03 (D1-D7); ready to build |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -2351,85 +2351,127 @@ the test. Branch order is otherwise free.
 
 **Build:** The adapter must never put a name on the mesh that the operator did not
 choose. Today a home enabled through `plugins.enabled` loads whether or not a name is
-configured, and the empty case falls through to the package name in two places —
-`transport.py:286-290` and `adapter.py:302-312` — after which `start()` calls
-`destination.announce()` unconditionally (`transport.py:554-559`). Hand-enabled profiles
-therefore show up in every peer's contact list as "Hermes for Reticulum": noise, and a
-beacon that says which node runs what software.
+configured, and the empty case falls through to the package name in three places:
+`plugin/transport.py:286-290`, `plugin/adapter.py:309`, and `config/env.example:9`.
+After that `start()` announces unconditionally (`plugin/transport.py:571-573`).
+Hand-enabled profiles therefore show up in every peer's contact list as "Hermes for
+Reticulum": noise, and a beacon that says which node runs what software.
 
 Plugin enablement itself is Hermes core's business and stays untouched. The change is
-entirely on this side:
+entirely on this side.
 
 1. **Empty stays empty.** The transport and the adapter keep `""` when nothing valid is
    configured. `validate_display_name` still trims, coerces and rejects control
    characters and over-length names (`transport.py:131-160`); it stops substituting the
-   package name (spec §12's "empty result falls through to the default name" is the
-   sentence this card removes).
+   package name. Keep `""` rather than `None` at the LXMF boundary:
+   `register_delivery_identity` sets its `default_app_data` callable only when
+   `display_name != None` (`LXMF/LXMRouter.py:432-435`); `None` would strip the versioned
+   blob (name, stamp cost, compression) from any announce that does go out, while `""`
+   keeps a valid blob with a zero-length name.
 2. **No name, no announce.** `start()` still registers the delivery destination, so a
-   peer who already knows the address reaches the node, but skips both the immediate
-   `announce()` and the periodic timer, logging one line that names
-   `RETICULUM_DISPLAY_NAME` (or the YAML `display_name` key) as the missing setting.
-3. **A name set later announces.** `set_display_name` already updates
-   `destination.display_name` through the app-data callable (`transport.py:369-401`, spec
-   §12), so the next announce carries it — the operator can name a running node without a
-   restart.
-4. **The string leaves `src/`.** "Hermes for Reticulum" remains the product name in
-   `install.sh:3`/`:224` and the README; it is not a mesh identity anywhere in the
-   package.
-5. **Tests** pin the four behaviours: no name → destination registered, no announce, no
-   timer; name → announce once plus the timer; name with interval 0 → one announce, no
-   timer (today's meaning preserved); empty-after-strip → still silent; `set_display_name`
-   after start → the next announce carries the new name.
+   peer who already knows the address reaches the node, but it skips both the immediate
+   `announce()` and the periodic timer, and logs one WARNING that names
+   `RETICULUM_DISPLAY_NAME` (or the YAML `display_name` key) and the storage path, which
+   identifies the profile. State the limit precisely: on a shared instance RNS itself
+   emits a path-response announce at registration (`RNS/Transport.py:3402-3407`) and
+   again on reconnect (`:4421-4424`). PATH_RESPONSE announces are not rebroadcast
+   (`:2722`) and are forwarded only when an external interface has a pending path request
+   for the hash (`:2748-2760`). A peer holding the hash still gets a positive path answer
+   because a locally registered destination answers path requests (`:4022`). The node
+   stops broadcasting a name and stops telling strangers which software it runs; it does
+   not become invisible to anyone holding its hash. Fix the comment at
+   `transport.py:564-566` that says RNS/LXMF do not auto-announce on registration; on a
+   shared instance that is false.
+3. **A name set later announces.** `set_display_name` updates `destination.display_name`
+   through the app-data callable and fires an announce immediately (`transport.py:373-404`,
+   the call is at `:403`), not "on the next announce". Starting the periodic timer is new
+   code: today only `start()` starts it (`:575`, `:796`). `set_display_name` must start
+   it at the configured interval when it was not running, must not install one on a node
+   whose interval is 0, and must stop it when the name is cleared (D5).
+4. **The string leaves the package and the example.** "Hermes for Reticulum" remains the
+   product name in `install.sh:3`/`:339` and the README; it is not a mesh identity
+   anywhere in the package. `config/env.example:9` ships it as
+   `RETICULUM_DISPLAY_NAME="Hermes for Reticulum"`; blank that line here, so an operator
+   who copies the example does not get a name they did not choose.
+5. **The docs and specs move with it.** Edit `docs/specs/adapter/spec.md` §12 to retire
+   the default-name fallback, and `docs/specs/adapter/a17-spec.md` §3 to retire the
+   derived `Hermes (<profile>)` default while keeping its ruled gate (D7). These spec
+   edits are deliverables of this card, not a later pass. A17 §3 also cites
+   `registration.py:97-108` for a function that now lives at `:133-144`; update that
+   reference.
+6. **Tests** pin the behaviours, including the five assertions and one fixture that
+   encode the old default: `tests/test_reticulum_transport.py:106`, `:573`, `:1466`,
+   `:1557`, `:1575`, and the fixture at `:1580`. The connect log line
+   (`adapter.py:495-497`) gets a silent-node wording so it does not read "display name ,
+   announce interval 3600s". Row 1 asserts the adapter's own call count; RNS's
+   shared-instance path-response is stated as accepted rather than modelled.
 
 **Spec basis:** `docs/specs/adapter/spec.md` §12 (announces and discoverability — its
-default-name fallback is retired here, its 60-minute cadence and interval-0 rule stand),
-`docs/specs/adapter/a17-spec.md` §3 (the derived `Hermes (<profile>)` default is retired
-here too; A17 keeps the identity/path guard and loses the naming clause), and Card A31
-D11, which stops the installer writing a name at all. This card is the runtime half: a
-config-enabled home that never saw the installer cannot announce a package name either.
+default-name fallback is retired here; its 60-minute cadence and interval-0 rule stand),
+`docs/specs/adapter/a17-spec.md` §3 (the derived `Hermes (<profile>)` default retires
+here too; A17's D1 gate, ruled 2026-11-19, stays), and Card A31 D11, which stops the
+installer writing a name at all. The gate consequence the card must state: after A32, the
+env-only gate still refuses a nameless home (`registration.py:133-144` returns `None`).
+A `plugins.enabled` entry, or a `platforms.reticulum` block in `config.yaml` (issue #16),
+can still activate the adapter without a name; A32's runtime guard is what keeps those
+nodes silent. This card changes neither the gate nor the activation logic.
 
-**Open decisions (operator ruling needed):**
-- D1: with no name, does the adapter start silently or refuse to start? Recommendation:
-  start silently — a receive-only node is legitimate and nothing about the mesh requires
-  announcing — log at WARNING naming the setting, and let `gateway status` show it.
-  Refusing would turn a cosmetic key into an outage.
-- D2: when the name is set at runtime, does the periodic timer start then too?
-  Recommendation: yes, at the configured interval; otherwise a renamed node stays
-  undiscoverable until the next restart.
-- D3: what does `gateway status` print for the silent node? Recommendation:
-  `reticulum: connected, not announcing (no display name)`, so "connected" never
-  implies "discoverable".
-- D4: confirm that interval 0 keeps its meaning for a named node (announce once, then
-  never), with the missing name as a separate gate. No change proposed.
+**Blocked by:** nothing.
 
-**Blocked by:** nothing. Independent of A17: if A17 lands first, its default-name clause
-is already retired by this card's ruling; if this lands first, A17 builds the path guard
-without the naming clause.
+**Rulings (2026-12-03):**
+
+- D1: start silently rather than refuse. A receive-only node is legitimate; the WARNING
+  is the operator signal.
+- D2: a runtime rename starts the periodic timer at the configured interval when one was
+  not running; interval 0 still means one announce and no timer.
+- D3: dropped. `gateway status` is config-derived and has no announce field; the WARNING
+  is the signal. No status row.
+- D4: interval 0 keeps its meaning for a named node: one announce, then never.
+- D5: `set_display_name("")` clears the name, stops the timer and announces nothing; it
+  is no longer a documented no-op.
+- D6: an existing unnamed node stops dead on upgrade. No final announce. CHANGELOG,
+  README and QUICKSTART move with the card.
+- D7: the A17 D1 env-enablement gate stays. A `config.yaml` `platforms.reticulum` block
+  (issue #16) and a `plugins.enabled` entry can both produce a nameless running adapter;
+  the runtime guard handles both.
 
 **Acceptance:**
+
 1. Given a transport constructed with no `RETICULUM_DISPLAY_NAME`, no `display_name`
-   extra key and no argument, When `start()` runs and the RNS fake records announce
-   calls, Then the destination is registered, `announce()` was never called, no timer
-   thread exists, and one WARNING names the setting.
+   extra and no argument, When `start()` runs, Then the destination is registered, the
+   adapter made no `announce()` call, no timer exists, and one WARNING names both the
+   setting and the storage path. RNS's shared-instance path-response is accepted and not
+   part of the call count.
 2. Given the same transport with `RETICULUM_DISPLAY_NAME=MeshGateway`, When `start()`
-   runs, Then exactly one announce carries that name and a timer exists at the configured
-   interval.
+   runs, Then exactly one adapter announce carries that name and a timer exists at the
+   configured interval.
 3. Given a name and `RETICULUM_ANNOUNCE_INTERVAL=0`, When `start()` runs, Then one
    announce happens and no timer exists (today's meaning unchanged).
 4. Given a transport started with no name, When `set_display_name("MeshGateway")` is
-   called and the next announce fires, Then the announce advertises the new name and the
-   timer is running (D2, if ruled yes).
-5. Given `RETICULUM_DISPLAY_NAME="   "` (whitespace only), Then the behaviour is row 1's:
+   called, Then it announces immediately with the new name and a timer runs at the
+   configured interval (D2).
+5. Given a named transport with interval 0, When `set_display_name("MeshGateway2")` is
+   called, Then it announces once and no timer is installed.
+6. Given a named transport with a running timer, When `set_display_name("")` is called,
+   Then the name is empty, the timer is stopped and no announce is made (D5).
+7. Given `RETICULUM_DISPLAY_NAME="   "` (whitespace only), Then the behaviour is row 1's:
    trimmed to empty, no announce.
-6. `git grep -n "Hermes for Reticulum" -- src/` returns no hit, and the suite is green in
-   both harness modes.
-7. `gateway status` for the silent node prints the string D3 rules, asserted in the
-   status test rather than by eye.
+8. `git grep -n '"Hermes for Reticulum"' -- src/hermes_reticulum/plugin config/env.example`
+   returns no hit. The literal may remain in module docstrings, `install.sh` and the
+   README as the product name.
+9. The spec edits land: `spec.md` §12 no longer says an empty result falls through to the
+   default, and `a17-spec.md` §3 no longer derives `Hermes (<profile>)` while keeping its
+   gate. The tests named in build step 6 pass. The suite is green in both modes:
+   real-base `pytest tests/ -q`, and CI-stub with A24 row 2's recipe
+   (`env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent
+   HERMES_VENV_PATH=/nonexistent .venv/bin/python -m pytest tests/ -q`).
+10. CHANGELOG has an Unreleased "Changed" entry saying a nameless node is now silent.
+    README:70, :100 and :140 and QUICKSTART:186/:192 no longer claim a missing name always
+    means "never registers"; they say the name is required for env-only enablement, and
+    required to be discoverable in every case. `git grep -n "never registers" README.md
+    QUICKSTART.md` returns no hit.
 
-**Status:** proposed 2026-12-01 at the operator's instruction — "make sure the adapter
-doesn't announce anything without a custom name set" — after the operator ruled that
-plugin-entry enablement is Hermes core's business and out of scope here. Awaiting
-D1-D3; D4 is a confirmation.
+**Status:** ruled 2026-12-03 (D1-D7); ready to build. Branch off `dev@ad48568`.
 
 ## Branch and PR workflow
 
