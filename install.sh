@@ -398,6 +398,10 @@ def _plugins(cfg):
 
 
 def _listing(cfg):
+    # reticulum is the only listing fact on purpose: the base install writes
+    # both entries, and neither the sweep nor --enable-mesh audits
+    # mesh-tool-gate separately (Card A31, D10 note). A missing gate is not a
+    # sweep outcome, so it must not read as an oversight.
     plugins = _plugins(cfg)
     enabled = plugins.get("enabled") if isinstance(plugins.get("enabled"), list) else []
     disabled = plugins.get("disabled") if isinstance(plugins.get("disabled"), list) else []
@@ -505,6 +509,7 @@ for home in homes:
                 _config_path(cfg),
                 keeper,
                 collides,
+                "yes" if _has_explicit_key(home, cfg) else "no",
                 reason,
             ]
         )
@@ -773,6 +778,18 @@ _print_collision() {
     echo "    The shared identity stays with $keeper."
 }
 
+# A keyless home was resolving the default home's identity until this run gave
+# it a path of its own. Same rotate-fresh instruction as a collision, worded so
+# a home that never ran does not think it has an address to bury.
+_print_keyless_notice() {
+    local home="$1"
+    local default_home="$2"
+    echo "  ⚠ $home had no storage path of its own; until now it resolved the default home's storage path."
+    echo "    If it has been running, its old address is dead: announce the new name and tell peers to use it."
+    echo "    A home that has never run has no old address to bury; for it this is informational."
+    echo "    The shared identity stays with $default_home."
+}
+
 _sweep_root() {
     local home="$1"
     local parent grand
@@ -864,9 +881,9 @@ _run_sweep() {
     _home_facts "$default_home" "${homes[@]}" > "$facts_file"
 
     local -a kinds=() hs=() paths=() listings=() displays=() cfgpaths=()
-    local -a keepers=() collides=() reasons=()
-    local kind path listing display cfgpath keeper coll reason
-    while IFS=$'\x1f' read -r kind home path listing display cfgpath keeper coll reason; do
+    local -a keepers=() collides=() haskeys=() reasons=()
+    local kind path listing display cfgpath keeper coll haskey reason
+    while IFS=$'\x1f' read -r kind home path listing display cfgpath keeper coll haskey reason; do
         kinds+=("$kind")
         hs+=("$home")
         paths+=("$path")
@@ -875,6 +892,7 @@ _run_sweep() {
         cfgpaths+=("$cfgpath")
         keepers+=("$keeper")
         collides+=("$coll")
+        haskeys+=("$haskey")
         reasons+=("$reason")
     done < "$facts_file"
     rm -f "$facts_file"
@@ -1001,10 +1019,14 @@ _run_sweep() {
         # A declined home is never touched. For an accepted home, the
         # directory and entries land before the name is asked: acceptance is
         # the decision, the name only gates the .env block.
-        local this_kind=""
+        local this_kind="" this_haskey=""
         idx=0
         while [[ "$idx" -lt "${#hs[@]}" ]]; do
-            if [[ "${hs[$idx]}" == "$home" ]]; then this_kind="${kinds[$idx]}"; break; fi
+            if [[ "${hs[$idx]}" == "$home" ]]; then
+                this_kind="${kinds[$idx]}"
+                this_haskey="${haskeys[$idx]}"
+                break
+            fi
             idx=$((idx + 1))
         done
         if [[ "$this_kind" != "name" ]]; then
@@ -1024,6 +1046,9 @@ _run_sweep() {
         fi
         _write_env_block "$home" "$this_path" "$name" "$cfgpath" no
         echo "  ✓ $home: $this_path [enabled] - announce name: $name"
+        if [[ "$this_haskey" == "no" ]]; then
+            _print_keyless_notice "$home" "$default_home"
+        fi
         enabled_now+=("$home")
         i=$((i + 1))
     done
@@ -1065,15 +1090,15 @@ _enable_mesh_run() {
         neighbors+=("$other")
     done < <(_enable_mesh_neighbors "$home")
 
-    local facts kind h path listing display cfgpath keeper collides reason
+    local facts kind h path listing display cfgpath keeper collides haskey reason
     facts="$(_home_facts "$default_home" "${neighbors[@]}")"
     local target=""
-    while IFS=$'\x1f' read -r kind h path listing display cfgpath keeper collides reason; do
+    while IFS=$'\x1f' read -r kind h path listing display cfgpath keeper collides haskey reason; do
         if [[ "$h" == "$home" ]]; then
-            target="${kind}"$'\x1f'"${path}"$'\x1f'"${listing}"$'\x1f'"${display}"$'\x1f'"${cfgpath}"$'\x1f'"${keeper}"$'\x1f'"${collides}"
+            target="${kind}"$'\x1f'"${path}"$'\x1f'"${listing}"$'\x1f'"${display}"$'\x1f'"${cfgpath}"$'\x1f'"${keeper}"$'\x1f'"${collides}"$'\x1f'"${haskey}"
         fi
     done <<< "$facts"
-    IFS=$'\x1f' read -r kind path listing display cfgpath keeper collides <<< "$target"
+    IFS=$'\x1f' read -r kind path listing display cfgpath keeper collides haskey <<< "$target"
 
     if [[ "$collides" == "yes" ]]; then
         _print_collision "$home" "$path" "$keeper" "$cfgpath"
@@ -1104,11 +1129,14 @@ _enable_mesh_run() {
     _write_env_block "$home" "$path" "$ANNOUNCE_NAME" "$cfgpath" yes
     echo "  $home: $path [enabled]"
     echo "  ✓ announce name: $ANNOUNCE_NAME"
+    if [[ "$haskey" == "no" ]]; then
+        _print_keyless_notice "$home" "$default_home"
+    fi
     return 0
 }
 
 _print_block_lines() {
-    local facts kind home path listing display cfgpath keeper collides reason
+    local facts kind home path listing display cfgpath keeper collides haskey reason
     local other
     local -a neighbors=()
     while IFS= read -r other; do
@@ -1119,13 +1147,13 @@ _print_block_lines() {
     # the value to write.
     facts="$(_home_facts "$HERMES_HOME_DEFAULT" "${neighbors[@]}")"
     local target_facts=""
-    while IFS=$'\x1f' read -r kind home path listing display cfgpath keeper collides reason; do
+    while IFS=$'\x1f' read -r kind home path listing display cfgpath keeper collides haskey reason; do
         if [[ "$home" == "$HERMES_HOME_TARGET" ]]; then
-            target_facts="$kind"$'\x1f'"$home"$'\x1f'"$path"$'\x1f'"$listing"$'\x1f'"$display"$'\x1f'"$cfgpath"$'\x1f'"$keeper"$'\x1f'"$collides"
+            target_facts="$kind"$'\x1f'"$home"$'\x1f'"$path"$'\x1f'"$listing"$'\x1f'"$display"$'\x1f'"$cfgpath"$'\x1f'"$keeper"$'\x1f'"$collides"$'\x1f'"$haskey"
             break
         fi
     done <<< "$facts"
-    IFS=$'\x1f' read -r kind home path listing display cfgpath keeper collides <<< "$target_facts"
+    IFS=$'\x1f' read -r kind home path listing display cfgpath keeper collides haskey <<< "$target_facts"
     echo ""
     if [[ "$collides" == "yes" ]]; then
         # A piped run must not hand the operator a block that writes another
@@ -1289,39 +1317,36 @@ if [[ ! -f "$ENV_FILE" && -f "$SCRIPT_DIR/config/env.example" ]]; then
     echo "    → Edit $ENV_FILE to customize"
 fi
 
-# ─── Copy plugins to the selected Hermes home's plugins/ ───
-# (A21: HERMES_HOME_TARGET resolved above — the default home unless
-# --hermes-home / HERMES_HOME named another. A31: the same function serves
-# every home the sweep accepts.)
-echo ""
-echo "Setting up Hermes plugins..."
-
-_install_plugin_dirs "$HERMES_HOME_TARGET"
-
-# ─── Enable the plugins in the selected home's config.yaml ───
-# Hermes directory plugins are OPT-IN: a plugin only loads when its name is
-# listed under `plugins.enabled` in config.yaml. Copying the directories is
-# NOT enough — without this step both plugins install silently and never run.
-echo ""
-echo "Enabling Hermes plugins..."
-
-# (A21) Same HERMES_HOME_TARGET as the plugin copies — never a hardcoded
-# default home when --hermes-home named a profile.
+# ─── A31: sweep on a TTY, single-target install on a pipe ───
+# D9: an unattended run never enables a profile nobody asked about. D7: an
+# interactive run installs the target only if the sweep accepts it, so nothing
+# per-home happens before the question. Global setup above (venv, ~/.reticulum,
+# ~/.lxmf, the env template) runs on both paths either way.
+#
+# (A21) HERMES_HOME_TARGET resolved earlier — the default home unless
+# --hermes-home / HERMES_HOME named another. The sweep installs every accepted
+# home, including that target.
 PY_FOR_YAML=""
 if [[ -x "${VENV_DIR}/bin/python" ]]; then
     PY_FOR_YAML="${VENV_DIR}/bin/python"
 elif command -v python3 &>/dev/null; then
     PY_FOR_YAML="$(command -v python3)"
 fi
-_edit_home_config "$HERMES_HOME_TARGET"
 
-# ─── A31: sweep on a TTY, guidance on a pipe ───
-# D9: an unattended run never enables a profile nobody asked about. On a TTY
-# the sweep classifies every home under the root; on a pipe the target gets
-# today's install and the exact command that finishes the job.
 if [[ -t 0 ]]; then
     _run_sweep "$(_sweep_root "$HERMES_HOME_TARGET")" "$HERMES_HOME_DEFAULT"
 else
+    echo ""
+    echo "Setting up Hermes plugins..."
+    _install_plugin_dirs "$HERMES_HOME_TARGET"
+
+    # Hermes directory plugins are OPT-IN: a plugin only loads when its name is
+    # listed under `plugins.enabled` in config.yaml. Copying the directories is
+    # NOT enough — without this step both plugins install silently and never run.
+    echo ""
+    echo "Enabling Hermes plugins..."
+    _edit_home_config "$HERMES_HOME_TARGET"
+
     _print_block_lines
 fi
 

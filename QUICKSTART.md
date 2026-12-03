@@ -71,7 +71,7 @@ RETICULUM_DISPLAY_NAME="Mesh Agent p2"
 HERMES_RETICULUM_ALLOWED_USERS=<lxmf-hash-of-the-client>
 ```
 
-A shared storage path is an identity collision, not a convenience: the second registration wins, the first profile's owner is silently deny-called with no rejection, and the contact name flaps hourly as both adapters re-announce. Give the second home a **fresh** identity — a new path, a new name, and tell peers the old address is dead. Never copy the shared storage directory. The installer prints those rotate-fresh steps and names the home that keeps the shared identity. `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` is the way back onto the mesh for a home that was copied, parked or switched off.
+A shared storage path is an identity collision, not a convenience: the second registration wins, the first profile's owner is silently deny-called with no rejection, and the contact name flaps hourly as both adapters re-announce. Give the second home a **fresh** identity — a new path, a new name, and tell peers the old address is dead. Never copy the shared storage directory. The installer prints those rotate-fresh steps and names the home that keeps the shared identity, including when it gives a keyless profile a path of its own. `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` is the way back onto the mesh for a home that was copied, parked or switched off.
 
 The limit: A31 removes the hijack, not the silence. A profile installed with an empty allowlist still denies every peer and sends no rejection.
 

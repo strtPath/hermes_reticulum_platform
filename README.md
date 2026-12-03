@@ -119,7 +119,7 @@ RETICULUM_DISPLAY_NAME="Mesh Agent p2"
 HERMES_RETICULUM_ALLOWED_USERS=<lxmf-hash-of-the-client>
 ```
 
-What a shared storage path does is not a duplicate-contact cosmetic: the second registration wins, the first profile's owner is silently deny-called with no rejection, and the contact name flaps hourly as the two adapters re-announce. If two homes resolve one path, the second one takes a **fresh** identity — a new path, a new name, and a note to peers that the old address is dead. Never copy the shared storage directory: that reproduces the same identity at two paths, which the runtime guard cannot see. The installer prints those rotate-fresh steps and names the home that keeps the shared identity.
+What a shared storage path does is not a duplicate-contact cosmetic: the second registration wins, the first profile's owner is silently deny-called with no rejection, and the contact name flaps hourly as the two adapters re-announce. If two homes resolve one path, the second one takes a **fresh** identity — a new path, a new name, and a note to peers that the old address is dead. Never copy the shared storage directory: that reproduces the same identity at two paths, which the runtime guard cannot see. The installer prints those rotate-fresh steps and names the home that keeps the shared identity, including when it gives a keyless profile a path of its own.
 
 Two limits worth stating:
 

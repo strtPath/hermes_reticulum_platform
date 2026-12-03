@@ -204,6 +204,39 @@ def test_row01_pipe_does_not_sweep_and_second_run_changes_nothing(tmp_path):
     assert "Mesh settings to put in" not in out3
 
 
+@SCRIPT_AVAILABLE
+def test_row01b_tty_target_is_installed_only_if_accepted(tmp_path):
+    home = tmp_path / "home"
+    root = named_root(home)
+
+    declined = root / "profiles" / "p1"
+    declined.mkdir()
+    before = snapshot(declined)
+    proc = run_pty(
+        home, ["--no-service", "--hermes-home", declined, "--venv", home / "venv"], "no\n"
+    )
+    assert proc.returncode == 0, out_of(proc)
+    assert snapshot(declined) == before
+    assert not (declined / "plugins" / "reticulum").exists()
+    assert not (declined / "config.yaml").exists()
+
+    accepted_root = named_root(tmp_path / "home2")
+    accepted = accepted_root / "profiles" / "p2"
+    accepted.mkdir()
+    proc2 = run_pty(
+        tmp_path / "home2",
+        ["--no-service", "--hermes-home", accepted, "--venv", tmp_path / "home2" / "venv"],
+        "all\nTtyTarget\n",
+    )
+    assert proc2.returncode == 0, out_of(proc2)
+    assert (accepted / "plugins" / "reticulum" / "venv_path.txt").is_file()
+    cfg = config_of(accepted)
+    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
+    assert cfg["approvals"]["timeout"] == 900
+    env = (accepted / ".env").read_text(encoding="utf-8")
+    assert "RETICULUM_DISPLAY_NAME=TtyTarget" in env
+
+
 # ─── Row 2: plain install, pty, answer "all" ───────────────────────────────
 
 
@@ -611,11 +644,16 @@ def test_row12_named_enabled_home_without_a_key_is_offered_its_path(tmp_path):
     )
     assert proc.returncode == 0, out_of(proc)
     out = out_of(proc)
-    offered = out.split("The following Hermes homes need Reticulum setup:", 1)[1]
-    offered = offered.split("Set up all of them", 1)[0]
+    offer_block = out.split("The following Hermes homes need Reticulum setup:", 1)[1]
+    offered = offer_block.split("Set up all of them", 1)[0]
     assert str(p8) in offered and str(p_empty) in offered
     assert str(p_legacy) not in offered and str(p_cfg) not in offered
     assert not any(line.startswith(f"  {root}: ") for line in offered.splitlines())
+    # The keyless repair carries the rotate-fresh instruction, in the same
+    # shape as the collision notice, and names the home that keeps the identity.
+    assert "had no storage path of its own" in out
+    assert "old address is dead" in out
+    assert f"The shared identity stays with {root}" in out
 
     env = (p8 / ".env").read_text(encoding="utf-8")
     assert f"RETICULUM_STORAGE_PATH={p8}/.reticulum-gateway/storage" in env
@@ -679,6 +717,9 @@ def test_row12_named_enabled_home_without_a_key_is_offered_its_path(tmp_path):
         home2 / "venv",
     )
     assert proc4.returncode == 0, out_of(proc4)
+    out4 = out_of(proc4)
+    assert "had no storage path of its own" in out4
+    assert "old address is dead" in out4
     enable_env = (p_enable / ".env").read_text(encoding="utf-8")
     assert enable_env.count("RETICULUM_STORAGE_PATH=") == 1
     assert f"RETICULUM_STORAGE_PATH={p_enable}/.reticulum-gateway/storage" in enable_env

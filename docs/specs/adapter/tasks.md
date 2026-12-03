@@ -46,7 +46,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | in-review 2026-12-02: built on `step/A23-transport-lifecycle` off dev@`acbc6e1`, rebased onto the A24 merge; collected 518 (509 + 9 new); real-base 513 passed / 2 skipped / 3 deselected, CI-stub 511 / 4 / 3; review round 1 GO 4/5, its five applicable items folded |
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | in-review 2026-12-02 (`step/A24-suite-honesty`, one PR): registered `ambient` marker with `-m "not ambient"` in `addopts` plus `--strict-markers`, `scripts/red-check.sh` with `--self-test`, the AGENTS.md rule; row 1 retired with A30 (its test left with `test_core`'s bridge tests), row 7 re-measured at `acbc6e1` |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | in-review 2026-11-30: built on `step/A30-retire-bridge`, collected 509; real-base red on the A24 parity drift only |
-| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | in-review 2026-12-02: built on `step/A31-per-profile-mesh-bringup` (PR #31) off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 549 (518 at base); real-base 544 passed / 2 skipped / 3 deselected, CI-stub 542 passed / 4 skipped / 3 deselected; rows 1-9, 11 and 12 PASS, row 10 BLOCKED on A17 |
+| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | in-review 2026-12-02: built on `step/A31-per-profile-mesh-bringup` (PR #31) off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -896,7 +896,8 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
 
 1. `install.sh` — an interactive per-profile sweep. On a TTY, enumerate the root home
    plus `profiles/*` and classify each home by three orthogonal facts (D8), never by one
-   rolled-up state:
+   rolled-up state. Nothing per-home is installed before the question: the target is one
+   of the homes the sweep may accept (D7), while the global setup still runs.
    - **directory:** `plugins/reticulum/` with a non-empty `venv_path.txt` is the sound
      install A21's `--check` already defines (a file at `:238-243`, a non-empty one at `:246-252`); the directory
      without a marker is a *broken* install and is offered a repair;
@@ -933,8 +934,12 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
    - directory sound, enabled, named, no explicit storage key in `config.yaml` or `.env`
      → offer the storage block; the name and entries are already sound, and the path is
      written because the running adapter falls back to the default home's literal until
-     A17 (`transport.py:311`). Acceptance still runs the ordinary config write. The
-     default home is exempt: its resolver answer is that literal by design.
+     A17 (`transport.py:311`). Acceptance still runs the ordinary config write. On
+     acceptance it prints the rotate-fresh notice: the home was resolving the default
+     home's storage path, so an instance that has been running has a dead old address to
+     announce (a home that never ran is told the notice is informational), and the default
+     home keeps the shared identity. The default home is exempt: its resolver answer is
+     that literal by design.
    - directory sound, enabled, an explicit storage key, named → skip, reported as already
      set up.
 
@@ -1105,12 +1110,18 @@ operator *at setup* that a second profile is a second mesh identity.
 - **D9 — a non-interactive run never sweeps** (agent's call, accepted). No TTY means the
   single-target install A21 ruled, plus the printed block lines and the exact
   `--enable-mesh` command with its required `--announce-name`; an unattended run must
-  never enable a profile nobody asked about.
+  never enable a profile nobody asked about. On a TTY the target home is not installed
+  before the question: the sweep installs it only if accepted (D7), and the global setup
+  (venv, Reticulum/LXMF directories, env template) still runs on every path. The
+  single-target install is the pipe path only.
 - **D10 — a way back onto the mesh, per home** (the operator's ask): `--enable-mesh`.
   Its scope is homes with no explicit path, or an explicit path that is already their
   own; a colliding explicit path is refused with the rotate-fresh instruction rather than written
   over (D4). It clears `plugins.disabled`, because the loader's deny-list wins and a
   write to `enabled` alone would leave the plugin off while reporting success.
+  *`mesh-tool-gate` is not a listing fact.* The sweep and `--enable-mesh` decide on
+  `reticulum` only; the base install writes both entries. A missing gate is not a sweep
+  outcome, and this note exists so the omission does not read as an oversight.
 - **D11 — the operator chooses the announce name; nothing ships a default** (the
   operator's rule: "I don't want 'Hermes for Reticulum' everywhere on the mesh"). The
   installer never writes a display name nobody typed: `Hermes (<profile>)` is a hint,
@@ -1118,7 +1129,7 @@ operator *at setup* that a second profile is a second mesh identity.
   than A17 §3, whose derived default for a config-enabled home with nothing set is
   A17's to revisit — Card A32 (PR #26) proposes retiring it at runtime too.
 
-**Blocked by:** nothing for rows 1-9, 11 and 12 (A21's installer surface shipped as
+**Blocked by:** nothing for rows 1-9, 11, 12 and 13 (A21's installer surface shipped as
 `d2a807b`, PR #18). Row 10 has one dependency and the card states it rather than denying
 it: that row compares the D5 resolver with the adapter's own chain, and A17 is what makes
 the adapter consult the home instead of the built-in literal (`transport.py:311`), so row
@@ -1126,7 +1137,7 @@ the adapter consult the home instead of the built-in literal (`transport.py:311`
 
 **Acceptance:** Each row re-runnable by a second party. **Every installer row** runs
 against a temp `HOME` (never a real one) and passes `--venv <tmp>/venv --no-service`.
-Row 1 and row 5 pipe stdin; rows 2-4, 6-7 and 12 drive a pty (`script -qec`) where a prompt is
+Row 1 and row 5 pipe stdin; rows 2-4, 6-7, 12 and 13 drive a pty (`script -qec`) where a prompt is
 part of the assertion; row 8 is the only `--check` row and names its own root; row 10 runs
 in-process. No row runs against the live gateway (A21's fence and its `pip install -e`
 warning, both above).
@@ -1203,7 +1214,13 @@ warning, both above).
     home in the same tree is never offered; a home whose only key is a legacy or
     `config.yaml` key is not offered; an empty `RETICULUM_STORAGE_PATH=` counts as no key
     in any spelling (bare, quoted, `export`ed, or with an inline comment), and the empty
-    assignment is replaced rather than duplicated.
+    assignment is replaced rather than duplicated. The acceptance prints the rotate-fresh
+    notice for the repaired home and names the default home as the keeper of the shared
+    identity.
+13. Given an existing but empty named home as the target of a TTY run, When the sweep is
+    answered no, Then the home is byte-identical (no plugin directory, no entries, no
+    approvals) while the global setup still ran; the same fixture answered all installs
+    it. A piped run keeps the single-target install.
 
 **Status:** ruled 2026-12-01 — D1-D11 closed by the operator: D1 revised by them the same
 day (single-target prompt → per-profile sweep), D7 and D8 re-specified after review to
@@ -1222,9 +1239,9 @@ reads as amended rather than contradicted.
 
 **Built** 2026-12-02 on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`, PR #31:
 the sweep, `--enable-mesh`, the D5 resolver and the operator docs are in place; collected
-549 (518 at base), real-base 544 passed / 2 skipped / 3 deselected and CI-stub 542
+550 (518 at base), real-base 545 passed / 2 skipped / 3 deselected and CI-stub 543
 passed / 4 skipped / 3 deselected (the two modes differ by a skipif pair);
-acceptance rows 1-9, 11 and 12 PASS, row 10 BLOCKED on A17 as stated. GitHub Actions was in a
+acceptance rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 as stated. GitHub Actions was in a
 major outage at open time, so the local runs are the evidence.
 
 ## Card A19: License close-out — exact pins, terms where users meet them
