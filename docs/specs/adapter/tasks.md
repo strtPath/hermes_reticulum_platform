@@ -48,7 +48,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | merged 2026-11-30 (PR #24, squash `b1b9aee`): built on `step/A30-retire-bridge`, collected 509; the one real-base red was the A24 parity drift, fenced by PR #27 |
 | A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
 | A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves the substitution sites and the example | ruled 2026-12-03 (D1-D7); ready to build |
-| A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; a frozen base scenario proves the red; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | open, proposed 2026-12-03 (issue #30); A32 lives in PR #26 |
+| A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | open, proposed 2026-12-03 (issue #30); A32 lives in PR #26 |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -2519,10 +2519,11 @@ The child should:
 
 1. Start its parent watch and its wall-clock deadline at process start, before the
    first `import` of RNS/LXMF or `conftest`: the RNS constructor is where the signal
-   handlers get installed, and a child can sit before it indefinitely. Record
-   `os.getppid()` there; a daemon thread checks it twice a second and calls the
-   cleanup-and-exit path when the value changes (including a parent that was already
-   gone at start).
+   handlers get installed, and a child can sit before it indefinitely. The test passes
+   its own pid in `EMBEDDED_SCENARIO_PARENT_PID`; the child records `os.getppid()` too
+   and a daemon thread checks both twice a second, calling the cleanup-and-exit path on
+   a mismatch. Comparing the passed pid covers a parent that died before the child's
+   first line, where `getppid()` is already the subreaper and never changes.
 2. Enforce the deadline through the same path. The bound comes from
    `EMBEDDED_SCENARIO_DEADLINE_S`, which the test sets explicitly in the child's
    environment; the child defaults it to 110 s, inside `subprocess.run`'s 120 s timeout.
@@ -2530,10 +2531,14 @@ The child should:
    that call the same path. RNS's handler sets a one-shot guard before its exit handler
    runs; if that handler raises or blocks, every later SIGTERM is a no-op. The child's
    handler must not depend on that guard.
-4. Make cleanup inline in the exit path, not in `atexit` or `finally`: `os._exit`
-   bypasses both, and every route above uses it. Remove the child's
-   `hermes-embedded-*` temp tree there. The test gives the child a private `TMPDIR` it
-   controls, so it can assert the tree is gone without the child reporting a path.
+4. Make cleanup inline in the exit path, before every `os._exit`, and tolerate a tree
+   that does not exist yet: the watch starts before `tempfile.mkdtemp`, so a parent
+   death during the imports must not turn cleanup into a `NameError` that leaves the
+   child running. Guard the removal (`if tree is not None`) and register the same
+   cleanup with `atexit` after RNS does, so the traceback route (an assertion failure
+   with the parent alive) also removes the tree. The test gives the child a private
+   `TMPDIR` it controls, so it can assert the tree is gone without the child reporting
+   a path.
 
 `subprocess.run`'s timeout stays as the parent-side path. Nothing in `src/` changes.
 
@@ -2555,11 +2560,12 @@ outlive its run"). It closes the reproduction in issue #30.
 - D2: does the child install its own SIGTERM/SIGINT handlers, replacing RNS's, that
   call the exit path? Recommendation: yes, as a stopgap and as the fix for the one-shot
   guard. "The measured orphan survived SIGTERM" is compatible with three states: the
-  RNS handler ran and blocked in its exit handler; the process was in interpreter
-  shutdown, where Python handlers no longer run; or the disposition was inherited as
-  ignored. The child's handler covers the first when it gets bytecode; the watchdog
-  covers the first two because both are I/O-bound and release the GIL. It does not
-  cover a GIL-held wedge.
+  RNS handler ran and blocked in its exit handler or the shutdown join; the disposition
+  was inherited as ignored; or the process was past `atexit`, inside interpreter
+  finalization, where daemon threads are frozen too. The child's handler covers the
+  first, and the second once it gets bytecode; the watchdog covers the first two
+  because both blocks release the GIL. The last is in the GIL-held/PDEATHSIG bucket and
+  is not claimed here.
 - D3: does the child delete its temp tree, or is that pytest's job? Recommendation:
   delete it in the child's exit path. A killed parent never runs pytest's cleanup, and
   the current child leaves its directories behind even on success (four runs, four
@@ -2572,25 +2578,29 @@ outlive its run"). It closes the reproduction in issue #30.
    and `("LXMF")`, so a box without RNS counts them as skips; name the expected passed
    and skipped counts per mode in the PR.
 2. Given a frozen copy of the base scenario and the fixed scenario, both carrying the
-   same test-only stall hook, When the parent is SIGKILLed, Then the base copy still
-   runs past the window and the fixed child exits nonzero within a ten-second polling
-   deadline, with a marker or exit cause showing the watchdog ended it rather than the
-   script finishing. The matcher is pinned to `/proc/<pid>/cmdline` (or
-   `ps -ww -eo args=`), and the test proves its candidate set was non-empty before
-   asserting it is empty.
+   same test-only stall hook, When the parent is SIGKILLed at two points, as soon as
+   the child is visible (before its temp tree) and again after it reports ready, Then
+   the base copy still runs past the window and the fixed child exits nonzero within a
+   ten-second polling deadline, with its exit cause written to a file or inherited fd
+   (not the dead parent's stdout) and naming the parent-death branch, not the 110 s
+   deadline. The matcher is pinned to `/proc/<pid>/cmdline` (or `ps -ww -eo args=`),
+   and the test proves its candidate set was non-empty before asserting it is empty.
+   It then SIGKILLs the base copy and asserts it is gone.
 3. Given a child driven into RNS's exit path with the one-shot guard already set and a
    teardown stand-in blocked (a test-only scenario mode), When SIGTERM is sent, Then the
    fixed child exits nonzero within two seconds; the base child survives because
    `RNS.exit()` returns immediately at the set guard. A healthy child dying on SIGTERM
    is not this row: that is already true at base and is a separate smoke guard.
-4. Given a child wedged after `import RNS` with its parent still alive, When
-   `EMBEDDED_SCENARIO_DEADLINE_S=2` passes, Then it exits nonzero before
-   `subprocess.run`'s 120 s timeout would fire.
-5. Given the child's cleanup path, When it ends by success, watchdog, deadline or
-   SIGTERM, Then no `hermes-embedded-*` directory remains under the private `TMPDIR`
-   the test set for it.
-6. The new test carries row 2's base arm, so it is red by construction before the fix;
-   record that failure and the command in the PR body. `scripts/red-check.sh` is not
+4. Given a child wedged before the first RNS import and again after it, with its
+   parent still alive, When `EMBEDDED_SCENARIO_DEADLINE_S=2` passes, Then each exits
+   nonzero before `subprocess.run`'s 120 s timeout would fire; the pre-import wedge
+   also proves the clock starts before the first import.
+5. Given the child's cleanup path, When it ends by success, watchdog, deadline,
+   SIGTERM or an assertion failure (the traceback/atexit route), Then no
+   `hermes-embedded-*` directory remains under the private `TMPDIR` the test set for it.
+6. The new test carries the frozen base as its mechanism-absent control, so the fixed
+   arm is red when the watchdog is removed; record the base arm's survival, the fixed
+   arm's exit cause and the pytest node in the PR body. `scripts/red-check.sh` is not
    used: it refuses a diff that touches no `src/` path (`red-check.sh:242`,
    `AGENTS.md:116`), and its revert-src-only mode cannot see a fix that lives in the
    test file.
