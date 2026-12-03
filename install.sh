@@ -1168,7 +1168,7 @@ _print_block_lines() {
     if [[ "$HERMES_HOME_TARGET" != "$HERMES_HOME_DEFAULT" ]]; then
         echo ""
         echo "  Until that command runs, this home resolves the shared default storage"
-        echo "  path and announces under the package name (no display name is assumed)."
+        echo "  path and runs silent: it registers, but does not announce until named."
         echo "  Finish the job with:"
         echo "    bash install.sh --hermes-home $HERMES_HOME_TARGET --enable-mesh --announce-name <name>"
     fi

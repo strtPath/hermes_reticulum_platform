@@ -10,11 +10,11 @@ a real RNS/LXMF stack (RNS 1.5.x / LXMF 1.1.x):
 - Delivery / failure callbacks fire on the RNS thread; the adapter already
   hops threads with ``loop.call_soon_threadsafe``, so this module makes
   plain calls and owns no asyncio state (spec section 5).
-- Announce cadence: the periodic re-announce is driven by RNS's own
-  announce machinery; this module validates the configured interval
-  against the bridge's hard-won rules (``core/bridge.py``) — 0 disables,
-  below-floor is rejected, nan/inf are rejected — and fails loudly at
-  startup rather than substituting a cadence (spec section 11).
+- Announce cadence: the periodic re-announce is driven by this module's
+  daemon thread; the interval rules are the ones the bridge earned — 0
+  disables, below-floor is rejected, nan/inf are rejected — and invalid
+  values fail loudly at startup rather than substituting a cadence (spec
+  section 11).
 - Shared-instance mode (spec section 13): RNS owns reconnect internally
   (LocalInterface auto-reconnects), so there is NO reattach/polling/
   supervision loop here — the transport is simply restartable and logs
@@ -343,6 +343,9 @@ class ReticulumTransport:
         # Periodic re-announce scheduler (set up on start, torn down on stop).
         self._announce_timer: threading.Thread | None = None
         self._announce_timer_stop: threading.Event | None = None
+        # The cadence the live timer was armed with, so tests can assert the
+        # scheduler carries the configured interval rather than any value.
+        self._announce_timer_interval: float | None = None
         # Set by abort_probes()/stop() to end path probes promptly.
         self._probe_stop = threading.Event()
         # Destinations this node has actually DELIVERED to (terminal state
@@ -825,6 +828,7 @@ class ReticulumTransport:
         """(Re)start the periodic re-announce scheduler thread."""
         self._stop_announce_timer()
         self._announce_timer_stop = threading.Event()
+        self._announce_timer_interval = interval_min
         self._announce_timer = threading.Thread(
             target=self._announce_job,
             args=(interval_min,),
@@ -841,6 +845,7 @@ class ReticulumTransport:
             self._announce_timer.join(timeout=2)
         self._announce_timer = None
         self._announce_timer_stop = None
+        self._announce_timer_interval = None
 
     # ── Outbound ───────────────────────────────────────────────────────
 

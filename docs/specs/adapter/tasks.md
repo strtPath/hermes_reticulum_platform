@@ -985,8 +985,8 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
    (directories, marker, both entries, approvals), writes no `.env` block, prints the
    block lines, and — when the target is not the default home — prints the exact
    `--enable-mesh --announce-name <name>` command that finishes the job, and says plainly
-   that until it runs that home resolves the shared default path and announces under the
-   package name (D9). An unattended run must never enable a profile nobody asked
+   that until it runs that home resolves the shared default path and runs silent (D9;
+   A32 retired the package-name default). An unattended run must never enable a profile nobody asked
    about, and must not leave one half-configured in silence.
 
    `install.sh --check` stays the auditor (A21's read-only mode, extended per D6): it
@@ -1153,8 +1153,8 @@ warning, both above).
    block lines — `RETICULUM_STORAGE_PATH=<resolved path>`, `RETICULUM_DISPLAY_NAME=`,
    `# HERMES_RETICULUM_ALLOWED_USERS=` — plus `--enable-mesh --announce-name <name>` as
    part of the printed command, together with the warning that until that command runs the
-   home resolves the shared default path and announces under the package name. And When
-   the same home is installed twice, Then no file's content changes
+   home resolves the shared default path and runs silent (A32 retired the package-name
+   default). And When the same home is installed twice, Then no file's content changes
    (`diff -r --exclude=venv_path.txt --exclude=__pycache__`).
 2. Given `HOME=<tmp>` where `<tmp>/.hermes` passes A21's root predicate and its root home
    is sound, enabled and named, plus three profiles — p2 with no plugin, p3 enabled with

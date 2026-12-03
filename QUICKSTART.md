@@ -81,8 +81,8 @@ The limit: A31 removes the hijack, not the silence. A profile installed with an 
 The adapter runs inside the gateway and reads the **Hermes profile's** environment — never this repository's `.env`. Set in `~/.hermes/.env`:
 
 ```bash
-# Required: without a display name the platform is considered not set up
-# and registers nothing.
+# Required for env-only enablement; a plugins.enabled home registers
+# silently without it.
 RETICULUM_DISPLAY_NAME="My Mesh Agent"
 
 # LXMF hash of your mesh client (deny-by-default)

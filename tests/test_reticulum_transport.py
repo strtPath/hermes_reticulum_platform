@@ -1659,6 +1659,7 @@ class TestDisplayName:
         t.set_display_name("Early Name")
         assert t.display_name == "Early Name"
         assert t._announce_timer is None
+        assert t._announce_timer_interval is None
         assert t.destination is None
 
     def test_announce_unfit_names_are_rejected_at_construction(self):
@@ -1739,6 +1740,7 @@ class TestDisplayName:
         assert t.display_name == ""
         assert t.destination.display_name == ""
         assert t._announce_timer is None
+        assert t._announce_timer_interval is None
         assert t.destination.announce_count == before
         # A later explicit announce reads destination.display_name, so it
         # carries no name (the versioned blob keeps a zero-length name).
@@ -1790,6 +1792,7 @@ class TestAnnounceOnStart:
         assert t.destination.announce_count == 1
         assert t.destination.announced_display_name == "mesh-test"
         assert t._announce_timer is not None  # periodic timer armed
+        assert t._announce_timer_interval == 60.0
         t.stop()
         assert t._announce_timer is None  # torn down on stop
 
@@ -1800,8 +1803,11 @@ class TestAnnounceOnStart:
             extra={"announce_interval": 0},
         )
         t.start()
+        assert t.destination is not None
         assert t.destination.announce_count == 1  # still announces once
+        assert t.destination.announced_display_name == "mesh-test"
         assert t._announce_timer is None  # but no periodic re-announce
+        assert t._announce_timer_interval is None
         t.stop()
 
 
@@ -1818,7 +1824,7 @@ class TestNoDisplayName:
             storage_path=str(tmp_path / "storage"),
         )
         assert t.display_name == ""
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.INFO):
             t.start()
         try:
             assert t.destination is not None
@@ -1853,6 +1859,7 @@ class TestNoDisplayName:
             assert t.destination.announce_count == 1
             assert t.destination.announced_display_name == "MeshGateway"
             assert t._announce_timer is not None
+            assert t._announce_timer_interval == 60.0
         finally:
             t.stop()
 
@@ -1864,7 +1871,7 @@ class TestNoDisplayName:
             storage_path=str(tmp_path / "storage"),
         )
         assert t.display_name == ""
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.INFO):
             t.start()
         try:
             assert t.destination.announce_count == 0
@@ -1889,6 +1896,7 @@ class TestNoDisplayName:
             assert t.destination.announce_count == 1
             assert t.destination.announced_display_name == "MeshGateway"
             assert t._announce_timer is not None
+            assert t._announce_timer_interval == 60.0
         finally:
             t.stop()
 
@@ -1904,10 +1912,12 @@ class TestNoDisplayName:
         try:
             assert t.destination.announce_count == 1
             assert t._announce_timer is None
+            assert t._announce_timer_interval is None
             t.set_display_name("MeshGateway2")
             assert t.destination.announce_count == 2
             assert t.destination.announced_display_name == "MeshGateway2"
             assert t._announce_timer is None
+            assert t._announce_timer_interval is None
         finally:
             t.stop()
 

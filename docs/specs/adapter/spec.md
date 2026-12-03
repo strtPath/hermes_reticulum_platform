@@ -696,7 +696,7 @@ remains the enable switch (D1) at the plugin gate: the YAML key satisfies `_env_
 because it bridges `RETICULUM_DISPLAY_NAME`. That gate is not end-to-end — the gateway also
 activates the platform on the mere presence of a `platforms.reticulum` block, and
 `is_connected` returns `True` unconditionally (section 2), so a block carrying only
-`announce_interval` currently comes up announcing under the transport default name. Closing
+`announce_interval` comes up silent (A32 retired the default name). Closing
 D1 across both layers is a separate card (issue #16), not this paragraph's claim. The remaining
 `RETICULUM_*` names (storage path, config path, allowlists, home channel) stay env-only; no
 ruling widens them into YAML.
