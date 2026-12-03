@@ -48,7 +48,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | merged 2026-11-30 (PR #24, squash `b1b9aee`): built on `step/A30-retire-bridge`, collected 509; the one real-base red was the A24 parity drift, fenced by PR #27 |
 | A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
 | A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves the substitution sites and the example | in review 2026-12-03 (PR #33); real-base 552/2/3, CI-stub 550/4/3 |
-| A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | open, proposed 2026-12-03 (issue #30); Card A32 is in this file |
+| A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | in review 2026-12-03; ruled D1-D3; real-base 555/2/3, CI-stub 553/4/3 |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -2553,7 +2553,11 @@ outlive its run"). It closes the reproduction in issue #30.
 
 **Blocked by:** nothing. Card A32 is in this file and does not block this card.
 
-**Open decisions (operator ruling needed):**
+**Decisions (ruled 2026-12-03; the operator accepted all three recommendations):**
+
+D1 is the parent-pid watchdog plus the child deadline, without PDEATHSIG; the
+GIL-held case stays uncovered by choice. D2 is yes. D3 is yes. The bullets
+below are the reasoning the ruling was made on.
 
 - D1: mechanism. Recommendation: the parent-pid watchdog plus the child deadline,
   portable, no `preexec_fn` in a pytest process that already has threads, and no
@@ -2615,8 +2619,9 @@ outlive its run"). It closes the reproduction in issue #30.
    (`env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent
    HERMES_VENV_PATH=/nonexistent .venv/bin/python -m pytest tests/ -q`).
 
-**Status:** open, proposed 2026-12-03 from issue #30 and the live recurrence measured
-the same morning. Build not started; awaiting D1-D3.
+**Status:** in review 2026-12-03; built on `step/A33-embedded-child-orphans` off
+`dev@7f896e0`. Real-base 555 passed / 2 skipped / 3 deselected, CI-stub 553 / 4 / 3;
+ten new tests, both modes green.
 
 ## Branch and PR workflow
 

@@ -648,3 +648,20 @@ RED: the test fails with src/ at 7f896e0
 $ scripts/red-check.sh tests/test_reticulum_adapter.py::TestAdapterConfigValidation::test_connect_log_names_the_silent_node --base 7f896e0
 RED: the test fails with src/ at 7f896e0
 ```
+
+## Card A33: the embedded-transport scenario child outlives a killed pytest run
+
+Built on `step/A33-embedded-child-orphans` off `dev@7f896e0` (2026-12-03).
+Operator ruling: the parent-pid watchdog plus the child deadline, no
+PDEATHSIG; the child installs its own SIGTERM/SIGINT handlers; the child
+deletes its temp tree.
+
+| # | Acceptance criterion | Evidence | Result | Gap |
+|---|---|---|---|---|
+| 1 | The ordinary scenario still exits 0 and prints `OK`; the new tests inherit the module's RNS/LXMF skips; the PR names the passed and skipped counts per mode | `tests/test_embedded_real_reticulum.py` -> `11 passed in 37.05s`; `test_embedded_reconnect_survives_and_sweeps_stale_registration` still asserts `returncode == 0` and `OK`; the module's `pytest.importorskip("RNS")` / `("LXMF")` make a box without the stack a module skip; suite counts below | PASS |  |
+| 2 | Frozen base and fixed scenario, both with the default 110 s deadline and the same stall hook; parent SIGKILLed before the temp tree and after ready; base survives past the window, fixed exits nonzero within 10 s with a parent-death cause, not the deadline; `/proc` matcher proves a non-empty candidate set first; base then SIGKILLed and gone | `test_fixed_child_exits_when_its_parent_is_killed[preimport]` and `[ready]` -> `2 passed`, cause `parent-death`, no `deadline`; `test_base_child_survives_a_killed_parent[preimport]` and `[ready]` -> `2 passed`, base still alive after the 10 s window, then SIGKILLed and `_wait_gone` true; `_scenario_pids` scans `/proc/<pid>/cmdline` (falling back to `ps -ww -eo args=`) and each test asserts the first candidate set is non-empty | PASS |  |
+| 3 | RNS guard set, teardown stand-in blocked; SIGTERM; fixed exits nonzero within 2 s; base survives; healthy-SIGTERM smoke guard | `test_sigterm_with_rns_guard_set_exits_the_fixed_child` -> exit 4, cause `sigterm`, teardown marker absent; `test_base_child_survives_sigterm_with_the_rns_guard_set` -> base alive after 1.5 s, marker absent; `test_healthy_fixed_child_still_exits_on_sigterm` -> smoke guard passes | PASS |  |
+| 4 | Deadline 2 s before the first RNS import and again after it; each exits nonzero before the 120 s parent timeout; the pre-import wedge proves the clock starts before the import | `test_deadline_fires_before_a_wedged_child_can_outlive_it[preimport-False]` and `[ready-True]` -> `2 passed`; cause `deadline`, elapsed under 10 s; the post-import arm's ready file exists, so it got past `Reticulum()` before the clock expired | PASS |  |
+| 5 | Cleanup on success, watchdog, deadline, SIGTERM and the assertion/traceback route; no `hermes-embedded-*` directory left under the private `TMPDIR` | `_assert_clean` runs in the ordinary success test, both fixed kill points, both deadline arms, both SIGTERM tests and `test_cleanup_runs_on_the_assertion_failure_route`; `_embedded_dirs` finds none in any arm | PASS |  |
+| 6 | The frozen base is the mechanism-absent control; `scripts/red-check.sh` is not used; the PR records base survival, the fixed cause and the pytest node | `BASE_SCENARIO` is the pre-A33 copy with only the stall hook added; the base arms above survive while the fixed arms exit with `parent-death`; no `src/` path changes, so the helper's revert-src-only mode cannot see this fix; the PR body names the nodes and both observations | PASS |  |
+| 7 | Both suite modes are green at the head with the base counts plus the new tests | Real-base `555 passed, 2 skipped, 3 deselected` in 367.15 s (base `545 / 2 / 3`); CI-stub `553 passed, 4 skipped, 3 deselected` in 355.86 s (base `543 / 4 / 3`); the module contributes 10 new tests and keeps the existing one | PASS |  |
