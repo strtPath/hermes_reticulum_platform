@@ -25,6 +25,7 @@ the failure issue #30 recorded.
 """
 
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -114,6 +115,11 @@ SCENARIO = textwrap.dedent(
 
     tmp = tempfile.mkdtemp(prefix="hermes-embedded-")
     _TREE = tmp
+    # Register as soon as the tree exists: a live-parent traceback between
+    # here and the RNS constructor must not leave it behind. The later
+    # registration after the constructor keeps the card's ordering; this one
+    # closes the window before it.
+    atexit.register(_cleanup)
     configdir = os.path.join(tmp, "config")
     storage = os.path.join(tmp, "storage")
     os.makedirs(configdir)
@@ -421,10 +427,14 @@ def _scenario_pids(tag):
         text=True,
         check=True,
     ).stdout
+    # Exact whole-argument match: the runner's args contain the scenario
+    # source path, whose filename also contains the tag. A substring test
+    # would return the runner and make the SIGTERM tests signal the wrong pid.
+    pattern = re.compile(rf"(?:^|\s){re.escape(tag)}(?=\s|$)")
     return sorted(
         int(line.split(None, 1)[0])
         for line in out.splitlines()
-        if tag in line and line.split(None, 1)[0].isdigit()
+        if line.split(None, 1)[0].isdigit() and pattern.search(line)
     )
 
 
@@ -497,6 +507,12 @@ def _runner_log(path):
     return path.read_text(encoding="utf-8", errors="replace")[-3000:]
 
 
+def _runner_child_pid(tmp_path, tag, timeout=10):
+    path = tmp_path / f"child-{tag}.pid"
+    assert _wait_for_file(path, timeout=timeout), f"runner never wrote {path}"
+    return int(path.read_text(encoding="utf-8").strip())
+
+
 def test_embedded_reconnect_survives_and_sweeps_stale_registration(tmp_path):
     tag = f"a33-ordinary-{uuid.uuid4().hex}"
     private_tmp = tmp_path / "tmp"
@@ -539,8 +555,8 @@ def test_fixed_child_exits_when_its_parent_is_killed(tmp_path, point):
     runner, log_path = _spawn_runner(tmp_path, source_path, tag, env)
     try:
         pids = _wait_for_scenario(tag, timeout=10)
-        assert pids, f"fixed child never became visible; runner log:\\n{_runner_log(log_path)}"
-        assert len(pids) >= 1
+        assert pids, f"fixed child never became visible; runner log:\n{_runner_log(log_path)}"
+        assert _runner_child_pid(tmp_path, tag) in pids
         if point == "ready":
             assert _wait_for_file(ready, timeout=10), _runner_log(log_path)
         runner.kill()
@@ -575,7 +591,8 @@ def test_base_child_survives_a_killed_parent(tmp_path, point):
     runner, log_path = _spawn_runner(tmp_path, source_path, tag, env)
     try:
         pids = _wait_for_scenario(tag, timeout=10)
-        assert pids, f"base child never became visible; runner log:\\n{_runner_log(log_path)}"
+        assert pids, f"base child never became visible; runner log:\n{_runner_log(log_path)}"
+        assert _runner_child_pid(tmp_path, tag) in pids
         if point == "ready":
             assert _wait_for_file(ready, timeout=10), _runner_log(log_path)
         runner.kill()
@@ -772,6 +789,7 @@ def test_cleanup_runs_on_the_assertion_failure_route(tmp_path):
     )
     try:
         assert result.returncode != 0
+        assert "A33 assertion-failure route" in result.stderr
         _assert_clean(private_tmp)
     finally:
         shutil.rmtree(private_tmp, ignore_errors=True)
