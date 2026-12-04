@@ -876,9 +876,10 @@ stays the code guard and does not wait on A31.
 Also recorded, for D1's sake: the incident profile was enabled through its
 `config.yaml` `plugins.enabled` list, and `registration.py`'s display-name gate
 covers *env-only* enablement only — a config-enabled home runs the adapter with
-no display name and announces the package default. D1 intends a deliberate
-one-line opt-in; that path bypasses it. Whether the gate should cover
-config-enablement too is this card's ruling to make.
+no display name. Before A32 it announced the package default; A32 retired that,
+so it now runs silent. D1 intends a deliberate one-line opt-in; that path
+bypasses it. Whether the gate should cover config-enablement too is this card's
+ruling to make.
 
 ## Card A31: Per-profile mesh bring-up — installer prompts and operator docs
 
@@ -931,8 +932,8 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
      `RETICULUM_DISPLAY_NAME` nor `platforms.reticulum.display_name`, which bridges into
      `extra` at `registration.py:72` — → offer the name (and the storage block too when
      the home has no explicit key); the directory and entries are already sound, and
-     skipping it leaves the node announcing the package default (Card A32 is the runtime
-     half);
+     skipping it leaves the node running silent (A32 retired the package default; Card
+     A32 is the runtime half);
    - directory sound, enabled, named, no explicit storage key in `config.yaml` or `.env`
      → offer the storage block; the name and entries are already sound, and the path is
      written because the running adapter falls back to the default home's literal until
