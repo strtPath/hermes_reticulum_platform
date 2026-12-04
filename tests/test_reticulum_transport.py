@@ -1792,6 +1792,7 @@ class TestAnnounceOnStart:
         assert t.destination.announce_count == 1
         assert t.destination.announced_display_name == "mesh-test"
         assert t._announce_timer is not None  # periodic timer armed
+        assert t._announce_timer.is_alive()
         assert t._announce_timer_interval == 60.0
         t.stop()
         assert t._announce_timer is None  # torn down on stop
@@ -1859,6 +1860,7 @@ class TestNoDisplayName:
             assert t.destination.announce_count == 1
             assert t.destination.announced_display_name == "MeshGateway"
             assert t._announce_timer is not None
+            assert t._announce_timer.is_alive()
             assert t._announce_timer_interval == 60.0
         finally:
             t.stop()
@@ -1896,6 +1898,7 @@ class TestNoDisplayName:
             assert t.destination.announce_count == 1
             assert t.destination.announced_display_name == "MeshGateway"
             assert t._announce_timer is not None
+            assert t._announce_timer.is_alive()
             assert t._announce_timer_interval == 60.0
         finally:
             t.stop()

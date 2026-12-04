@@ -828,7 +828,6 @@ class ReticulumTransport:
         """(Re)start the periodic re-announce scheduler thread."""
         self._stop_announce_timer()
         self._announce_timer_stop = threading.Event()
-        self._announce_timer_interval = interval_min
         self._announce_timer = threading.Thread(
             target=self._announce_job,
             args=(interval_min,),
@@ -836,6 +835,10 @@ class ReticulumTransport:
             daemon=True,
         )
         self._announce_timer.start()
+        # Set the seam only after the thread is actually running, so a
+        # never-started replacement cannot satisfy the test that proves the
+        # scheduler was armed.
+        self._announce_timer_interval = interval_min
 
     def _stop_announce_timer(self):
         """Signal and join the announce thread (no-op if none running)."""
