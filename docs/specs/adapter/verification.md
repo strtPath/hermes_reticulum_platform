@@ -651,8 +651,8 @@ RED: the test fails with src/ at 7f896e0
 
 ## Card A33: the embedded-transport scenario child outlives a killed pytest run
 
-Built on `step/A33-embedded-child-orphans` off `dev@7f896e0` (2026-12-03).
-Operator ruling: the parent-pid watchdog plus the child deadline, no
+Built on `step/A33-embedded-child-orphans`, rebased onto `dev@53507c8` (A32) on
+2026-12-03. Operator ruling: the parent-pid watchdog plus the child deadline, no
 PDEATHSIG; the child installs its own SIGTERM/SIGINT handlers; the child
 deletes its temp tree.
 
@@ -664,4 +664,4 @@ deletes its temp tree.
 | 4 | Deadline 2 s before the first RNS import and again after it; each exits nonzero before the 120 s parent timeout; the pre-import wedge proves the clock starts before the import | `test_deadline_fires_before_a_wedged_child_can_outlive_it[preimport-False]` and `[ready-True]` -> `2 passed`; cause `deadline`, elapsed under 10 s; the post-import arm's ready file exists, so it got past `Reticulum()` before the clock expired | PASS |  |
 | 5 | Cleanup on success, watchdog, deadline, SIGTERM and the assertion/traceback route; no `hermes-embedded-*` directory left under the private `TMPDIR` | `_assert_clean` runs in the ordinary success test, both fixed kill points, both deadline arms, both SIGTERM tests and `test_cleanup_runs_on_the_assertion_failure_route`; `_embedded_dirs` finds none in any arm | PASS |  |
 | 6 | The frozen base is the mechanism-absent control; `scripts/red-check.sh` is not used; the PR records base survival, the fixed cause and the pytest node | `BASE_SCENARIO` is a trimmed pre-A33 copy with only the test hooks added; the base arms above survive while the fixed arms exit with `parent-death`; no `src/` path changes, so the helper's revert-src-only mode cannot see this fix; the PR body names the nodes and both observations | PASS |  |
-| 7 | Both suite modes are green at the head with the base counts plus the new tests | Real-base `555 passed, 2 skipped, 3 deselected` in 367.15 s (base `545 / 2 / 3`); CI-stub `553 passed, 4 skipped, 3 deselected` in 355.86 s (base `543 / 4 / 3`); the module contributes 10 new tests and keeps the existing one | PASS |  |
+| 7 | Both suite modes are green at the head with the base counts plus the new tests | Real-base `562 passed, 2 skipped, 3 deselected` in 373.90 s (base `552 / 2 / 3`); CI-stub `560 passed, 4 skipped, 3 deselected` in 365.14 s (base `550 / 4 / 3`); the module contributes 10 new tests and keeps the existing one | PASS |  |
