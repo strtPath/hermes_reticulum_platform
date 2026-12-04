@@ -10,11 +10,11 @@ a real RNS/LXMF stack (RNS 1.5.x / LXMF 1.1.x):
 - Delivery / failure callbacks fire on the RNS thread; the adapter already
   hops threads with ``loop.call_soon_threadsafe``, so this module makes
   plain calls and owns no asyncio state (spec section 5).
-- Announce cadence: the periodic re-announce is driven by RNS's own
-  announce machinery; this module validates the configured interval
-  against the bridge's hard-won rules (``core/bridge.py``) — 0 disables,
-  below-floor is rejected, nan/inf are rejected — and fails loudly at
-  startup rather than substituting a cadence (spec section 11).
+- Announce cadence: the periodic re-announce is driven by this module's
+  daemon thread; the interval rules are the ones the bridge earned — 0
+  disables, below-floor is rejected, nan/inf are rejected — and invalid
+  values fail loudly at startup rather than substituting a cadence (spec
+  section 11).
 - Shared-instance mode (spec section 13): RNS owns reconnect internally
   (LocalInterface auto-reconnects), so there is NO reattach/polling/
   supervision loop here — the transport is simply restartable and logs
@@ -150,11 +150,12 @@ def validate_display_name(value: Any, source: str) -> str:
     * more than MAX_DISPLAY_NAME_BYTES UTF-8 bytes — every byte is airtime
       in every announce on a LoRa link, and there is no cap downstream.
 
-    An empty (or whitespace-only) name returns "" so the caller falls
-    through to the next source or the default; invalid content raises
-    ValueError at startup. A peer's display name is never validated here
-    and is never trusted: it is a cosmetic label, not an identity
-    (identity on the mesh is the destination hash).
+    An empty (or whitespace-only) name returns "" and the transport keeps it
+    empty: an unnamed node registers its destination but does not announce
+    (Card A32). Invalid content raises ValueError at startup. A peer's
+    display name is never validated here and is never trusted: it is a
+    cosmetic label, not an identity (identity on the mesh is the destination
+    hash).
     """
     if isinstance(value, bool):
         raise ValueError(
@@ -281,13 +282,12 @@ class ReticulumTransport:
             # validate_display_name coerces the raw value the YAML bridge
             # seeds into extra (an unquoted 123 is an int, true is a
             # bool — bools raise, numbers coerce) and rejects content
-            # that cannot be announced; empty-after-strip falls through
-            # to the default.
-            self._display_name = "Hermes for Reticulum"
+            # that cannot be announced. Empty-after-strip stays empty: an
+            # unnamed node registers but does not announce (Card A32).
+            self._display_name = ""
             if raw_display is not None:
-                self._display_name = (
-                    validate_display_name(raw_display, display_source)
-                    or self._display_name
+                self._display_name = validate_display_name(
+                    raw_display, display_source
                 )
         raw_interval = _get_scoped_secret("RETICULUM_ANNOUNCE_INTERVAL")
         interval_source = "RETICULUM_ANNOUNCE_INTERVAL"
@@ -343,6 +343,9 @@ class ReticulumTransport:
         # Periodic re-announce scheduler (set up on start, torn down on stop).
         self._announce_timer: threading.Thread | None = None
         self._announce_timer_stop: threading.Event | None = None
+        # The cadence the live timer was armed with, so tests can assert the
+        # scheduler carries the configured interval rather than any value.
+        self._announce_timer_interval: float | None = None
         # Set by abort_probes()/stop() to end path probes promptly.
         self._probe_stop = threading.Event()
         # Destinations this node has actually DELIVERED to (terminal state
@@ -380,31 +383,48 @@ class ReticulumTransport:
         (name, stamp cost, compression support) with a bare UTF-8 string,
         dropping the stamp cost and the versioned announce format. Fires an
         immediate announce so peers see the new name without waiting a full
-        interval (spec section 12).
+        interval (spec section 12). Once the transport has started and an
+        interval was configured, a rename also starts the periodic timer if
+        it was not running (D2). Clearing the name stops the timer and
+        announces nothing; the destination stays registered (D5).
         """
         # Same hygiene as at startup: a runtime rename is announced just
         # as loudly, so it goes through the same coercion and rejects
-        # control characters / over-long names with ValueError. An
-        # empty name is NOT a rename: keep the current name and skip
-        # the re-announce — firing one would burn a LoRa announce (and
-        # peer battery) to change nothing.
+        # control characters / over-long names with ValueError.
         validated = validate_display_name(name or "", "set_display_name")
-        if not validated:
-            return
-        name = validated
         with self._name_lock:
-            self._display_name = name
+            self._display_name = validated
         destination = self.destination
         if destination is not None:
             # LXMF reads this attribute (not default_app_data) to build the
             # versioned announce, so assigning it keeps the full blob intact.
-            destination.display_name = name
+            destination.display_name = validated
+        if not validated:
+            # D5: clearing is a supported state change. Keep the destination
+            # registered, stop re-announcing, and do not burn a LoRa announce
+            # to change nothing (an explicit announce carries a zero-length
+            # name rather than the old one).
+            self._stop_announce_timer()
+            logger.info("Display name cleared; node will not announce")
+            return
+        if destination is not None:
             try:
                 destination.announce()
-                logger.info("Announced display name change to %s", name)
+                logger.info("Announced display name change to %s", validated)
             except Exception as e:
                 logger.warning("Announce after rename failed: %s", e)
-        logger.info("Display name changed to %s", name)
+        if (
+            self._started
+            and self.announce_interval_min
+            and self.announce_interval_min > 0
+            and self._announce_timer is None
+        ):
+            self._start_announce_timer(self.announce_interval_min)
+            logger.info(
+                "Periodic re-announce every %.0f min (display name %s)",
+                self.announce_interval_min, validated,
+            )
+        logger.info("Display name changed to %s", validated)
 
     # ── Lifecycle ──────────────────────────────────────────────────────
 
@@ -560,31 +580,42 @@ class ReticulumTransport:
 
         self._started = True
 
-        # Announce the delivery identity NOW and schedule periodic
-        # re-announces. RNS/LXMF do NOT auto-announce a delivery destination
-        # on registration — without this explicit announce the peer never
-        # hears the display name, even though the stack is fully connected (the
-        # source of the "hasn't announced in 20 hours" symptom). Mirror the
-        # bridge's core/bridge.py announce path exactly: an immediate
-        # destination.announce(), then a daemon-thread timer at
-        # announce_interval_min. interval 0 disables the periodic timer.
-        if self.destination is not None:
-            self.destination.announce()
-            logger.info("Announced delivery identity %s", self.display_name)
-        if self.announce_interval_min and self.announce_interval_min > 0:
-            self._start_announce_timer(self.announce_interval_min)
+        # An unnamed node stays silent: the destination is registered (so a
+        # peer holding the hash can still reach it) but the adapter does not
+        # broadcast. A named node announces now and re-announces on a timer.
+        # LXMF does not announce the delivery destination itself. On a shared
+        # instance RNS answers path requests and emits a PATH_RESPONSE
+        # announce at registration (and again on reconnect); those answer a
+        # known hash and are not broadcasts, so they are accepted rather than
+        # counted here. interval 0 still means one announce, no timer.
+        if self.display_name:
+            if self.destination is not None:
+                self.destination.announce()
+                logger.info("Announced delivery identity %s", self.display_name)
+            if self.announce_interval_min and self.announce_interval_min > 0:
+                self._start_announce_timer(self.announce_interval_min)
+                logger.info(
+                    "Periodic re-announce every %.0f min (display name %s)",
+                    self.announce_interval_min, self.display_name,
+                )
+            else:
+                logger.info("Periodic re-announce disabled (interval=0)")
             logger.info(
-                "Periodic re-announce every %.0f min (display name %s)",
-                self.announce_interval_min, self.display_name,
+                "LXMF transport started (display name %s, announce every %g min)",
+                self.display_name,
+                self.announce_interval_min if self.announce_interval_min > 0 else 0,
             )
         else:
-            logger.info("Periodic re-announce disabled (interval=0)")
-
-        logger.info(
-            "LXMF transport started (display name %s, announce every %g min)",
-            self.display_name,
-            self.announce_interval_min if self.announce_interval_min > 0 else 0,
-        )
+            logger.warning(
+                "Reticulum: no display name configured — this node will not "
+                "announce. Set RETICULUM_DISPLAY_NAME (or the YAML "
+                "display_name key) in the profile whose storage path is %s.",
+                self.storage_path,
+            )
+            logger.info(
+                "LXMF transport started (silent: no display name; storage %s)",
+                self.storage_path,
+            )
 
     def _apply_propagation_policy(self) -> None:
         """Configure the router's outbound propagation node.
@@ -804,6 +835,10 @@ class ReticulumTransport:
             daemon=True,
         )
         self._announce_timer.start()
+        # Set the seam only after the thread is actually running, so a
+        # never-started replacement cannot satisfy the test that proves the
+        # scheduler was armed.
+        self._announce_timer_interval = interval_min
 
     def _stop_announce_timer(self):
         """Signal and join the announce thread (no-op if none running)."""
@@ -813,6 +848,7 @@ class ReticulumTransport:
             self._announce_timer.join(timeout=2)
         self._announce_timer = None
         self._announce_timer_stop = None
+        self._announce_timer_interval = None
 
     # ── Outbound ───────────────────────────────────────────────────────
 

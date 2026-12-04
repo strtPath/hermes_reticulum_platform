@@ -57,8 +57,10 @@ do not "fix" a path that grep finds only in an old findings doc.
   identity files first; a component that finds no identity file generates a new one silently,
   so two components can end up with two addresses.
 - **"The platform is enabled but never serves."** The enablement gate treats `is_connected`
-  as "is configured", and the display name is mandatory or the platform never registers.
-  Both are in the gateway platform env config procedure.
+  as "is configured". A display name is required for env-only enablement (without it the
+  platform does not register), and required to be discoverable in every case: a
+  `plugins.enabled` home runs without one but stays silent. Both are in the gateway platform
+  env config procedure.
 
 ## Branch and commit model
 

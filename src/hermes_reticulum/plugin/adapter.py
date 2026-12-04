@@ -302,11 +302,13 @@ class ReticulumPlatformAdapter(BasePlatformAdapter):
         raw_name = _get_scoped_secret("RETICULUM_DISPLAY_NAME")
         if raw_name is None:
             raw_name = extra.get("display_name")
+        # Empty stays empty (Card A32): the transport registers the
+        # destination but does not announce when no name was chosen.
         self.display_name = (
             validate_display_name(raw_name, "display name")
             if raw_name is not None
             else ""
-        ) or "Hermes for Reticulum"
+        )
         # Announce interval, minutes; 0 disables periodic re-announce.
         # Same validator as the transport: an announce_interval: true
         # raises with the validator's wording instead of float() happily
@@ -491,10 +493,17 @@ class ReticulumPlatformAdapter(BasePlatformAdapter):
                 "Set HERMES_RETICULUM_ALLOWED_USERS (or opt into "
                 "HERMES_RETICULUM_ALLOW_ALL=true) to admit peers."
             )
-        logger.info(
-            "Reticulum adapter connected (display name %s, announce interval %ss)",
-            self.display_name, self.announce_interval * 60,
-        )
+        if self.display_name:
+            logger.info(
+                "Reticulum adapter connected (display name %s, announce interval %ss)",
+                self.display_name, self.announce_interval * 60,
+            )
+        else:
+            logger.info(
+                "Reticulum adapter connected (no display name; this node will "
+                "not announce — set RETICULUM_DISPLAY_NAME or "
+                "platforms.reticulum.display_name)"
+            )
         return True
 
     def _build_transport(self):

@@ -104,7 +104,7 @@ class TestConstruction:
             monkeypatch.delenv(var, raising=False)
         t = transport_module.ReticulumTransport()
         assert t.announce_interval_min == 60.0
-        assert t.display_name == "Hermes for Reticulum"
+        assert t.display_name == ""
 
     def test_env_wins_over_extra(self, scoped_env, monkeypatch):
         """Gateway contract (spec section 17.5): the YAML bridge seeds the
@@ -265,6 +265,8 @@ class _FakeDestination:
         # reference is the faithful form and no self-call is involved.
         self.hash = _FakeDestination.hash(identity, app_name, *aspects)  # type: ignore[assignment]
         self.display_name = None
+        self.announce_count = 0
+        self.announced_display_name = None
 
     @staticmethod
     def expand_name(identity, app_name, *aspects):
@@ -311,6 +313,10 @@ class _FakeDestination:
         self.default_app_data = app_data
 
     def announce(self, app_data=None, **kwargs):
+        self.announce_count += 1
+        # LXMF's get_announce_app_data callable reads display_name per
+        # announce, so record what the name was when it went out.
+        self.announced_display_name = self.display_name
         self.announced = (app_data, kwargs)
 
 
@@ -599,10 +605,7 @@ class TestNamedArgumentChain:
             display_name="from-kwarg"
         )
         assert kwarg_beats_default.display_name == "from-kwarg"
-        assert (
-            transport_module.ReticulumTransport().display_name
-            == "Hermes for Reticulum"
-        )
+        assert transport_module.ReticulumTransport().display_name == ""
 
     def test_announce_interval_kwarg_reaches_and_orders_in_chain(
         self, scoped_env, monkeypatch
@@ -1635,9 +1638,9 @@ class TestDisplayName:
     def test_set_display_name_mutates_dest_and_announces(self, fake_rns, tmp_path, monkeypatch):
         self._stub_env(monkeypatch)
         t = self._make_tested(fake_rns, tmp_path)
-        assert t.display_name == "Hermes for Reticulum"
+        assert t.display_name == "Start Name"
         # Before the rename the announce fired once (the startup announce).
-        t.destination.announced = None
+        before = t.destination.announce_count
         t.set_display_name("Mesh Hermes")
         assert t.display_name == "Mesh Hermes"
         # The destination's display_name (which LXMF's get_announce_app_data
@@ -1646,6 +1649,8 @@ class TestDisplayName:
         assert t.destination.display_name == "Mesh Hermes"
         # And a one-off announce fires so peers see the new name immediately.
         assert t.destination.announced is not None
+        assert t.destination.announce_count == before + 1
+        assert t.destination.announced_display_name == "Mesh Hermes"
 
     def test_set_display_name_before_start_only_updates_state(self, tmp_path):
         t = transport_module.ReticulumTransport(
@@ -1653,6 +1658,9 @@ class TestDisplayName:
         )
         t.set_display_name("Early Name")
         assert t.display_name == "Early Name"
+        assert t._announce_timer is None
+        assert t._announce_timer_interval is None
+        assert t.destination is None
 
     def test_announce_unfit_names_are_rejected_at_construction(self):
         """A display name is msgpacked into every announce and interpolated
@@ -1718,16 +1726,26 @@ class TestDisplayName:
         t = transport_module.ReticulumTransport(extra={"display_name": 0})
         assert t.display_name == "0"
 
-    def test_empty_runtime_rename_is_a_no_op(self, fake_rns, tmp_path, monkeypatch):
-        """An empty set_display_name is NOT a rename: keep the current name
-        and do not burn a LoRa announce (and peer battery) to change
-        nothing."""
+    def test_clearing_display_name_stops_timer_and_announces_nothing(
+        self, fake_rns, tmp_path, monkeypatch
+    ):
+        """D5: an empty name is a clear, not a no-op. The node keeps its
+        destination, stops re-announcing, and makes no announce of its own."""
         self._stub_env(monkeypatch)
         t = self._make_tested(fake_rns, tmp_path)
-        t.destination.announced = None
+        assert t.display_name == "Start Name"
+        assert t._announce_timer is not None
+        before = t.destination.announce_count
         t.set_display_name("")
-        assert t.display_name == "Hermes for Reticulum"
-        assert t.destination.announced is None
+        assert t.display_name == ""
+        assert t.destination.display_name == ""
+        assert t._announce_timer is None
+        assert t._announce_timer_interval is None
+        assert t.destination.announce_count == before
+        # A later explicit announce reads destination.display_name, so it
+        # carries no name (the versioned blob keeps a zero-length name).
+        t.destination.announce()
+        assert t.destination.announced_display_name == ""
 
     def test_names_at_the_cap_survive_including_multibyte(self):
         cap = transport_module.ReticulumTransport(extra={"display_name": "x" * 64})
@@ -1741,25 +1759,26 @@ class TestDisplayName:
         """set_display_name announces immediately — the same policy applies
         at runtime, and a rejected rename leaves the old name standing."""
         monkeypatch.delenv("RETICULUM_DISPLAY_NAME", raising=False)
-        t = transport_module.ReticulumTransport()
+        t = transport_module.ReticulumTransport(display_name="Old Name")
         with pytest.raises(ValueError, match="control characters"):
             t.set_display_name("fine\nnot fine")
-        assert t.display_name == "Hermes for Reticulum"
+        assert t.display_name == "Old Name"
 
     def _make_tested(self, fake_rns, tmp_path):
         t = transport_module.ReticulumTransport(
             storage_path=str(tmp_path / "storage"),
-            display_name="Hermes for Reticulum",
+            display_name="Start Name",
         )
         t.start()
         return t
 
 
 class TestAnnounceOnStart:
-    """The delivery identity must announce on start and re-announce on a
-    timer. RNS/LXMF do not announce a delivery destination automatically —
-    without the explicit announce the peer never hears the display name
-    (regression for the "hasn't announced in 20 hours" symptom)."""
+    """A named delivery identity announces on start and re-announces on a
+    timer. LXMF does not announce the destination itself; on a shared
+    instance RNS answers path requests and emits path-response announces,
+    but only the adapter's explicit announce broadcasts the name to
+    strangers (regression for the "hasn't announced in 20 hours" symptom)."""
 
     def test_start_announces_destination_immediately(self, fake_rns, tmp_path):
         t = transport_module.ReticulumTransport(
@@ -1768,21 +1787,142 @@ class TestAnnounceOnStart:
         )
         t.start()
         # The destination is the _FakeDestination from register_delivery_identity;
-        # announce() records into .announced.
+        # announce() records into .announced and .announce_count.
         assert t.destination.announced is not None
+        assert t.destination.announce_count == 1
+        assert t.destination.announced_display_name == "mesh-test"
         assert t._announce_timer is not None  # periodic timer armed
+        assert t._announce_timer.is_alive()
+        assert t._announce_timer_interval == 60.0
         t.stop()
         assert t._announce_timer is None  # torn down on stop
 
     def test_interval_zero_disables_periodic_timer(self, fake_rns, tmp_path):
         t = transport_module.ReticulumTransport(
             storage_path=str(tmp_path / "storage"),
+            display_name="mesh-test",
             extra={"announce_interval": 0},
         )
         t.start()
-        assert t.destination.announced is not None  # still announces once
+        assert t.destination is not None
+        assert t.destination.announce_count == 1  # still announces once
+        assert t.destination.announced_display_name == "mesh-test"
         assert t._announce_timer is None  # but no periodic re-announce
+        assert t._announce_timer_interval is None
         t.stop()
+
+
+class TestNoDisplayName:
+    """A32: no name means no name. The destination still registers, so a
+    peer holding the hash reaches the node, but the node neither broadcasts
+    a name nor tells strangers which software it runs."""
+
+    def test_start_without_name_registers_but_announces_nothing(
+        self, fake_rns, tmp_path, monkeypatch, caplog
+    ):
+        monkeypatch.delenv("RETICULUM_DISPLAY_NAME", raising=False)
+        t = transport_module.ReticulumTransport(
+            storage_path=str(tmp_path / "storage"),
+        )
+        assert t.display_name == ""
+        with caplog.at_level(logging.INFO):
+            t.start()
+        try:
+            assert t.destination is not None
+            assert t.destination.announce_count == 0
+            assert t._announce_timer is None
+            assert "Announced delivery identity" not in caplog.text
+            assert "Periodic re-announce" not in caplog.text
+            warnings = [
+                r.getMessage() for r in caplog.records
+                if r.levelno == logging.WARNING
+            ]
+            matches = [
+                line for line in warnings
+                if "RETICULUM_DISPLAY_NAME" in line
+                and "display_name" in line
+                and t.storage_path in line
+            ]
+            assert len(matches) == 1, warnings
+        finally:
+            t.stop()
+
+    def test_name_from_env_announces_once_and_arms_the_timer(
+        self, fake_rns, tmp_path, monkeypatch
+    ):
+        monkeypatch.setenv("RETICULUM_DISPLAY_NAME", "MeshGateway")
+        t = transport_module.ReticulumTransport(
+            storage_path=str(tmp_path / "storage"),
+        )
+        t.start()
+        try:
+            assert t.display_name == "MeshGateway"
+            assert t.destination.announce_count == 1
+            assert t.destination.announced_display_name == "MeshGateway"
+            assert t._announce_timer is not None
+            assert t._announce_timer.is_alive()
+            assert t._announce_timer_interval == 60.0
+        finally:
+            t.stop()
+
+    def test_whitespace_only_name_is_empty_and_silent(
+        self, fake_rns, tmp_path, monkeypatch, caplog
+    ):
+        monkeypatch.setenv("RETICULUM_DISPLAY_NAME", "   ")
+        t = transport_module.ReticulumTransport(
+            storage_path=str(tmp_path / "storage"),
+        )
+        assert t.display_name == ""
+        with caplog.at_level(logging.INFO):
+            t.start()
+        try:
+            assert t.destination.announce_count == 0
+            assert t._announce_timer is None
+            assert "RETICULUM_DISPLAY_NAME" in caplog.text
+        finally:
+            t.stop()
+
+    def test_runtime_name_on_a_silent_node_announces_and_arms_the_timer(
+        self, fake_rns, tmp_path, monkeypatch
+    ):
+        monkeypatch.delenv("RETICULUM_DISPLAY_NAME", raising=False)
+        t = transport_module.ReticulumTransport(
+            storage_path=str(tmp_path / "storage"),
+        )
+        t.start()
+        try:
+            assert t._announce_timer is None
+            t.set_display_name("MeshGateway")
+            assert t.display_name == "MeshGateway"
+            assert t.destination.display_name == "MeshGateway"
+            assert t.destination.announce_count == 1
+            assert t.destination.announced_display_name == "MeshGateway"
+            assert t._announce_timer is not None
+            assert t._announce_timer.is_alive()
+            assert t._announce_timer_interval == 60.0
+        finally:
+            t.stop()
+
+    def test_runtime_name_with_interval_zero_announces_once_no_timer(
+        self, fake_rns, tmp_path
+    ):
+        t = transport_module.ReticulumTransport(
+            storage_path=str(tmp_path / "storage"),
+            display_name="MeshGateway",
+            extra={"announce_interval": 0},
+        )
+        t.start()
+        try:
+            assert t.destination.announce_count == 1
+            assert t._announce_timer is None
+            assert t._announce_timer_interval is None
+            t.set_display_name("MeshGateway2")
+            assert t.destination.announce_count == 2
+            assert t.destination.announced_display_name == "MeshGateway2"
+            assert t._announce_timer is None
+            assert t._announce_timer_interval is None
+        finally:
+            t.stop()
 
     def test_stop_clears_reannounce_thread(self, fake_rns, tmp_path):
         t = transport_module.ReticulumTransport(

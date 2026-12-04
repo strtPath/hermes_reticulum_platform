@@ -407,16 +407,20 @@ transport down at the first announce. The transport therefore coerces the value 
 rejects, loudly at startup, any name containing control characters or exceeding 64 UTF-8
 bytes — a newline passes straight through the receiving decoder (which scrubs only NUL,
 LXMF.py:170) and forges log lines for anyone who logs the name, and an unbounded name buys
-open-ended airtime in every announce. Whitespace is trimmed and an empty result falls
-through to the default name. The policy runs at the transport boundary — the constructor and
-`set_display_name` — so env, YAML, and runtime renames are all covered; no hook pre-sanitises
-and the bridge is not trusted to sanitise.
+open-ended airtime in every announce. Whitespace is trimmed and an empty result stays
+empty: an unnamed node registers its destination but does not announce, and logs a warning
+naming the setting and its storage path (Card A32). The policy runs at the transport
+boundary — the constructor and `set_display_name` — so env, YAML, and runtime renames are
+all covered; no hook pre-sanitises and the bridge is not trusted to sanitise.
 
 **Name changes at runtime are possible and worth keeping.** `Destination.set_default_app_data`
 accepts a *callable* as well as bytes (Destination.py:678-686), and the callable is invoked per
-announce (Destination.py:290-296). So a name change can take effect on the next announce
-without a restart. Worth exposing, since an agent's name is exactly the sort of thing a user
-changes after deployment.
+announce (Destination.py:290-296). `set_display_name` therefore announces immediately with the
+new name rather than waiting for the next cadence. Once the transport has started, a rename
+also starts the periodic timer at the configured interval if one was not running; interval
+`0` still means one announce and no timer. Clearing the name (`set_display_name("")`) stops
+the timer and announces nothing — the node is silent again, with its destination still
+registered.
 
 **Announce interval.** `RETICULUM_ANNOUNCE_INTERVAL` carries over as a `config.yaml` key,
 default **60 minutes**. The reasoning must carry over with it, because it is not arbitrary:
@@ -692,7 +696,7 @@ remains the enable switch (D1) at the plugin gate: the YAML key satisfies `_env_
 because it bridges `RETICULUM_DISPLAY_NAME`. That gate is not end-to-end — the gateway also
 activates the platform on the mere presence of a `platforms.reticulum` block, and
 `is_connected` returns `True` unconditionally (section 2), so a block carrying only
-`announce_interval` currently comes up announcing under the transport default name. Closing
+`announce_interval` comes up silent (A32 retired the default name). Closing
 D1 across both layers is a separate card (issue #16), not this paragraph's claim. The remaining
 `RETICULUM_*` names (storage path, config path, allowlists, home channel) stay env-only; no
 ruling widens them into YAML.

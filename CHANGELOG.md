@@ -27,6 +27,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the next release round, which takes this change.
 
 ### Changed
+- **A node with no display name is now silent.** The package name
+  ("Hermes for Reticulum") is no longer used as a mesh identity anywhere in
+  the plugin or the example env file. An unnamed node still registers its
+  delivery destination, so a peer that already holds its address can reach
+  it, but it does not announce and does not start the re-announce timer; one
+  WARNING names the setting and the profile's storage path. An existing
+  unnamed node stops announcing on upgrade — there is no final announce. Set
+  `RETICULUM_DISPLAY_NAME` (or `platforms.reticulum.display_name`) to put it
+  back on the mesh. A runtime rename still announces immediately and now
+  starts the periodic timer when the transport is up; clearing the name
+  stops the timer and announces nothing.
 - **The gateway-parity test is an on-demand check.** `TestParityWithInstalledGateway`
   now carries a registered `ambient` marker and the default `addopts` deselects it, so
   `pytest tests/` no longer depends on the Hermes build installed on the machine running

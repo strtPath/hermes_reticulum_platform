@@ -67,7 +67,7 @@ bash install.sh          # venv + both Hermes plugins + plugins.enabled entries
 Then configure the **Hermes profile** — the plugin never reads this repository's `.env`. In `~/.hermes/.env`:
 
 ```bash
-RETICULUM_DISPLAY_NAME="My Mesh Agent"          # required; without it the platform never registers
+RETICULUM_DISPLAY_NAME="My Mesh Agent"          # required for env-only enablement; required to be discoverable
 HERMES_RETICULUM_ALLOWED_USERS=YOUR_LXMF_HASH   # deny-by-default allowlist
 ```
 
@@ -137,7 +137,7 @@ The adapter runs **inside the Hermes gateway** and reads the Hermes profile's `.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RETICULUM_DISPLAY_NAME` | *(none)* | Name announced on the mesh. **Required:** without it the plugin's enable gate treats the platform as not set up, and it never registers. |
+| `RETICULUM_DISPLAY_NAME` | *(none)* | Name announced on the mesh. Required for env-only enablement — without it the plugin's enable gate treats the platform as not set up. Required to be discoverable in every case: a `plugins.enabled` home runs without it, but registers silently and never announces. |
 | `HERMES_RETICULUM_ALLOWED_USERS` | *(empty)* | LXMF hash allowlist (deny-by-default) |
 | `HERMES_RETICULUM_BLOCKED_USERS` | *(empty)* | LXMF hash blocklist |
 | `HERMES_RETICULUM_ALLOW_ALL` | `false` | Allow any sender — set only if you mean it |

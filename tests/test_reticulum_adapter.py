@@ -165,6 +165,32 @@ class TestAdapterConfigValidation:
         assert adapter.announce_interval == 90.0
         assert adapter.display_name == "From Env"
 
+    def test_no_display_name_keeps_the_adapter_name_empty(self, monkeypatch):
+        """A32: the adapter join must not substitute the package name either;
+        the transport owns the silent-node behaviour, but the connect log
+        reads this value."""
+        self._clean_env(monkeypatch)
+        adapter = ReticulumPlatformAdapter(PlatformConfig())
+        assert adapter.display_name == ""
+
+    async def test_connect_log_names_the_silent_node(self, monkeypatch, caplog):
+        self._clean_env(monkeypatch)
+        adapter = ReticulumPlatformAdapter(
+            PlatformConfig(), transport_factory=CountingFactory()
+        )
+        with caplog.at_level(logging.INFO):
+            assert await adapter.connect() is True
+        try:
+            lines = [
+                r.getMessage() for r in caplog.records
+                if "adapter connected" in r.getMessage()
+            ]
+            assert lines, caplog.text
+            assert "no display name" in lines[-1].lower()
+            assert "display name ," not in caplog.text
+        finally:
+            await adapter.disconnect()
+
 
 # ── Lifecycle (spec section 10) ────────────────────────────────────────────
 

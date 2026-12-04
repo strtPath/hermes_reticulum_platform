@@ -47,7 +47,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | merged 2026-12-02 (PR #27, squash `2bb58ba`); one PR from `step/A24-suite-honesty`: registered `ambient` marker with `-m "not ambient"` in `addopts` plus `--strict-markers`, `scripts/red-check.sh` with `--self-test`, the AGENTS.md rule; row 1 retired with A30 (its test left with `test_core`'s bridge tests), row 7 re-measured at `acbc6e1` |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | merged 2026-11-30 (PR #24, squash `b1b9aee`): built on `step/A30-retire-bridge`, collected 509; the one real-base red was the A24 parity drift, fenced by PR #27 |
 | A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
-| A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves the substitution sites and the example | ruled 2026-12-03 (D1-D7); ready to build |
+| A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves the substitution sites and the example | in review 2026-12-03 (PR #33); real-base 552/2/3, CI-stub 550/4/3 |
 | A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | open, proposed 2026-12-03 (issue #30); Card A32 is in this file |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
@@ -876,9 +876,10 @@ stays the code guard and does not wait on A31.
 Also recorded, for D1's sake: the incident profile was enabled through its
 `config.yaml` `plugins.enabled` list, and `registration.py`'s display-name gate
 covers *env-only* enablement only — a config-enabled home runs the adapter with
-no display name and announces the package default. D1 intends a deliberate
-one-line opt-in; that path bypasses it. Whether the gate should cover
-config-enablement too is this card's ruling to make.
+no display name. Before A32 it announced the package default; A32 retired that,
+so it now runs silent. D1 intends a deliberate one-line opt-in; that path
+bypasses it. Whether the gate should cover config-enablement too is this card's
+ruling to make.
 
 ## Card A31: Per-profile mesh bring-up — installer prompts and operator docs
 
@@ -931,8 +932,8 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
      `RETICULUM_DISPLAY_NAME` nor `platforms.reticulum.display_name`, which bridges into
      `extra` at `registration.py:72` — → offer the name (and the storage block too when
      the home has no explicit key); the directory and entries are already sound, and
-     skipping it leaves the node announcing the package default (Card A32 is the runtime
-     half);
+     skipping it leaves the node running silent (A32 retired the package default; Card
+     A32 is the runtime half);
    - directory sound, enabled, named, no explicit storage key in `config.yaml` or `.env`
      → offer the storage block; the name and entries are already sound, and the path is
      written because the running adapter falls back to the default home's literal until
@@ -985,8 +986,8 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
    (directories, marker, both entries, approvals), writes no `.env` block, prints the
    block lines, and — when the target is not the default home — prints the exact
    `--enable-mesh --announce-name <name>` command that finishes the job, and says plainly
-   that until it runs that home resolves the shared default path and announces under the
-   package name (D9). An unattended run must never enable a profile nobody asked
+   that until it runs that home resolves the shared default path and runs silent (D9;
+   A32 retired the package-name default). An unattended run must never enable a profile nobody asked
    about, and must not leave one half-configured in silence.
 
    `install.sh --check` stays the auditor (A21's read-only mode, extended per D6): it
@@ -1129,7 +1130,8 @@ operator *at setup* that a second profile is a second mesh identity.
   installer never writes a display name nobody typed: `Hermes (<profile>)` is a hint,
   blank re-asks, and `--enable-mesh` without `--announce-name` fails by name. Narrower
   than A17 §3, whose derived default for a config-enabled home with nothing set is
-  A17's to revisit — Card A32 (PR #26) proposes retiring it at runtime too.
+  A17's to revisit — Card A32 retires it at runtime: a config-enabled home with
+  nothing set now runs as a silent node.
 
 **Blocked by:** nothing for rows 1-9, 11, 12 and 13 (A21's installer surface shipped as
 `d2a807b`, PR #18). Row 10 has one dependency and the card states it rather than denying
@@ -1152,8 +1154,8 @@ warning, both above).
    block lines — `RETICULUM_STORAGE_PATH=<resolved path>`, `RETICULUM_DISPLAY_NAME=`,
    `# HERMES_RETICULUM_ALLOWED_USERS=` — plus `--enable-mesh --announce-name <name>` as
    part of the printed command, together with the warning that until that command runs the
-   home resolves the shared default path and announces under the package name. And When
-   the same home is installed twice, Then no file's content changes
+   home resolves the shared default path and runs silent (A32 retired the package-name
+   default). And When the same home is installed twice, Then no file's content changes
    (`diff -r --exclude=venv_path.txt --exclude=__pycache__`).
 2. Given `HOME=<tmp>` where `<tmp>/.hermes` passes A21's root predicate and its root home
    is sound, enabled and named, plus three profiles — p2 with no plugin, p3 enabled with
@@ -2500,7 +2502,11 @@ nodes silent. This card changes neither the gate nor the activation logic.
     `docs/skills/repo-navigation.md:60` says the same. `git grep -n "never registers"
     README.md QUICKSTART.md docs/skills/repo-navigation.md` returns no hit.
 
-**Status:** ruled 2026-12-03 (D1-D7); ready to build. Branch off `dev@ad48568`.
+**Status:** in review 2026-12-03 (PR #33); built on
+`step/A32-no-display-name-no-announce` off `dev@7f896e0`. Suite 552 passed / 2
+skipped / 3 deselected real-base, 550 / 4 / 3 CI-stub; seven new tests, both
+modes green.
+
 ## Card A33: the embedded-transport scenario child outlives a killed pytest run
 
 **Build:** Give the `SCENARIO` child in `tests/test_embedded_real_reticulum.py` its own

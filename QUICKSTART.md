@@ -81,8 +81,8 @@ The limit: A31 removes the hijack, not the silence. A profile installed with an 
 The adapter runs inside the gateway and reads the **Hermes profile's** environment — never this repository's `.env`. Set in `~/.hermes/.env`:
 
 ```bash
-# Required: without a display name the platform is considered not set up
-# and registers nothing.
+# Required for env-only enablement; a plugins.enabled home registers
+# silently without it.
 RETICULUM_DISPLAY_NAME="My Mesh Agent"
 
 # LXMF hash of your mesh client (deny-by-default)
@@ -180,16 +180,16 @@ Use the same address with NomadNet, custom LXMF scripts, or any Reticulum peer �
 ## Quick verification
 
 - `hermes gateway status` — reticulum platform listed and enabled
-- The node announces on the mesh (its LXMF hash shows up in Sideband or on the RNode display)
+- The node announces on the mesh (its LXMF hash shows up in Sideband or on the RNode display) — this needs a display name; a node without one registers silently
 - A message from an allowlisted hash gets a reply; one from an unknown hash gets the automated rejection (or silence, per your ACL config)
 
-If nothing announces, check in order: is `reticulum` in `plugins.enabled`? Is `RETICULUM_DISPLAY_NAME` set in the Hermes profile env (without it the platform silently never registers)? Does `~/.reticulum/config` have at least one working interface?
+If nothing announces, check in order: is `reticulum` in `plugins.enabled`? Is `RETICULUM_DISPLAY_NAME` set in the Hermes profile env? Without it an env-only setup does not register; a `plugins.enabled` home still runs, but silently — it registers and does not announce. Does `~/.reticulum/config` have at least one working interface?
 
 ## Common issues
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| Platform missing from `hermes gateway status` | Plugin not in that home's `plugins.enabled`, or no `RETICULUM_DISPLAY_NAME` | Re-run `install.sh` naming the home (`--hermes-home <home>`; `install.sh --check` reports which homes are stale), or add both yourself; restart the gateway |
+| Platform missing from `hermes gateway status` | Plugin not in that home's `plugins.enabled`, or no `RETICULUM_DISPLAY_NAME` for an env-only setup | Re-run `install.sh` naming the home (`--hermes-home <home>`; `install.sh --check` reports which homes are stale), or add both yourself; restart the gateway |
 | Message ignored, no reply | Sender not allowlisted (deny-by-default) | Add client hash to `HERMES_RETICULUM_ALLOWED_USERS` |
 | Allowlisted client rejected; log says `unverified signature` | The peer's key is not in this node's store, so the signature cannot be checked | Have the client announce on a path the gateway can hear. Keys live in `~/.reticulum/storage/known_destinations.db` while a path exists (about 7 days after its last announce), then RNS culls them; a peer that only reaches you through a propagation node has no path here and will keep being dropped |
 | Client won't connect | No Reticulum path or blocked port | Check mesh peers, IP, port 37428, firewall, LoRa links |
