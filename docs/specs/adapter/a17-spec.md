@@ -100,15 +100,17 @@ gateway plus a stray CLI connect).
 
 ### 3. Name the second node
 
-Default display name when a profile enables the platform through config:
-`Hermes (<profile>)`. The default profile keeps `Hermes for Reticulum`.
-`RETICULUM_DISPLAY_NAME` still wins when set.
+There is no derived default display name. A profile that enables the platform
+without a name runs as a silent node: its destination registers, so a peer
+holding the hash can still reach it, but it does not announce (Card A32). Set
+`RETICULUM_DISPLAY_NAME`, or the YAML `display_name` key, to name it.
 
-**D1, ruled 2026-11-19: keep the gate.** `registration.py:97-108` continues to
+**D1, ruled 2026-11-19: keep the gate.** `registration.py:133-144` continues to
 return `None` from `_env_enablement()` unless `RETICULUM_DISPLAY_NAME` is set,
 so a new profile turns the mesh platform on deliberately, with one line naming
-itself. The derived name above is only the fallback for a profile that reaches
-the adapter through config after A7 lands; it does not weaken the gate.
+itself. A profile that reaches the adapter through `plugins.enabled` or a
+`platforms.reticulum` config block bypasses that gate and runs silent until a
+name is set; the runtime guard does not weaken the gate.
 
 ### 4. RNS config is process-wide (D2, ruled: refuse)
 

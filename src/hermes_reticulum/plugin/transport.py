@@ -10,21 +10,25 @@ a real RNS/LXMF stack (RNS 1.5.x / LXMF 1.1.x):
 - Delivery / failure callbacks fire on the RNS thread; the adapter already
   hops threads with ``loop.call_soon_threadsafe``, so this module makes
   plain calls and owns no asyncio state (spec section 5).
-- Announce cadence: the periodic re-announce is driven by RNS's own
-  announce machinery; this module validates the configured interval
-  against the bridge's hard-won rules (``core/bridge.py``) — 0 disables,
-  below-floor is rejected, nan/inf are rejected — and fails loudly at
-  startup rather than substituting a cadence (spec section 11).
+- Announce cadence: the periodic re-announce is driven by this module's
+  daemon thread; the interval rules are the ones the bridge earned — 0
+  disables, below-floor is rejected, nan/inf are rejected — and invalid
+  values fail loudly at startup rather than substituting a cadence (spec
+  section 11).
 - Shared-instance mode (spec section 13): RNS owns reconnect internally
   (LocalInterface auto-reconnects), so there is NO reattach/polling/
   supervision loop here — the transport is simply restartable and logs
   the final instance state (with the RNS version, which a shared
   instance couples by start order with no warning).
 
-Configuration is read from ``PlatformConfig.extra`` first, with the
-scoped env reader as fallback — never ``os.getenv`` (spec section 16:
-under multiplexing a raw env read silently returns the default
-profile's value).
+Configuration for the YAML-bridged keys (display_name, announce_interval)
+is read from the scoped env reader FIRST, then ``PlatformConfig.extra``,
+then the named constructor argument — never ``os.getenv`` (spec section
+16: under multiplexing a raw env read silently returns the default
+profile's value). Env-first is the gateway contract (spec section 17.5):
+an operator's ``.env`` value beats a YAML key even when the YAML bridge
+has also seeded that key into ``extra``. ``storage_path`` keeps its own
+older chain (extra > named argument > env, card A20).
 """
 
 import logging
@@ -32,6 +36,7 @@ import math
 import os
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from typing import Any
 
@@ -39,10 +44,15 @@ import LXMF
 import RNS
 from gateway.platforms._shared import get_scoped_secret as _get_scoped_secret
 
+from hermes_reticulum.core.drop_log import DropLogger
 from hermes_reticulum.plugin import delivery
 from hermes_reticulum.utils import expand_path
 
 logger = logging.getLogger("hermes_reticulum.transport")
+
+# One WARNING per source per minute for dropped inbound messages: the volume
+# is attacker-controlled and these lines are written on the RNS thread.
+_drop_log = DropLogger(logger)
 
 # Floor for the periodic re-announce cadence (minutes), matching
 # core/bridge.py: below this the re-announce broadcast becomes a spam
@@ -97,19 +107,117 @@ def validate_propagation_node(
     return PROPAGATION_MODE_PINNED, lowered
 
 
+MAX_DISPLAY_NAME_BYTES = 64
+
+# Character classes a display name may never carry (see
+# validate_display_name). Cc covers C0/DEL/C1 controls — including
+# U+0085 NEL, a line break to several log consumers; Zl/Zp are U+2028
+# LINE SEPARATOR and U+2029 PARAGRAPH SEPARATOR, line breaks of their own.
+# Cf (zero-width joiners, marks) is deliberately ALLOWED: emoji names
+# depend on ZWJ. Bidi overrides are rejected by codepoint range instead
+# of category (they are Cf members we cannot afford to keep): a name
+# full of U+202E renders as something it isn't in a peer's contact list.
+_NAME_FORBIDDEN_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
+_BIDI_OVERRIDE_RANGES = ((0x202A, 0x202E), (0x2066, 0x2069))
+
+
+def _name_char_forbidden(ch: str) -> bool:
+    return (
+        unicodedata.category(ch) in _NAME_FORBIDDEN_CATEGORIES
+        or any(lo <= ord(ch) <= hi for lo, hi in _BIDI_OVERRIDE_RANGES)
+    )
+
+
+def validate_display_name(value: Any, source: str) -> str:
+    """Coerce and police a display name before it is announced mesh-wide.
+
+    The YAML bridge seeds the RAW config value into ``extra`` (gateway
+    contract), so anything YAML can express can arrive here: an unquoted
+    ``123`` is an int, ``true`` a bool. Booleans raise before coercion —
+    the same ruling as cadences: a typo must not announce a silently
+    plausible value (``display_name: true`` would air "True"). Numbers
+    coerce (123 becomes "123"); a bare ``0`` is then the name "0", as
+    consistent as any other int. Coerce to str and strip (the env path
+    already strips; the YAML path must not skip it), then reject:
+
+    * control characters (Unicode category Cc — C0, DEL, and C1 controls
+      including U+0085 NEL), line/paragraph separators (Zl/Zp), and bidi
+      overrides (U+202A-U+202E, U+2066-U+2069) — the name is msgpacked
+      into the LXMF announce app_data and interpolated into log lines, so
+      a newline forges log output and a bidi override renders the name as
+      something it isn't. Format characters (Cf) stay allowed: emoji
+      names depend on zero-width joiners;
+    * more than MAX_DISPLAY_NAME_BYTES UTF-8 bytes — every byte is airtime
+      in every announce on a LoRa link, and there is no cap downstream.
+
+    An empty (or whitespace-only) name returns "" and the transport keeps it
+    empty: an unnamed node registers its destination but does not announce
+    (Card A32). Invalid content raises ValueError at startup. A peer's
+    display name is never validated here and is never trusted: it is a
+    cosmetic label, not an identity (identity on the mesh is the destination
+    hash).
+    """
+    if isinstance(value, bool):
+        raise ValueError(
+            f"Invalid {source}={value!r}: booleans are not display names "
+            "(an unquoted YAML 'true' would air 'True' mesh-wide)."
+        )
+    raw = str(value)
+    # Scan BEFORE strip: C1 NEL and the line/paragraph separators are
+    # Python whitespace, so stripping first would erase them and let a
+    # hostile name silently fall through to the default — the swallow is
+    # the bug this ordering prevents. Legitimate padding ("  Mesh Relay  ")
+    # contains no forbidden char and still strips clean.
+    if any(_name_char_forbidden(ch) for ch in raw):
+        raise ValueError(
+            f"Invalid {source}={raw!r}: display names may not contain "
+            "control characters, line/paragraph separators, or bidi "
+            "overrides — they are announced mesh-wide and interpolated "
+            "into log lines."
+        )
+    name = raw.strip()
+    if not name:
+        return ""
+    size = len(name.encode("utf-8"))
+    if size > MAX_DISPLAY_NAME_BYTES:
+        raise ValueError(
+            f"Invalid {source}: display name is {size} UTF-8 bytes; the cap "
+            f"is {MAX_DISPLAY_NAME_BYTES} (every byte is airtime in every "
+            "announce)."
+        )
+    return name
+
+
 def validate_announce_interval(value: Any, source: str = "announce interval") -> float:
     """Validate an announce interval in minutes.
 
     Accepted: a finite number >= 0, where 0 disables periodic
-    re-announce. Rejected (ValueError, at startup): non-numeric input,
-    negatives, values strictly between 0 and MIN_ANNOUNCE_INTERVAL_MIN,
-    and nan/inf/-inf (these pass a naive range check — every comparison
-    with nan is False — and then break the scheduler).
+    re-announce. Rejected (ValueError, at startup): booleans (a YAML
+    typo like ``announce_interval: true`` would become ``float(True)
+    == 1.0`` and silently buy the minimum cadence) and the SAME typo
+    arriving as the stringified env copy — ``"True"``/``"False"`` in
+    any case — because the two carriers must fail with the same
+    message; a reader who sees "expected a number of minutes" for a
+    value that reads like a boolean in config.yaml chases the wrong
+    bug; non-numeric input, negatives, values strictly between 0
+    and MIN_ANNOUNCE_INTERVAL_MIN, and nan/inf/-inf (these pass a naive
+    range check — every comparison with nan is False — and then break
+    the scheduler).
 
     This mirrors the bridge's hard-won validation (core/bridge.py):
     invalid values fail loudly instead of silently substituting a
     different cadence.
     """
+    if isinstance(value, bool):
+        raise ValueError(
+            f"Invalid {source}={value!r}: booleans are not cadences "
+            "(true would silently become a 1-minute announce floor)."
+        )
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        raise ValueError(
+            f"Invalid {source}={value!r}: booleans are not cadences "
+            "(true would silently become a 1-minute announce floor)."
+        )
     try:
         interval = float(value)
     except (TypeError, ValueError):
@@ -137,33 +245,63 @@ class ReticulumTransport:
 
     def __init__(
         self,
-        display_name: str = "Hermes for Reticulum",
-        announce_interval_min: Any = DEFAULT_ANNOUNCE_INTERVAL_MIN,
+        display_name: Any = None,
+        announce_interval_min: Any = None,
         storage_path: str | None = None,
         rns_config_path: str | None = None,
         require_shared_instance: bool | None = None,
         extra: dict | None = None,
     ):
-        """Build the transport. Settings come from ``extra`` (the adapter's
-        PlatformConfig.extra), then the scoped env reader, then defaults;
-        ``storage_path`` also honors its named argument, between ``extra``
-        and the env reader. Raises ValueError on an invalid announce
-        interval (fail loudly at startup)."""
+        """Build the transport. For the YAML-bridged keys settings come
+        from the scoped env reader first (the gateway contract, see
+        below), then ``extra`` (the adapter's PlatformConfig.extra),
+        then the named argument, then defaults; ``storage_path`` keeps
+        its own chain (``extra``, then its named argument, then the env
+        reader). Raises ValueError on an invalid announce
+        interval (fail loudly at startup).
+
+        Precedence for the YAML-bridged keys is the gateway contract
+        (spec section 17.5, card A7 ruling), not a free choice: the
+        bridge writes env only when the operator has NOT set the
+        variable, yet seeds the raw YAML value into ``extra``
+        regardless — so reading ``extra`` first here would let a YAML
+        key outrank the operator's .env and make the documented
+        contract a lie. Chain: scoped env reader > extra > named
+        argument > default."""
         extra = dict(extra or {})
         self._name_lock = threading.Lock()
         with self._name_lock:
-            self._display_name = (
-                extra.get("display_name")
-                or _get_scoped_secret("RETICULUM_DISPLAY_NAME")
-                or "Hermes for Reticulum"
-            )
-        raw_interval = extra.get("announce_interval")
+            raw_display = _get_scoped_secret("RETICULUM_DISPLAY_NAME")
+            display_source = "RETICULUM_DISPLAY_NAME"
+            if raw_display is None:
+                raw_display = extra.get("display_name")
+                display_source = "extra['display_name']"
+            if raw_display is None:
+                raw_display = display_name
+                display_source = "display_name argument"
+            # validate_display_name coerces the raw value the YAML bridge
+            # seeds into extra (an unquoted 123 is an int, true is a
+            # bool — bools raise, numbers coerce) and rejects content
+            # that cannot be announced. Empty-after-strip stays empty: an
+            # unnamed node registers but does not announce (Card A32).
+            self._display_name = ""
+            if raw_display is not None:
+                self._display_name = validate_display_name(
+                    raw_display, display_source
+                )
+        raw_interval = _get_scoped_secret("RETICULUM_ANNOUNCE_INTERVAL")
+        interval_source = "RETICULUM_ANNOUNCE_INTERVAL"
         if raw_interval is None:
-            raw_interval = _get_scoped_secret("RETICULUM_ANNOUNCE_INTERVAL")
+            raw_interval = extra.get("announce_interval")
+            interval_source = "extra['announce_interval']"
+        if raw_interval is None:
+            raw_interval = announce_interval_min
+            interval_source = "announce_interval_min argument"
         if raw_interval is None:
             raw_interval = DEFAULT_ANNOUNCE_INTERVAL_MIN
+            interval_source = "the default announce interval"
         self.announce_interval_min = validate_announce_interval(
-            raw_interval, "RETICULUM_ANNOUNCE_INTERVAL"
+            raw_interval, interval_source
         )
 
         self.storage_path = expand_path(
@@ -172,13 +310,12 @@ class ReticulumTransport:
             or _get_scoped_secret("RETICULUM_STORAGE_PATH")
             or "~/.hermes/.reticulum-gateway/storage"
         )
-        self.rns_config_path = (
-            str(extra.get("rns_config_path")
-                or _get_scoped_secret("RETICULUM_RNS_CONFIG_PATH"))
-            if (extra.get("rns_config_path")
-                or _get_scoped_secret("RETICULUM_RNS_CONFIG_PATH"))
-            else None
+        raw_rns_config = (
+            extra.get("rns_config_path")
+            or rns_config_path
+            or _get_scoped_secret("RETICULUM_RNS_CONFIG_PATH")
         )
+        self.rns_config_path = str(raw_rns_config) if raw_rns_config else None
         # Propagation policy: who carries a reply when the peer has no path.
         # "auto" autopeers, "off" disables, or a 32-hex hash pins one node.
         raw_propagation = extra.get("propagation_node")
@@ -206,6 +343,9 @@ class ReticulumTransport:
         # Periodic re-announce scheduler (set up on start, torn down on stop).
         self._announce_timer: threading.Thread | None = None
         self._announce_timer_stop: threading.Event | None = None
+        # The cadence the live timer was armed with, so tests can assert the
+        # scheduler carries the configured interval rather than any value.
+        self._announce_timer_interval: float | None = None
         # Set by abort_probes()/stop() to end path probes promptly.
         self._probe_stop = threading.Event()
         # Destinations this node has actually DELIVERED to (terminal state
@@ -243,22 +383,48 @@ class ReticulumTransport:
         (name, stamp cost, compression support) with a bare UTF-8 string,
         dropping the stamp cost and the versioned announce format. Fires an
         immediate announce so peers see the new name without waiting a full
-        interval (spec section 12).
+        interval (spec section 12). Once the transport has started and an
+        interval was configured, a rename also starts the periodic timer if
+        it was not running (D2). Clearing the name stops the timer and
+        announces nothing; the destination stays registered (D5).
         """
-        name = str(name or "").strip() or self.display_name
+        # Same hygiene as at startup: a runtime rename is announced just
+        # as loudly, so it goes through the same coercion and rejects
+        # control characters / over-long names with ValueError.
+        validated = validate_display_name(name or "", "set_display_name")
         with self._name_lock:
-            self._display_name = name
+            self._display_name = validated
         destination = self.destination
         if destination is not None:
             # LXMF reads this attribute (not default_app_data) to build the
             # versioned announce, so assigning it keeps the full blob intact.
-            destination.display_name = name
+            destination.display_name = validated
+        if not validated:
+            # D5: clearing is a supported state change. Keep the destination
+            # registered, stop re-announcing, and do not burn a LoRa announce
+            # to change nothing (an explicit announce carries a zero-length
+            # name rather than the old one).
+            self._stop_announce_timer()
+            logger.info("Display name cleared; node will not announce")
+            return
+        if destination is not None:
             try:
                 destination.announce()
-                logger.info("Announced display name change to %s", name)
+                logger.info("Announced display name change to %s", validated)
             except Exception as e:
                 logger.warning("Announce after rename failed: %s", e)
-        logger.info("Display name changed to %s", name)
+        if (
+            self._started
+            and self.announce_interval_min
+            and self.announce_interval_min > 0
+            and self._announce_timer is None
+        ):
+            self._start_announce_timer(self.announce_interval_min)
+            logger.info(
+                "Periodic re-announce every %.0f min (display name %s)",
+                self.announce_interval_min, validated,
+            )
+        logger.info("Display name changed to %s", validated)
 
     # ── Lifecycle ──────────────────────────────────────────────────────
 
@@ -273,6 +439,22 @@ class ReticulumTransport:
         the live RNS instance, which is a strict process singleton and cannot
         be re-created without killing the process. No reattach/supervision
         loop: RNS owns reconnect internally (spec section 13)."""
+        # A previous RNS exit handler in this process (RNS.exit(), or the
+        # atexit hook it registers) set Transport._should_run False, and
+        # nothing in RNS ever sets it back: every transport loop is gone for
+        # the life of the process. owner and ready stay set, so the ownership
+        # and readiness guards below would both pass and start() would report
+        # "connected" over a stack that processes nothing. This has to sit
+        # ahead of the idempotent return: a live adapter whose daemon died
+        # under it is still _started, and a repeat start() would otherwise
+        # return "already started" about dead loops.
+        if getattr(RNS.Transport, "_should_run", True) is False:
+            raise RuntimeError(
+                "RNS Transport is no longer running in this process: its exit "
+                "handler ran and set Transport._should_run = False, and RNS "
+                "never re-arms it — restart the gateway process to reconnect"
+            )
+
         if self._started:
             logger.info("Transport already started (idempotent start)")
             return
@@ -324,6 +506,17 @@ class ReticulumTransport:
             f"{self.storage_path}/gateway_identity"
         )
 
+        # RNS refuses to register a second destination with the same hash
+        # (Transport.register_destination raises KeyError for any duplicate
+        # IN destination). If an earlier connect attempt left this profile's
+        # delivery destination registered on the reused RNS singleton — a
+        # partially failed attempt, or a reconnect that rebuilt the LXMF
+        # layer — the fresh router's register call dies with
+        # KeyError('Attempt to register an already registered destination.'),
+        # and the gateway reconnect loop can never recover. Drop the stale
+        # entry before re-registering.
+        self._drop_stale_delivery_destination()
+
         self.destination = self.router.register_delivery_identity(
             self.identity,
             display_name=self.display_name,
@@ -347,47 +540,82 @@ class ReticulumTransport:
         # messages (the adapter drains them into its queue).
         self.router.register_delivery_callback(self._on_router_delivery)
 
-        # The transport thread is the stack lifecycle, and only the process
-        # that OWNS the RNS instance may start it. Attached to a shared
-        # instance the daemon already runs Transport, so starting it here
-        # re-registers its internal destinations and raises KeyError. The
-        # production bridge never starts it, for the same reason (spec
-        # section 11: do not fight the shared instance).
-        if not self.reticulum.is_connected_to_shared_instance:
-            RNS.Transport.start(self.reticulum)
-        else:
+        # The transport thread is the stack lifecycle. RNS >= 1.6 starts the
+        # transport daemon INSIDE RNS.Reticulum.__init__ itself (Reticulum.py
+        # calls RNS.Transport.start(self) unconditionally); calling start() a
+        # second time re-creates the daemon's internal path/tunnel
+        # destinations and dies with KeyError('Attempt to register an
+        # already registered destination.') — the symptom that killed every
+        # embedded (no shared rnsd) deployment on first connect.
+        # Transport.start() is not idempotent, so never call it on a guess:
+        # start only when nobody owns the transport yet, and refuse to report
+        # "connected" over a daemon that is not actually running.
+        reticulum = self.reticulum
+        assert reticulum is not None  # assigned in both branches above
+        if reticulum.is_connected_to_shared_instance:
             logger.info(
                 "Attached to a shared RNS instance; the daemon owns the "
                 "transport thread, so it is not started here"
             )
+        else:
+            owner = getattr(RNS.Transport, "owner", None)
+            if owner is not None and owner is not reticulum:
+                raise RuntimeError(
+                    "RNS Transport is already owned by another instance; "
+                    "Transport.start() is not idempotent, so it cannot be "
+                    "restarted here — restart the gateway process"
+                )
+            if owner is None:
+                RNS.Transport.start(reticulum)
+            if not getattr(RNS.Transport, "ready", False):
+                # A start that died partway leaves owner set and ready unset.
+                # Proceeding would report "connected" on a stack that never
+                # finished starting, and RNS has no stop/re-arm path, so the
+                # process cannot recover in place.
+                raise RuntimeError(
+                    "RNS Transport is not ready (an earlier start did not "
+                    "complete); this process cannot recover in place — "
+                    "restart the gateway"
+                )
 
         self._started = True
 
-        # Announce the delivery identity NOW and schedule periodic
-        # re-announces. RNS/LXMF do NOT auto-announce a delivery destination
-        # on registration — without this explicit announce the peer never
-        # hears the display name, even though the stack is fully connected (the
-        # source of the "hasn't announced in 20 hours" symptom). Mirror the
-        # bridge's core/bridge.py announce path exactly: an immediate
-        # destination.announce(), then a daemon-thread timer at
-        # announce_interval_min. interval 0 disables the periodic timer.
-        if self.destination is not None:
-            self.destination.announce()
-            logger.info("Announced delivery identity %s", self.display_name)
-        if self.announce_interval_min and self.announce_interval_min > 0:
-            self._start_announce_timer(self.announce_interval_min)
+        # An unnamed node stays silent: the destination is registered (so a
+        # peer holding the hash can still reach it) but the adapter does not
+        # broadcast. A named node announces now and re-announces on a timer.
+        # LXMF does not announce the delivery destination itself. On a shared
+        # instance RNS answers path requests and emits a PATH_RESPONSE
+        # announce at registration (and again on reconnect); those answer a
+        # known hash and are not broadcasts, so they are accepted rather than
+        # counted here. interval 0 still means one announce, no timer.
+        if self.display_name:
+            if self.destination is not None:
+                self.destination.announce()
+                logger.info("Announced delivery identity %s", self.display_name)
+            if self.announce_interval_min and self.announce_interval_min > 0:
+                self._start_announce_timer(self.announce_interval_min)
+                logger.info(
+                    "Periodic re-announce every %.0f min (display name %s)",
+                    self.announce_interval_min, self.display_name,
+                )
+            else:
+                logger.info("Periodic re-announce disabled (interval=0)")
             logger.info(
-                "Periodic re-announce every %.0f min (display name %s)",
-                self.announce_interval_min, self.display_name,
+                "LXMF transport started (display name %s, announce every %g min)",
+                self.display_name,
+                self.announce_interval_min if self.announce_interval_min > 0 else 0,
             )
         else:
-            logger.info("Periodic re-announce disabled (interval=0)")
-
-        logger.info(
-            "LXMF transport started (display name %s, announce every %g min)",
-            self.display_name,
-            self.announce_interval_min if self.announce_interval_min > 0 else 0,
-        )
+            logger.warning(
+                "Reticulum: no display name configured — this node will not "
+                "announce. Set RETICULUM_DISPLAY_NAME (or the YAML "
+                "display_name key) in the profile whose storage path is %s.",
+                self.storage_path,
+            )
+            logger.info(
+                "LXMF transport started (silent: no display name; storage %s)",
+                self.storage_path,
+            )
 
     def _apply_propagation_policy(self) -> None:
         """Configure the router's outbound propagation node.
@@ -507,27 +735,74 @@ class ReticulumTransport:
             except OSError:
                 logger.exception("Failed to inspect LXMF ratchet %s", path)
 
-    def stop(self) -> None:
-        """Stop the stack. Safe before start and safe to call twice.
+    def _drop_stale_delivery_destination(self) -> None:
+        """Deregister this profile's delivery destination if a dead attempt
+        left it registered on the process-wide RNS transport.
 
-        Teardown mirrors the RNS exit path: the transport stops running
-        and persists its data (Transport.exit_handler), and the router is
-        dropped so a later ``start()`` re-initialises cleanly.
+        The delivery destination hash is
+        ``Destination.hash(identity, "lxmf", "delivery")`` — SHA-256 over the
+        name material concatenated with ``identity.hash``, truncated to 16
+        bytes — NOT a slice of the identity's ``full_hash``. Comparing against
+        the identity hash never matches and silently leaves reconnect
+        poisoned, so compute it exactly the way LXMF/RNS do.
+        """
+        if self.identity is None:
+            return
+        try:
+            stale_hash = RNS.Destination.hash(
+                self.identity, "lxmf", "delivery"
+            )
+        except Exception:
+            logger.exception(
+                "Could not compute the delivery destination hash; skipping "
+                "the stale-destination sweep"
+            )
+            return
+        with RNS.Transport.destinations_lock:
+            stale = [
+                destination
+                for destination in RNS.Transport.destinations
+                if getattr(destination, "hash", None) == stale_hash
+            ]
+        for destination in stale:
+            logger.warning(
+                "Deregistering stale delivery destination %s left by a "
+                "previous connect on the reused RNS instance (storage %s)",
+                RNS.hexrep(destination.hash, delimit=False)[:8],
+                self.storage_path,
+            )
+            RNS.Transport.deregister_destination(destination)
+
+    def stop(self) -> None:
+        """Stop the adapter's stack layer. Safe before start and idempotent.
+
+        Deliberately does NOT call ``RNS.Transport.exit_handler()``: in a
+        process that hosts its own transport daemon (no shared rnsd) that
+        kills the daemon for the rest of the process — ``_should_run`` goes
+        False and nothing in RNS re-arms it, while ``ready`` stays True, so
+        the existing guards would report a zombie as connected — and the next
+        ``start()`` would be refused by the gate at the top of ``start()``
+        instead of answering connected. RNS registers its own exit handler with
+        atexit, so path-table and announce-cache persistence still happens at
+        process exit. What this class owns is its delivery destination:
+        deregister it so a later ``start()`` cannot collide with its own
+        registration.
         """
         self._probe_stop.set()
         if not self._started and self.reticulum is None:
             return
         self._stop_announce_timer()
-        try:
-            RNS.Transport.exit_handler()
-        except Exception as e:
-            if self.reticulum is not None:
-                logger.warning("Transport exit handler failed: %s", e)
-            # exit_handler before start() is a no-op by design
+        destination = self.destination
+        if destination is not None:
+            try:
+                RNS.Transport.deregister_destination(destination)
+            except Exception as e:
+                logger.warning(
+                    "Failed to deregister delivery destination: %s", e
+                )
         self.reticulum = None
         self.destination = None
         self.identity = None
-        self.reticulum = None
         self._started = False
         logger.info("LXMF transport stopped")
 
@@ -560,6 +835,10 @@ class ReticulumTransport:
             daemon=True,
         )
         self._announce_timer.start()
+        # Set the seam only after the thread is actually running, so a
+        # never-started replacement cannot satisfy the test that proves the
+        # scheduler was armed.
+        self._announce_timer_interval = interval_min
 
     def _stop_announce_timer(self):
         """Signal and join the announce thread (no-op if none running)."""
@@ -569,6 +848,7 @@ class ReticulumTransport:
             self._announce_timer.join(timeout=2)
         self._announce_timer = None
         self._announce_timer_stop = None
+        self._announce_timer_interval = None
 
     # ── Outbound ───────────────────────────────────────────────────────
 
@@ -941,8 +1221,25 @@ class ReticulumTransport:
     @staticmethod
     def _extract_inbound(message) -> tuple:
         """(source_hash, text) for the adapter's drain loop; (None, None)
-        to drop. Mirrors the bridge's inbound normalization."""
+        to drop. Mirrors the bridge's inbound normalization.
+
+        A message whose signature did not validate is dropped here, before
+        the ACL ever sees it. ``source_hash`` is an unauthenticated header
+        field — any sender can put any 16 bytes there — and LXMF only
+        *reports* the outcome of the signature check in
+        ``signature_validated``/``unverified_reason``; its router still
+        hands unverified messages to the delivery callback. Matching that
+        hash against the allowlist authenticates the sender only once the
+        hash is known to be bound to the key that signed the payload, so a
+        forged header would otherwise walk straight through the gate.
+        """
         try:
+            if not getattr(message, "signature_validated", False):
+                _drop_log.drop(
+                    getattr(message, "source_hash", None),
+                    getattr(message, "unverified_reason", None),
+                )
+                return (None, None)
             content = (
                 message.content_as_string()
                 if hasattr(message, "content_as_string")

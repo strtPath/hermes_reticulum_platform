@@ -114,6 +114,84 @@ async def test_connect_passes_platform_extra_to_transport():
     assert captured.get("extra") == {"propagation_node": "off"}
 
 
+class TestAdapterConfigValidation:
+    """Security review round 2 (must-fix): the adapter's own display/
+    interval joins must go through the transport's validators. A naked
+    float() accepted True as 1.0, phrased failures as 'could not convert
+    string to float', and left the adapter and transport parsing the same
+    pair with different rules."""
+
+    def _clean_env(self, monkeypatch):
+        for var in ("RETICULUM_DISPLAY_NAME", "RETICULUM_ANNOUNCE_INTERVAL"):
+            monkeypatch.delenv(var, raising=False)
+
+    def test_bool_cadence_rejected_at_adapter_construction(self, monkeypatch):
+        self._clean_env(monkeypatch)
+        with pytest.raises(ValueError, match="booleans"):
+            ReticulumPlatformAdapter(
+                PlatformConfig(extra={"announce_interval": True})
+            )
+
+    def test_garbage_cadence_names_the_value_not_float_internals(self, monkeypatch):
+        self._clean_env(monkeypatch)
+        with pytest.raises(ValueError, match="expected a number of minutes"):
+            ReticulumPlatformAdapter(
+                PlatformConfig(extra={"announce_interval": "half an hour"})
+            )
+
+    def test_bool_display_name_rejected_at_adapter_construction(self, monkeypatch):
+        self._clean_env(monkeypatch)
+        with pytest.raises(ValueError, match="booleans"):
+            ReticulumPlatformAdapter(PlatformConfig(extra={"display_name": True}))
+
+    def test_control_char_display_name_rejected(self, monkeypatch):
+        self._clean_env(monkeypatch)
+        with pytest.raises(ValueError, match="control characters"):
+            ReticulumPlatformAdapter(
+                PlatformConfig(extra={"display_name": "Mesh\nRelay"})
+            )
+
+    def test_env_wins_over_extra_on_the_adapter_join(self, monkeypatch):
+        """One precedence rule, both joins: the adapter resolves the same
+        env-first chain the transport does, so no half-parsed pair can
+        reach the connect flow."""
+        monkeypatch.setenv("RETICULUM_ANNOUNCE_INTERVAL", "90")
+        monkeypatch.setenv("RETICULUM_DISPLAY_NAME", "From Env")
+        adapter = ReticulumPlatformAdapter(
+            PlatformConfig(
+                extra={"announce_interval": 20, "display_name": "From YAML"}
+            )
+        )
+        assert adapter.announce_interval == 90.0
+        assert adapter.display_name == "From Env"
+
+    def test_no_display_name_keeps_the_adapter_name_empty(self, monkeypatch):
+        """A32: the adapter join must not substitute the package name either;
+        the transport owns the silent-node behaviour, but the connect log
+        reads this value."""
+        self._clean_env(monkeypatch)
+        adapter = ReticulumPlatformAdapter(PlatformConfig())
+        assert adapter.display_name == ""
+
+    async def test_connect_log_names_the_silent_node(self, monkeypatch, caplog):
+        self._clean_env(monkeypatch)
+        adapter = ReticulumPlatformAdapter(
+            PlatformConfig(), transport_factory=CountingFactory()
+        )
+        with caplog.at_level(logging.INFO):
+            assert await adapter.connect() is True
+        try:
+            lines = [
+                r.getMessage() for r in caplog.records
+                if "adapter connected" in r.getMessage()
+            ]
+            assert lines, caplog.text
+            assert "no display name" in lines[-1].lower()
+            assert "display name ," not in caplog.text
+        finally:
+            await adapter.disconnect()
+
+
 # ── Lifecycle (spec section 10) ────────────────────────────────────────────
 
 

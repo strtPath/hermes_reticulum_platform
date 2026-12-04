@@ -1,5 +1,10 @@
 # Mesh Bridge — Operational Findings & Fix Log
 
+> **Subject archived.** The standalone bridge this document describes was retired by card
+> A30: its package now lives only on branch `archive/hermes-reticulum-bridge`, annotated tag
+> `bridge-archive-v0.3.1`. Every `hermes-reticulum` command below belongs to that tree; the
+> console script in this one prints a pointer and exits 2.
+
 _Durable record of what was diagnosed, fixed, and added to the
 `rns_hermes_endpoint` mesh bridge in the 2026-08-20 session. Written so a
 fresh Telegram session (or a future upstream PR) can pick up where we left

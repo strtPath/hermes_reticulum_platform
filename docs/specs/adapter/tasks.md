@@ -28,7 +28,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A4 | Command feedback: verify the gateway-handled commands on the mesh; send-failure truth as a WARNING | A1 | `/status`, `/resume`, `/new`→`yes` answered on the phone with zero adapter command code; failed LXMF delivery logs a WARNING | code in `dev` (merged 2026-11-21, PR #1; post-merge senior follow-ups same day); rows 1-3 phone exercise open |
 | A5 | `/new` ack names new session id + auto-title — **dropped 2026-11-04 (peer)**; the ack is gateway-side and already carries the title | A4 | none; verification only | dropped |
 | A6 | Tool-call visibility: declare the platform's display tier/overrides so the gateway's existing progress lane renders (low tier by default; mid-turn commentary kept on; `/verbose` is the gateway's command) | A4 | a 22-tool turn is no longer silent after the peer opts in with `/verbose`; mid-turn commentary reaches the peer; `/verbose off` truncates like the CLI | open (amended 2026-11-04) |
-| A7 | YAML config hook (`apply_yaml_config_fn`), display name + announce interval as config keys | A1 | `config.yaml` keys work without env vars | open |
+| A7 | YAML config hook (`apply_yaml_config_fn`), display name + announce interval as config keys | A1 | `config.yaml` keys work without env vars | merged 2026-11-28 (PR #15, squash `76d7696`); the live gateway-start row stays untested |
 | A8 | Ship `approvals.timeout: 900` with LoRa rationale | A1 | mesh approvals survive LoRa latency | done |
 | A9 | P-13 command audit — **dropped 2026-11-04 (peer)**; P-5/P-6 already superseded by gateway commands | A4 | none; no build | dropped |
 | A10 | P-8 `/clarify` verification (source read done; live run outstanding) | A4 | `/clarify` resolves on the mesh or a findings doc proves the gateway gap | open (amended 2026-11-04) |
@@ -40,9 +40,15 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A16 | `scripts/security-sweep.py` silently passes a nonexistent path argument, so `security-sweep.py origin/dev..HEAD` is a false green | - | nonexistent paths exit nonzero and a git-range-looking argument is honored or rejected loudly | code merged into dev 2026-11-21 (PR #2; same-day follow-up teaches the sweep to allow GitHub noreply author addresses) |
 | A17 | One mesh identity per profile: per-profile default storage path and an identity collision refused once with a named error; `rnsd` and interfaces stay shared | two-profile test harness (A11 handoff) | two profiles on one box connect with distinct identities; the default profile's address does not change | open, proposed 2026-11-19 (D1, D2 ruled; harness first) |
 | A18 | `docs/skills/repo-navigation.md` is stale: its code map lists five pre-move paths (`src/hermes_reticulum/{cli,core/*}.py`, now under `bridge/`), says "build cards A1-A10" while tasks.md runs to A17, and still calls `adapter` a live branch (deleted 2026-10-24) | - | every path in the navigation table resolves in-tree; card and branch references match the tree | open, proposed 2026-11-21 (PR #3 review, finding F3) |
-| A19 | License close-out per ADR-0002: pyproject still declares ranges (`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`) where the ADR decided exact pins, and the Reticulum License's field-of-use terms appear nowhere a user actually meets them — README's License section says only "MIT", install.sh never shows them, and the PyPI wheels carry no terms text. Vendoring audit 2026-11-21: zero RNS/LXMF source blobs across every committed path and object — re-runnable as `git log --remotes --name-only --pretty=format:` (paths only) or `git rev-list --objects --remotes`, each piped to the vendoring names grep spelled out in the acceptance list below → 0 — and across every local ref; keep it that way. | - | pins match uv.lock under `uv lock --check` plus a test; suite at the pinned pair with only the two named known reds; README and install.sh state the terms verbatim, test-grepped; both vendoring nets in the acceptance list below (content grep and names grep) stay empty | merged 2026-11-23 (PR #5, squash e75e6b0; senior GO 4/5 round 2, greptile 5/5; card landed 2026-11-21 in PR #4): pins applied as rns==1.6.1 / lxmf==1.3.1, terms in README + install.sh, both vendoring nets empty |
+| A19 | License close-out per ADR-0002: pyproject still declares ranges (`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`) where the ADR decided exact pins, and the Reticulum License's field-of-use terms appear nowhere a user actually meets them — README's License section says only "MIT", install.sh never shows them, and the PyPI wheels carry no terms text. Vendoring audit 2026-11-21: zero RNS/LXMF source blobs across every committed path and object — re-runnable as `git log --remotes --name-only --pretty=format:` (paths only) or `git rev-list --objects --remotes`, each piped to the vendoring names grep spelled out in the acceptance list below → 0 — and across every local ref; keep it that way. | - | pins match uv.lock under `uv lock --check` plus a test; suite at the pinned pair with only the two named known reds; README and install.sh state the terms verbatim, test-grepped; both vendoring nets in the acceptance list below (content grep and names grep) stay empty | merged 2026-11-23 (PR #5, squash e75e6b0; senior GO 4/5 round 2, greptile 5/5; card landed 2026-11-21 in PR #4): pins applied as rns==1.6.1 / lxmf==1.3.1 (superseded in 0.4.0 by rns==1.6.2 / lxmf==1.3.2), terms in README + install.sh, both vendoring nets empty |
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
-| A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | open, proposed 2026-11-26; card landed 2026-11-27 (this PR; senior GO 4/5 fifth pass): build not started |
+| A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | merged 2026-11-28 (PR #18, squash `d2a807b`); card landed 2026-11-27 (senior GO 4/5 fifth pass); named-home install, config writes and read-only `--check` shipped |
+| A23 | Embedded transport lifecycle seams left by PR #20: `start()` does not gate on `Transport._should_run`; no test drives `stop()` as a shared-instance client; the fake uses an RLock and a "/"-joined `expand_name` and never starts the transport in its constructor; the stale-destination warning does not name the storage path | - | a stopped daemon is refused rather than reported connected; the shared-instance stop() contract is pinned by a test; the fake matches RNS 1.6.1 (plain `Lock`, dotted `expand_name`, constructor starts the transport); the sweep warning names the profile's storage path | merged 2026-12-02 (PR #28, squash `d50ea79`): built on `step/A23-transport-lifecycle` off dev@`acbc6e1`, rebased onto the A24 merge; collected 518 (509 + 9 new); real-base 513 passed / 2 skipped / 3 deselected, CI-stub 511 / 4 / 3; review round 1 GO 4/5, its five applicable items folded |
+| A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | merged 2026-12-02 (PR #27, squash `2bb58ba`); one PR from `step/A24-suite-honesty`: registered `ambient` marker with `-m "not ambient"` in `addopts` plus `--strict-markers`, `scripts/red-check.sh` with `--self-test`, the AGENTS.md rule; row 1 retired with A30 (its test left with `test_core`'s bridge tests), row 7 re-measured at `acbc6e1` |
+| A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | merged 2026-11-30 (PR #24, squash `b1b9aee`): built on `step/A30-retire-bridge`, collected 509; the one real-base red was the A24 parity drift, fenced by PR #27 |
+| A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
+| A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves the substitution sites and the example | in review 2026-12-03 (PR #33); real-base 552/2/3, CI-stub 550/4/3 |
+| A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | in review 2026-12-03 (PR #34); ruled D1-D3; real-base 562/2/3, CI-stub 560/4/3 |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -441,9 +447,13 @@ plugin shipping).
 **Blocked by:** A1.
 **Acceptance:** Given a fresh checkout with only `config.yaml` set (no env vars), When the
 gateway starts, Then the adapter announces with the configured display name and cadence.
-**Progress:** the transport now receives `PlatformConfig.extra` (connect() passes it), so a
-setting that reaches the adapter is no longer dropped on the floor before the transport. The
-`apply_yaml_config_fn` registration itself remains to be added.
+**Progress:** the transport receives `PlatformConfig.extra` (`connect()` passes it), so a
+setting that reaches the adapter is no longer dropped before the transport; the
+`apply_yaml_config_fn` registration landed with the merge below.
+**Status:** merged 2026-11-28 (PR #15, squash `76d7696`); branch off dev@`91f97f0`. Hook registered table-driven through
+`_shared.apply_yaml_bridge` (`display_name`, `announce_interval`); §17.5 closed with it.
+Live row (gateway start announcing from YAML-only config) not run on the box yet; the
+deployment keeps its `.env` path, which the card deliberately leaves working.
 
 ## Card A8: Approvals 900s
 
@@ -853,6 +863,397 @@ runs its own gateway process. Peer also ruled that sharing `rnsd` and the
 interfaces is fine, so the card only has to make the identities distinct.
 Ready to build once the two-profile harness exists.
 
+2026-11-30, live-box evidence: with #20 merged the collision is no longer loud.
+A second profile that resolves the shared default path now re-registers the
+shared destination on reconnect and *wins* — delivery silently moves to its
+router, its empty allowlist deny-calls the first profile's owner, and its
+hourly re-announce renames the contact. Row 3's `IdentityInUse` is the guard
+that would have refused it. Findings:
+`docs/mesh-bridge-findings-2026-11-30-identity-hijack-shared-storage-path.md`.
+The install-time and docs half of the problem split out to Card A31; this card
+stays the code guard and does not wait on A31.
+
+Also recorded, for D1's sake: the incident profile was enabled through its
+`config.yaml` `plugins.enabled` list, and `registration.py`'s display-name gate
+covers *env-only* enablement only — a config-enabled home runs the adapter with
+no display name. Before A32 it announced the package default; A32 retired that,
+so it now runs silent. D1 intends a deliberate one-line opt-in; that path
+bypasses it. Whether the gate should cover config-enablement too is this card's
+ruling to make.
+
+## Card A31: Per-profile mesh bring-up — installer prompts and operator docs
+
+> **Superseded in 0.4.0:** `mesh-tool-gate` is opt-in. The A31 statements
+> below that say both plugins are enabled describe the pre-0.4.0 behavior; a
+> default install enables only `reticulum` and copies the gate.
+
+**Build:** Make a multi-profile box fail-safe at *install and enable time*, the half
+of the identity collision A17's code guard does not cover. Four pieces.
+
+**Sweep root, pinned.** The run's target home resolves as today — `--hermes-home` >
+`HERMES_HOME` > `${HOME}/.hermes` (`install.sh:305-330`). The sweep root is that home's
+Hermes root: when the target's parent is a directory named `profiles` whose *parent*
+passes A21's root predicate (`install.sh:46-53`; the profiles-container refusal at
+`:321-323` already spells this shape), the root is that grandparent; otherwise the root
+is the target home itself. So `install.sh --hermes-home <root>/profiles/p2` sweeps
+`<root>` and its `profiles/*`, and a plain `install.sh` — whose target is `${HOME}/.hermes`
+— sweeps that home and its own `profiles/*`: the default home is both a home and a root,
+and the no-flag run is the invocation most operators actually type. `--check`'s own root
+rule (`install.sh:154`) is unchanged; the installer does not borrow it.
+
+1. `install.sh` — an interactive per-profile sweep. On a TTY, enumerate the root home
+   plus `profiles/*` and classify each home by three orthogonal facts (D8), never by one
+   rolled-up state. Nothing per-home is installed before the question: the target is one
+   of the homes the sweep may accept (D7), while the global setup still runs.
+   - **directory:** `plugins/reticulum/` with a non-empty `venv_path.txt` is the sound
+     install A21's `--check` already defines (a file at `:238-243`, a non-empty one at `:246-252`); the directory
+     without a marker is a *broken* install and is offered a repair;
+   - **listing:** Hermes' loader reads `plugins.enabled` and `plugins.disabled`, and the
+     disable wins when a name is in both (`hermes_cli/plugins_discovery.py:112-113`,
+     `:289-299`) — so "listed in `plugins.disabled`" is the disabled state, and an entry
+     in `enabled` alone is the enabled one;
+   - **setup:** an explicit storage key (`platforms.reticulum.storage_path` in
+     `config.yaml`, or `RETICULUM_STORAGE_PATH`/legacy `RETICULUM_STORAGE` in `.env`)
+     resolves to a path no other home resolves. A home with no explicit key is its own
+     class, below: the adapter still reads the default home's literal until A17. The
+     default home is exempt, because the default literal is its own.
+
+   Then, per home, exactly one outcome, decided in this order — "offered" means the
+   broken, absent, name and keyless bullets below and nothing else:
+
+   - **listed in `plugins.disabled` → never touched**, whatever the other two facts say
+     (a disabled home with no directory stays disabled and is not offered); reported with
+     D6's line, `<home>: <resolved path> [not enabled]`, and its route back is
+     `--enable-mesh`, not a routine sweep;
+   - **the resolved path belongs to another home, whatever its directory says** → D4's
+     notice plus the rotate-fresh instruction, and nothing is written. This is checked
+     before the directory facts on purpose: a colliding key with nothing installed is
+     still a key that hands the second home someone else's identity the moment it is
+     installed, so offering it a "full install" would enable the hijack;
+   - broken directory (no `venv_path.txt`) → offer a repair, naming the missing marker;
+   - no directory → offer a full install;
+   - directory sound, enabled, no display name from any source — neither
+     `RETICULUM_DISPLAY_NAME` nor `platforms.reticulum.display_name`, which bridges into
+     `extra` at `registration.py:72` — → offer the name (and the storage block too when
+     the home has no explicit key); the directory and entries are already sound, and
+     skipping it leaves the node running silent (A32 retired the package default; Card
+     A32 is the runtime half);
+   - directory sound, enabled, named, no explicit storage key in `config.yaml` or `.env`
+     → offer the storage block; the name and entries are already sound, and the path is
+     written because the running adapter falls back to the default home's literal until
+     A17 (`transport.py:311`). Acceptance still runs the ordinary config write. On
+     acceptance it prints the rotate-fresh notice: the home was resolving the default
+     home's storage path, so an instance that has been running has a dead old address to
+     announce (a home that never ran is told the notice is informational), and the default
+     home keeps the shared identity. The default home is exempt: its resolver answer is
+     that literal by design.
+   - directory sound, enabled, an explicit storage key, named → skip, reported as already
+     set up.
+
+   **The instruction for a collision is rotate-fresh, never copy.** A17's migration steps
+   copy the old storage directory over the new path to carry an address across
+   (a17-spec.md:171-180); applied to the second home of a shared-path pair they copy the
+   shared identity and reproduce the hijack at two paths, which D3 admits the guard
+   cannot see. So a colliding home is told to take a **new** identity, announce its new
+   name, and tell peers the old address is dead, and the summary names the home that keeps
+   the shared identity: the one whose own resolved default equals the shared path,
+   normally the default home.
+
+   A path that arrives through `platforms.reticulum.storage_path` in `config.yaml` is the
+   same collision and cannot be fixed by writing `.env` — `extra` outranks the env reader
+   at `transport.py:308` — so the run says which key to edit instead of writing a value
+   the adapter would ignore.
+
+   The offered homes get one question — all, choose each, or no — and "choose each"
+   walks them one at a time, in the order the question listed them, yes/no per home.
+   Each accepted home receives, inside that home: the plugin directory and marker
+   (A21's install work), a `.env` `# Reticulum` block whose `RETICULUM_STORAGE_PATH`
+   comes from the D5 resolver for *that* home, and a commented
+   `HERMES_RETICULUM_ALLOWED_USERS` (D2), plus both names added to `plugins.enabled`
+   and removed from `plugins.disabled` when they are listed there — without the removal
+   Hermes logs `IN_BOTH_LISTS` — "listed in both plugins.enabled and plugins.disabled —
+   disabled wins" (`plugins_discovery.py:256`, `:289-299`) — and the install would report
+   success while loading
+   nothing. A home the operator declines gets none of it: no directory copy, no block,
+   no entries (D7), and the summary names it as declined; because nothing was installed,
+   a later sweep offers it again instead of reclassifying it as disabled.
+
+   Each accepted home then has to be given an announce name, typed (D11). The prompt
+   shows `Hermes (<profile>)` as a hint only — pressing Enter does not accept it — and
+   no `.env` is written until a name is entered. An existing `RETICULUM_DISPLAY_NAME` is
+   shown and kept, never offered again. No path writes `Hermes for Reticulum`; that
+   string is the product name in the banner (`install.sh:3`, `:334`) and stays there.
+
+   Guard every question on `[[ -t 0 ]]`, not on a failed read: under `set -euo pipefail`
+   (`install.sh:31`) an EOF on `read` exits 1 before any line prints. With no TTY the
+   sweep does not run: the installer does for its target home exactly what it does today
+   (directories, marker, both entries, approvals), writes no `.env` block, prints the
+   block lines, and — when the target is not the default home — prints the exact
+   `--enable-mesh --announce-name <name>` command that finishes the job, and says plainly
+   that until it runs that home resolves the shared default path and runs silent (D9;
+   A32 retired the package-name default). An unattended run must never enable a profile nobody asked
+   about, and must not leave one half-configured in silence.
+
+   `install.sh --check` stays the auditor (A21's read-only mode, extended per D6): it
+   reads each home's `config.yaml`, which `_check_home` does not do today — it keys on
+   the marker alone — and prints `<home>: <resolved path> [enabled|not enabled]`, saying
+   so where two homes resolve one path; an enabled-but-not-installed home stays
+   informational at exit 0. Beside a shared or missing path it prints the one command
+   that fixes it (D10).
+
+2. `install.sh --hermes-home <home> --enable-mesh --announce-name <name>` — the
+   single-home mode (D10). It exists so a home the sweep leaves alone (disabled,
+   declined, or half-installed) can be brought onto the mesh on purpose. It requires
+   `--announce-name` and exits nonzero naming the flag without it (D11); it installs the
+   plugin directory and marker when they are absent, writes that home's own resolved
+   path, that name and both `plugins.enabled` entries, and removes both names from
+   `plugins.disabled`; it reports the resulting state the way `--check` would,
+   so the operator sees "enabled" rather than trusting a success line. It is idempotent:
+   a home that already carries its own unique path, a name and both entries, with neither
+   name in `plugins.disabled`, is reported as already set up and nothing is written. It
+   refuses — nonzero, naming the conflict — when the home's explicit
+   `RETICULUM_STORAGE_PATH` resolves to a path another home resolves, printing D4's
+   rotate-fresh instruction and writing nothing, and it refuses with `--check` (read-only) or
+   `--global` (a pip-install mode, not a per-home one); `--announce-name` without `--enable-mesh` is refused
+   too. With no `--hermes-home` it targets the resolved default home, and it accepts a
+   home outside the sweep root when that home is named explicitly — both benign, because
+   the operator named exactly one home.
+
+3. README/QUICKSTART: a "More than one profile on one machine" section — every profile
+   that enables the platform needs its own storage path, a chosen display name and an
+   allowlist; a worked two-profile example; and a plain statement of what a shared path
+   does (the second registration wins, the first profile's owner is silently deny-called
+   with no rejection, the contact name flaps hourly). This is the operator-facing
+   description of the 2026-11-30 incident, with hashes replaced by placeholders. Item 3
+   also settles QUICKSTART.md:205, which today promises that `install.sh --hermes-home
+   ...` "writes a scoped env with a distinct path" — a promise the installer has never
+   kept. Under D1 the sentence becomes "offers, and writes when you accept", so it is
+   rewritten rather than left as an unconditional claim, and acceptance row 9 pins it.
+   State the limit plainly as well: A31 removes the hijack, not the silence — a profile
+   installed with an empty allowlist still denies every peer and sends no rejection
+   (`adapter.py:489-493`, `:679-684`).
+
+4. QUICKSTART's troubleshooting table gains the enable-a-second-profile checklist next
+   to #20's row (distinct storage path, chosen display name, allowlist before first
+   connect), and `docs/skills/updating-the-adapter.md` gains a pointer to it. The
+   checklist covers the copied-profile case in the operator's words: rename the copied
+   home as well as the announce name, because the installer will not rename a Hermes
+   home for them — and it names `--enable-mesh` as the way back onto the mesh for a home
+   that was copied, parked or switched off. Leave A30's bridge-archived row in the skill
+   alone; it was added deliberately.
+
+**Non-goal, stated so a builder cannot drift into it:** the adapter never creates,
+renames or deletes a Hermes home or profile, and neither does the installer. The
+adapter's only writable surface is the storage directory under the path it resolves
+(`transport.py:432`), where RNS puts the identity and LXMF its ratchets. A profile is
+the operator's object; this card offers to configure one, never to make one.
+
+**Spec basis:** `docs/specs/adapter/spec.md` §16 — "profile-scoped env reads fail closed
+and never fall back to `os.environ` under multiplex" — plus
+`docs/mesh-bridge-findings-2026-11-30-identity-hijack-shared-storage-path.md`. The box
+has proved the failure twice (2026-11-19 loud, 2026-11-30 silent). The docs are not
+silent about the rule — QUICKSTART.md:205 already states it — but they state it about
+behaviour the installer has never had, which is worse than silence: the operator who
+follows them and re-runs the installer gets no path, and learns the truth from a
+user-visible symptom. The installer is the machine that built this incident: it enables
+the platform in a named home (`install.sh:489-609`) and writes no storage path, no
+display name and no allowlist. A11/A17/A21 decided the code shape; nothing tells an
+operator *at setup* that a second profile is a second mesh identity.
+
+**Ruled 2026-12-01 (operator):**
+
+- **D1 — prompt per profile; never enable one silently.** *(Revised by the operator the
+  same day: the first ruling was a single-target prompt; the ruled flow is a sweep over
+  the homes that need it.)* On a TTY the installer offers those homes, one action for all
+  or a yes/no per home; no TTY, no sweep (D9). The reason on record is the operator's: a
+  home that never wanted the mesh must not come out of a routine install carrying a
+  Reticulum block, because the desktop then reports the platform as enabled and not set
+  up.
+- **D2 — commented placeholder; no allowlist prompt.** The destination hash is public;
+  the first allowed destination is usually unknown at install time, and typed input
+  echoes into terminal scrollback.
+- **D3 — `--check` only** for the duplicate check. Runtime detection is A17 row 3's job.
+  The residual goes in the docs without settling it: row 3 is written in-process while
+  a17-spec §2 claims the same flock covers two gateways, and the copied-identity case is
+  invisible to both ("two paths, one identity").
+- **D4 — (a), with the explicit-key rule.** Re-running against an already-colliding
+  profile writes its own path and prints the rotate-fresh instruction, naming any profile whose
+  address moves. An explicit `RETICULUM_STORAGE_PATH` is never rewritten — not even when
+  it names the shared path: there the run prints the rotation notice and the rotate-fresh
+  instruction (a new identity for the colliding home, not a copy of the shared one) and
+  writes nothing. That rule is what keeps D4 and never-overwrite from
+  contradicting each other, and it is what a copied profile hits (its `.env` inherits the
+  source's absolute path).
+- **D5 — one Python resolver, called from the installer.** A stdlib-only
+  `hermes_reticulum/core/paths.py` exposing `resolve_storage_path(home)`, which applies
+  A17 §1's order — `platforms.reticulum.storage_path` in the home's `config.yaml` first,
+  then `RETICULUM_STORAGE_PATH` in its `.env`, then the legacy `RETICULUM_STORAGE`, then
+  `<home>/.reticulum-gateway/storage` (a17-spec.md:67-77) — which is the order
+  `transport.py:307-311` already reads (config's `extra` ahead of the env reader); the installer runs
+  `python3 -m hermes_reticulum.core.paths --home <home>` with
+  `PYTHONPATH=$SCRIPT_DIR/src` and writes what it returns; A17 imports the same function.
+  Not `cli.py`: A30 retired that entry point to a shim that exits 2.
+- **D6 — the path line, exit 0.** `--check` prints a resolved storage path for every
+  installed home, and for an enabled-but-not-installed home as informational, exit 0 — no
+  new warning class. README.md:93's sentence is amended with it, framed as an addition to
+  A21 D-4's report classes.
+- **D7 — a declined home is left exactly as it was.** No directory copy, no block, no
+  entries, no approval write; the summary names it, and the next sweep offers it again.
+  *(Corrected after review: the earlier text had the plugin directories copied into every
+  home, which under D8's own test turned a declined home into a permanently "disabled"
+  one that no later sweep would ever offer.)*
+- **D8 — classify by three facts, never by one state** *(re-specified after review: the
+  first version rolled detection into states and keyed the copy case on the absence of a
+  `.env` key, which misses a copy that inherited its source's absolute path).*
+  *directory* sound / broken / absent; *listing* enabled / disabled / absent; *setup* an
+  explicit storage key (config.yaml `platforms.reticulum.storage_path`, or
+  `RETICULUM_STORAGE_PATH`/legacy `RETICULUM_STORAGE` in `.env`) resolving to a path no
+  other home resolves, with the default home exempt. A home with no explicit key is
+  offered the block, because the adapter still reads the default home's literal at
+  `transport.py:311` until A17. Disabled is the
+  only *listing* state always left alone (the collision and the set-up skip write nothing
+  either); broken is a repair offer; absent is a full install; a collision is D4's notice
+  and no write.
+- **D9 — a non-interactive run never sweeps** (agent's call, accepted). No TTY means the
+  single-target install A21 ruled, plus the printed block lines and the exact
+  `--enable-mesh` command with its required `--announce-name`; an unattended run must
+  never enable a profile nobody asked about. On a TTY the target home is not installed
+  before the question: the sweep installs it only if accepted (D7), and the global setup
+  (venv, Reticulum/LXMF directories, env template) still runs on every path. The
+  single-target install is the pipe path only.
+- **D10 — a way back onto the mesh, per home** (the operator's ask): `--enable-mesh`.
+  Its scope is homes with no explicit path, or an explicit path that is already their
+  own; a colliding explicit path is refused with the rotate-fresh instruction rather than written
+  over (D4). It clears `plugins.disabled`, because the loader's deny-list wins and a
+  write to `enabled` alone would leave the plugin off while reporting success.
+  *`mesh-tool-gate` is not a listing fact.* The sweep and `--enable-mesh` decide on
+  `reticulum` only; the base install writes both entries. A missing gate is not a sweep
+  outcome, and this note exists so the omission does not read as an oversight.
+- **D11 — the operator chooses the announce name; nothing ships a default** (the
+  operator's rule: "I don't want 'Hermes for Reticulum' everywhere on the mesh"). The
+  installer never writes a display name nobody typed: `Hermes (<profile>)` is a hint,
+  blank re-asks, and `--enable-mesh` without `--announce-name` fails by name. Narrower
+  than A17 §3, whose derived default for a config-enabled home with nothing set is
+  A17's to revisit — Card A32 retires it at runtime: a config-enabled home with
+  nothing set now runs as a silent node.
+
+**Blocked by:** nothing for rows 1-9, 11, 12 and 13 (A21's installer surface shipped as
+`d2a807b`, PR #18). Row 10 has one dependency and the card states it rather than denying
+it: that row compares the D5 resolver with the adapter's own chain, and A17 is what makes
+the adapter consult the home instead of the built-in literal (`transport.py:311`), so row
+10 requires A17's resolver. Merge order otherwise free.
+
+**Acceptance:** Each row re-runnable by a second party. **Every installer row** runs
+against a temp `HOME` (never a real one) and passes `--venv <tmp>/venv --no-service`.
+Row 1 and row 5 pipe stdin; rows 2-4, 6-7, 12 and 13 drive a pty (`script -qec`) where a prompt is
+part of the assertion; row 8 is the only `--check` row and names its own root; row 10 runs
+in-process. No row runs against the live gateway (A21's fence and its `pip install -e`
+warning, both above).
+
+1. Given an existing but empty named home — A21 D-1's "deliberately new home", never a
+   nonexistent one, which is refused — When `install.sh --no-service --hermes-home
+   <tmp>/... --venv <tmp>/venv` runs with stdin a pipe (D9), Then the home gets today's
+   install (directory, marker, both `plugins.enabled` entries, `approvals.timeout`), its
+   `.env` is absent or byte-identical, no question appears, and the run prints the three
+   block lines — `RETICULUM_STORAGE_PATH=<resolved path>`, `RETICULUM_DISPLAY_NAME=`,
+   `# HERMES_RETICULUM_ALLOWED_USERS=` — plus `--enable-mesh --announce-name <name>` as
+   part of the printed command, together with the warning that until that command runs the
+   home resolves the shared default path and runs silent (A32 retired the package-name
+   default). And When the same home is installed twice, Then no file's content changes
+   (`diff -r --exclude=venv_path.txt --exclude=__pycache__`).
+2. Given `HOME=<tmp>` where `<tmp>/.hermes` passes A21's root predicate and its root home
+   is sound, enabled and named, plus three profiles — p2 with no plugin, p3 enabled with
+   its own resolved path and display name, p4 listed in `plugins.disabled` with **no
+   plugin directory** — When a plain `install.sh --no-service --venv <tmp>/venv` (no
+   `--hermes-home`) is driven through a pty and the answer is "all", Then the question
+   offers p2 only; p2 gets the directory, the block, both `enabled` entries, no `disabled`
+   entry and a typed name; p3's and p4's `config.yaml` and `.env` are byte-identical
+   afterwards and p4 gains no directory; and the summary separates the root home and p3
+   (already set up) from p4 (disabled).
+3. Given that root plus p5, whose `plugins/reticulum/` has no `venv_path.txt`, When the
+   answer is "choose each", the question lists p2 then p5 (the root home, p3 and p4 are
+   not offered), p2 is answered no and p5 yes, Then p2 has no plugin directory, no `.env`
+   block and neither entry (D7), p5 is repaired with the marker, the block, both entries
+   and a name, p3 and p4 are untouched — p4 still without a directory — and the summary
+   names p2 as declined.
+4. Given a home whose `RETICULUM_STORAGE_PATH` — copied from another home or set by hand —
+   names a directory another home resolves, When the sweep reaches it, Then the rotation
+   notice names both homes, the rotate-fresh instruction prints (new identity, new name,
+   tell peers the old address is dead), the home that keeps the shared identity is named,
+   and nothing in it changes; and Given the same collision arriving through
+   `platforms.reticulum.storage_path` in `config.yaml`, Then the run names that key and
+   writes no `.env` value the adapter would ignore (D4).
+5. Given a home listed in `plugins.disabled` with no directory, When `install.sh
+   --no-service --hermes-home <home> --enable-mesh --announce-name MeshProfile --venv
+   <tmp>/venv` runs piped, Then the home carries its own resolved path, that name, both
+   `enabled` entries and neither name left in `plugins.disabled`, and `HERMES_HOME=<home>
+   hermes plugins list` reports reticulum enabled; and When the same command runs again,
+   Then it reports the home as already set up and writes nothing.
+6. Given the same home, When `--enable-mesh` runs with `--check`, with `--global`, without
+   `--announce-name`, or with `--announce-name` but no `--enable-mesh`, Then each exits
+   nonzero naming the conflict and writes nothing; and When the home's explicit path names
+   another home's directory, Then it exits nonzero with the rotate-fresh instruction
+   instead of writing — the fixture is row 4's home.
+7. Given an accepted home with no `RETICULUM_DISPLAY_NAME`, When the announce-name prompt
+   is answered blank, Then it asks again, the directory and both entries still land
+   (acceptance already happened), and only the `.env` block waits; When a name is typed,
+   Then it is written verbatim; When the home already carries one, Then the prompt shows
+   it and the value is byte-identical. And the only occurrences of "Hermes for Reticulum"
+   in `install.sh` are the banner at `:3` and `:224` (D11).
+8. `--check` prints `<home>: <resolved path> [enabled|not enabled]` for every installed
+   home and for an enabled-but-not-installed home (exit 0, informational), and says so
+   where two homes resolve one path (D6).
+9. README and QUICKSTART carry the "More than one profile on one machine" section as of
+   merge, the worked example uses only placeholder hashes (sweep-clean), QUICKSTART.md:205
+   greps for the offer-and-accept wording, and README.md:93's `--check` sentence greps
+   against row 8's line format.
+10. Given a home with no configured path — the case that actually tests the rule — When
+    `resolve_storage_path(<home>)` and the transport's own chain (`transport.py:307-312`)
+    run in-process under a monkeypatched `HERMES_HOME`, no gateway start, Then they agree,
+    and the value the installer writes (row 1's print or row 5's `--enable-mesh`) equals
+    both; the resolver runs the same way on a bare interpreter (`PYTHONPATH=src python3
+    -S`). Red before A17: the adapter still resolves the literal at `:311`.
+11. `python3 scripts/security-sweep.py --untracked` clean, and the skill-doc pointer added
+    per the standing spec-code-skill rule.
+12. Given a named, enabled, sound home with no storage key in `config.yaml` or `.env`,
+    When the sweep offers it and the answer is all, Then it is listed as
+    `[enabled, no own storage path]`, its `.env` gains its own resolved path, its existing
+    display name is kept, and a second sweep reports it as already set up. The default
+    home in the same tree is never offered; a home whose only key is a legacy or
+    `config.yaml` key is not offered; an empty `RETICULUM_STORAGE_PATH=` counts as no key
+    in any spelling (bare, quoted, `export`ed, or with an inline comment), and the empty
+    assignment is replaced rather than duplicated. The acceptance prints the rotate-fresh
+    notice for the repaired home and names the default home as the keeper of the shared
+    identity.
+13. Given an existing but empty named home as the target of a TTY run, When the sweep is
+    answered no, Then the home is byte-identical (no plugin directory, no entries, no
+    approvals) while the global setup still ran; the same fixture answered all installs
+    it. A piped run keeps the single-target install.
+
+**Status:** merged 2026-12-03 (PR #31, squash `ad48568`). Ruled 2026-12-01 — D1-D11
+closed by the operator: D1 revised by them the same day (single-target prompt → per-profile
+sweep), D7 and D8 re-specified after review to
+match the code (the loader's `plugins.disabled` deny-list, and copies that inherit an
+absolute path), D9's non-sweep rule and D10's scope decided. D8 was narrowed again on
+2026-12-02 during the build review: the setup fact is an explicit storage key, and a
+named home with no key is offered the block because the adapter reads the default
+literal until A17. Each entry records its own
+history rather than being rewritten to look unanimous.
+Build in a fresh session, to the acceptance list above. Citations into `tasks.md` here
+are textual anchors (heading or paragraph quoted verbatim), not line numbers: this file
+is the one every card edits, so a numeric coordinate has a half-life of one merge. A21
+carries three dated amendments from this card — D-2 and D-4 (the interactive write paths:
+single target, sweep, `--enable-mesh`) and D-5 (conditional entries) — so its record
+reads as amended rather than contradicted.
+
+**Built** 2026-12-02 on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`, PR #31,
+merged 2026-12-03 (squash `ad48568`):
+the sweep, `--enable-mesh`, the D5 resolver and the operator docs are in place; collected
+550 (518 at base), real-base 545 passed / 2 skipped / 3 deselected and CI-stub 543
+passed / 4 skipped / 3 deselected (the two modes differ by a skipif pair);
+acceptance rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 as stated. GitHub Actions was in a
+major outage at open time, so the local runs are the evidence.
+
 ## Card A19: License close-out — exact pins, terms where users meet them
 
 **Build:** Finish what ADR-0002 decided. `pyproject.toml` declares `rns` and
@@ -1125,6 +1526,13 @@ today's default) is accepted; without this pinning, D-2's own default-home path 
 refused by its own clause.
 
 D-2. **Default stays `${HOME}/.hermes`.** No flag, no env: byte-identical to today.
+**Amended 2026-12-01 by A31 D1/D7/D9:** with no TTY this decision stands
+unchanged — one target, today's writes, no questions. An interactive run instead
+sweeps the homes A31 marks offered (a broken install, a home with no install, or
+an enabled home with no announce name); a collision is A31 D4's notice and no
+write, and a home listed in `plugins.disabled` is never touched. "No flag, no
+env: byte-identical" therefore describes the unattended path, and row 4 below is
+that path once it pins its stdin.
 
 D-3. **One venv, many homes.** Statement-only — like D-8, it constrains design, not a
 row. A home may name a shared venv + `src/`; the per-home artifact is the plugin
@@ -1149,6 +1557,13 @@ root, or a `profiles/.deleted` tombstone) is reported
 not-installed line is the same false green, moved from the write path to the read path.
 Limitations are printed in the check's own output — first: a home installed *outside* any
 root (D-1 permits `--hermes-home <tmp>/alt`) is invisible to `--check` unless named as ROOT.
+**Amended 2026-12-01 by A31 D1/D9/D10:** this decision now governs **three write
+paths** — the non-interactive single-target install, the interactive per-profile
+sweep, and `--enable-mesh` for one named home — and its report classes apply to
+all three. Single-target is the unattended case only; the sweep offers the homes
+A31 D8 finds needing work and installs into each accepted one, while a collision
+is D4's notice and no write. `--enable-mesh` is `--check`'s read-only contract's
+opposite and is refused when combined with `--check`.
 `--check` walks
 `ROOT/plugins/reticulum/venv_path.txt` and every
 `ROOT/profiles/*/plugins/reticulum/venv_path.txt` — dot-directories excluded, since
@@ -1172,7 +1587,7 @@ the copied `mesh-tool-gate` — a fresh marker beside a stale gate reads green (
 carries a `version` field — but comparing copied-tree versions is A21-adjacent scope;
 this card prints the limitation instead). Sweeping **writes** are out:
 a re-run rewrites the venv the running gateway imports from (`install.sh:114-116`; A19's
-note, `tasks.md:911-914`: the checkout venv "is the live adapter's import root, so an
+note in its "State on this box (checked 2026-11-21)" paragraph, above: the checkout venv "is the live adapter's import root, so an
 `install.sh` re-run here touches the running gateway"), and the documented consequence of
 the restart that follows is in our own docs — "A restart drops the live gateway session
 (in-flight chats end); pick the moment" (`docs/skills/updating-the-adapter.md:71`).
@@ -1186,7 +1601,10 @@ block is *already* parameterised on the config path — `:215` passes `"$HERMES_
 home or a profile install manufactures the default home), nothing more; the `:198-200`
 comment above the heredoc names the old config path literally and should be updated with
 the two lines. Joining the early-exit branches is A6's work, not this card's. A6's prompt stays
-A6's.
+A6's. **Amended 2026-12-01 by A31 D7:** the plugin entries become conditional on
+A31's mesh prompt — a named home that declines the offer gets neither entry (a home
+never asked, the no-TTY path, keeps them exactly as this decision writes them), so row 2's "both plugin names in `plugins.enabled`" describes an install
+that accepted. `approvals.timeout: 900` stays unconditional there.
 
 D-6. **Archived bridge unit.** The rendered unit goes to `${HOME}/.config/systemd/user/`
 (`install.sh:378-379`) — the OS home, never a Hermes home — so the live question is what
@@ -1213,7 +1631,7 @@ home — the docs pass disambiguates it, or an operator installs into the root a
 why the profile is still stale.
 Plus one operator caution, lead first with the mutation and second with the restart: a
 re-run while the gateway is live rewrites the venv the live adapter is importing
-(`install.sh:114-116`; A19's fence, `tasks.md:911-914`), and the restart that follows ends
+(`install.sh:114-116`; A19's fence, its "State on this box (checked 2026-11-21)" paragraph, above), and the restart that follows ends
 the live session — "A restart drops the live gateway session (in-flight chats end); pick
 the moment" (`docs/skills/updating-the-adapter.md:71`). Do not assert in the docs what a
 mesh peer sees beyond that: an interrupted turn leaves a fenced session, freed when its
@@ -1240,7 +1658,7 @@ both is order-dependent and tests the wrong mode) — it instead stubs `pip` on 
 the run reaches `:128`'s real `pip install --break-system-packages -e "$SCRIPT_DIR"`.
 Anything about the **default** venv location is read statically from `:22`/`:110`, never
 executed (`pip install -e` into `${SCRIPT_DIR}/venv` is this box's live import root —
-A19's fence, `tasks.md:911-914`).
+A19's fence, its "State on this box (checked 2026-11-21)" paragraph, above).
 
 1. Given a temp root `<tmp>/.hermes/` with `plugins/` already created (so an untouched-directory
    assertion proves something about a directory that existed) and `profiles/p2/config.yaml`
@@ -1264,7 +1682,8 @@ A19's fence, `tasks.md:911-914`).
    top-level key appears, and the exit code is 0 (assert with system `python3`, not the venv's
    PyYAML — per the sibling finding that venv's C extensions can be foreign-ABI).
 4. Given no `--hermes-home` flag and `HERMES_HOME` unset, When the run executes with `HOME` pointed at a temp
-   dir (and `--venv <tmp>/venv --no-service` per the preamble), Then every **home-scoped**
+   dir, stdin a pipe (A31 D9: a TTY here would prompt), and `--venv <tmp>/venv --no-service`
+   per the preamble, Then every **home-scoped**
    write (plugin dirs, markers, `config.yaml`) lands under `<tmp>/.hermes/…` with the same
    file set and content rules as today (D-2 back-compat). The default venv location is a
    **static read** of `:22`/`:110`, never an execution (`python -m venv ${SCRIPT_DIR}/venv`
@@ -1367,12 +1786,846 @@ belongs to (or refuse a mismatch by name), assert the venv's `sys.version_info[:
 gateway's in a test, and never prepend a foreign-ABI `site-packages`. Card it separately per the
 no-scope-expansion rule.
 
-**Status:** open, proposed 2026-11-26 — peer recommendation adopted by the operator; passed
-senior review **GO 4/5** (fifth pass, 2026-11-27) with zero blocking issues and that pass's
-eight non-blocking nits folded in; carded into `tasks.md` 2026-11-27 (this PR); build not
-started. Line references to `tasks.md` inside this card are coordinates as of dev@`faa63b5`,
-where they were measured. Evidence rows: `verification.md` § Card A21.
+**Status:** merged 2026-11-28 (PR #18, squash `d2a807b`); proposed 2026-11-26 — peer
+recommendation adopted by the operator; passed senior review **GO 4/5** (fifth pass,
+2026-11-27) with zero blocking issues and that pass's eight non-blocking nits folded in;
+carded into `tasks.md` 2026-11-27 (this PR). Line references to `tasks.md` inside this card
+are coordinates as of dev@`faa63b5`, where they were measured. Evidence rows:
+`verification.md` § Card A21.
 
+
+## Card A23: embedded transport lifecycle, close the seams PR #20 left
+
+**Build:** Gate `start()` on `Transport._should_run`, pin the shared-instance
+`stop()` contract with a test, make the RNS fake match 1.6.1 (plain `Lock`,
+dotted `expand_name` that rejects dots, a constructor that starts the
+transport), and name the storage path in the stale-destination warning.
+
+**Spec basis:** §11 (do not fight the shared instance) for the shared-instance
+case. The rest is test honesty, the same class as A15/A20: a green suite that
+does not exercise the shape the pinned install actually produces. The card
+authors no spec text.
+
+These are the non-blocking follow-ups from the PR #20 senior review (GO 4/5,
+round 2, 2026-11-29). The code references below were measured at the squash
+commit `be69bd0` on dev.
+
+- `Transport.exit_handler` sets `_should_run = False` (`Transport.py:4980`)
+  and nothing in RNS ever sets it back. `start()` already refuses a foreign
+  `owner` and an unset `Transport.ready`, but a daemon stopped by the exit
+  handler keeps both set while its loops are dead, so a later `start()` would
+  pass both checks and report connected on a stack that processes nothing.
+- No test drives `stop()` with `is_connected_to_shared_instance = True`, which
+  is the desktop deployment shape. The embedded path is covered end to end;
+  the shared-instance contract (deregister only our destination, never call
+  the exit handler, leave the daemon alone) is not exercised anywhere.
+- Fake fidelity: `_FakeTransport.destinations_lock` is a
+  `threading.RLock()` where RNS uses a plain `Lock` (`Transport.py:288`). The
+  sweep is deadlock-safe only because it deregisters outside the lock; with a
+  reentrant lock a future edit could move the deregistration inside the block,
+  pass the suite, and deadlock in RNS. `_FakeDestination.expand_name` joins
+  names with `"/"` and validates nothing, while RNS joins with `"."` and
+  raises `ValueError` on a dot in the app name or any aspect
+  (`Destination.py:98-112`). `_make_ret` never calls `Transport.start`, so
+  every lifecycle test except the constructor-started one runs against an
+  owner-less transport shape that the pinned 1.6.1 never produces.
+- `_drop_stale_delivery_destination`'s warning does not name the storage path,
+  so on a multi-profile host sharing one log the swept destination cannot be
+  attributed to a profile.
+
+**Blocked by:** nothing.
+
+**Acceptance:**
+
+1. Given `Transport._should_run` is False (an exit handler ran in this
+   process), When `start()` runs, Then it raises and names the restart remedy,
+   and the message is pinned by a test. Red at the card base `acbc6e1`
+   (measured), where `start()` reports connected.
+2. Given a shared-instance client (`is_connected_to_shared_instance` True),
+   When the adapter stops and starts again, Then `stop()` deregisters only its
+   own delivery destination, never calls `Transport.exit_handler`, and the
+   shared transport keeps `owner`/`ready` untouched.
+3. Given the test fakes, Then `destinations_lock` is a non-reentrant lock,
+   `expand_name` joins with `"."` and raises on a dotted app name or aspect
+   (mirroring `Destination.py:98-112`), and the fake `Reticulum` constructor
+   calls `Transport.start`, so every test that drives the constructor path runs
+   against the 1.6.1 shape by construction; the tests that deliberately pre-set
+   `owner` (foreign owner, half-started, reuse) are the stated exceptions.
+4. Given an isolated storage path, Then the stale-destination warning names it
+   (asserted on the log record), so a multi-profile host can attribute a sweep.
+5. Nit batch: QUICKSTART's "(this PR)" reference is replaced with the PR
+   number that carries the fix, and the fake's `self.hash = self.hash(...)`
+   is renamed so it stops reading as self-assignment.
+6. Full suite unchanged from the card base `acbc6e1` except for the new tests.
+   Base re-measured at `acbc6e1`: 509 collected — real-base 506 passed, 2
+   skipped, 1 failed (the known `test_tool_emoji` parity drift); CI-stub 502
+   passed, 7 skipped. The figure this row originally carried (734 passed, 4
+   skipped, 1 failed — the parity drift — at `be69bd0`, 739 collected) was
+   pre-A30: A30 deleted the archived bridge and eleven test files from `dev`.
+
+**Status:** merged 2026-12-02 (PR #28, squash `d50ea79`) — branch `step/A23-transport-lifecycle` off
+dev@`acbc6e1`. All six rows closed: rows 1-4 built, row 5's
+rename done and `QUICKSTART.md:178` now names PR #28, row 6 re-measured at
+`acbc6e1`. Review round 1 returned GO 4/5 with seven items: six applied here
+(the `_should_run` gate moved ahead of the idempotent return plus a repeat-start
+test, the version claim in the renamed test corrected, the post-A24 stub count,
+`stop()`'s `ready` docstring, the flake record and the red-before method) and the
+seventh the optional separate card for the same version story in the CHANGELOG.
+Collected 518 = base 509 + 9 new tests in `tests/test_reticulum_transport.py`
+(`TestFakeFidelity` 5, `TestLifecycle` 4);
+`test_embedded_start_without_owner_starts_transport` is renamed
+`test_unstarted_transport_is_started`, because no released RNS (0.9.4 through
+1.6.1) leaves the daemon unstarted after the constructor. Suite at this head,
+rebased onto the A24 merge: real-base 513 passed / 2 skipped / 3 deselected, no
+failures, CI-stub 511 passed / 4 skipped / 3 deselected. Row 6's 734 figure was
+re-measured, see the row.
+
+## Card A24: the default suite is green on any box, and a new test is seen red first
+
+**Build:** Fence the two environment-dependent tests — a relative socket name under a
+changed cwd for `sd_notify`, an `ambient` marker for the gateway-parity drift check —
+register the marker and deselect it by default, write the red-before rule into `AGENTS.md`
+under "Rules that are not optional", and add `scripts/red-check.sh <node id> --base <commit>`,
+which proves a test red against the base it is **given** in a throwaway worktree
+(delete-then-restore, fence cleared, outcome classified) and therefore never touches the real
+tree.
+
+**Spec basis:** none. No design invariant changes; this is test honesty, the class A15, A20
+and A23 already carry. The card authors no spec text.
+
+Source: a senior review of the adapter development process (2026-11-29) that read the 32
+inline findings from the review bot across PRs #22-#40 and ran the suite, followed by three
+card review rounds. The "one canonical repo" item from that review is already done and is
+not here. Every command below carries its own `TMPDIR`, because this suite's verdict depends
+on it (measured at `aee762d`, `.venv` Python 3.14.10, one operator box):
+
+- **`TMPDIR` is the switch, and the boundary is 108 bytes.** A 107-byte `AF_UNIX` path
+  binds, 108 raises `OSError: AF_UNIX path too long`. `tmp_path` adds about 69 bytes, so any
+  `TMPDIR` over roughly 39 characters breaks the test. The box this was measured on has
+  scratch dirs at 32 and 51 characters — one passes, one fails, and neither number appears
+  in the suite.
+- Full suite, real-base, `TMPDIR=/tmp` → `1 failed, 760 passed, 4 skipped`. The one failure
+  is `tests/test_tool_emoji.py::TestParityWithInstalledGateway::test_table_has_no_undeclared_extras`
+  (assertion at `:260`, computed as `set(TOOL_EMOJIS) - set(gateway)` at `:259`), naming 15
+  table entries the registry does not have.
+- Full suite, CI-stub, `TMPDIR=/tmp` → `756 passed, 9 skipped`, exit 0.
+- The same two runs from a shell whose `TMPDIR` is 51 characters: real-base
+  `2 failed, 759 passed, 4 skipped`; stub `1 failed, 755 passed, 9 skipped`. The extra
+  failure in both is this card's `sd_notify` test. **A suite whose result moves with the
+  caller's scratch directory is the defect, not the two tests it exposes.**
+- What silences the parity class in stub mode is `HOME`, not `HERMES_GATEWAY_ROOT`: the path
+  is hardcoded at `tests/test_tool_emoji.py:148-149` and `_gateway_tool_emojis` calls
+  `skipTest(...)` at `:161-162`. A real `HOME` with the `HERMES_*` vars pointed at
+  `/nonexistent` still runs the class and fails it; an empty `HOME` skips it.
+- The 9-vs-4 skip delta is not all parity. Measured with `-rs`: 3 parity skips
+  (`tests/test_tool_emoji.py:210`, `:222`, `:251`), 3 at
+  `tests/test_reticulum_adapter.py:2087` (the A14/A15 blind-spot class), 1 at
+  `tests/test_mesh_tool_events_control_url.py:111`, 2 at `tests/test_turn_alive.py:255` and
+  `:274`.
+- The 15 names split, and the split is the point: the 10 `browser_*` entries are **table
+  drift** — the installed registry has 68 tools and registers `browser_cdp`,
+  `browser_dialog`, `browser_exec`, `browser_vault`, so those names are no longer registered
+  upstream; they still appear in the gateway's hardcoded lists (ACP mapping, display, result
+  classification, context compression). The 5 `yb_*` entries are
+  absent because that plugin is not installed. Fencing the check hides the first half, which
+  is the debt candidate A25 owns.
+- `tests/test_core.py:269-280` binds `NOTIFY_SOCKET` to `tmp_path / "notify.sock"`
+  (`:271-273`); it dies at `:273` at 51 characters of `TMPDIR` and passes at 32. A relative
+  name under a changed cwd fixes it with no source change (probed at a 134-character cwd:
+  `sent: True`, payload `b"WATCHDOG=1"`, and `sd_notify`'s only branch is the `@` mapping at
+  `bridge_liveness.py:80-81`). An abstract name also works but a fixed one takes
+  `[Errno 98] Address already in use` on a second concurrent bind and is Linux-only.
+- No `ambient` marker exists and no `addopts` deselects anything: `pyproject.toml:70-72`
+  carries `testpaths`/`asyncio_mode` only, and `conftest.py` registers no marker.
+- `AGENTS.md:62-100` ("Rules that are not optional") carries PII, attribution,
+  spec-from-inference, card-first, no-scope-expansion, no-PR-comment, verify-before-assert.
+  Nothing there asks for a test to be seen failing.
+
+Four places where the obvious `red-check.sh` implementation lies, each probed in a scratch
+clone before being written down here:
+
+- **Restore must delete first.** `git checkout <base> -- src` restores modified files and
+  *leaves* files the branch added, so a fix whose new module is the fix still passes. After
+  `git rm -rq --ignore-unmatch -- src` then the checkout, the added module is gone.
+- **A missing module is red as a collection error, not a failed assertion** (`1 error ...
+  Interrupted: 1 error during collection`). A helper that only accepts `failed` refuses the
+  most common fix shape; one that accepts any nonzero exit accepts a typo'd node id.
+- **The fence deselects the tests red-check exists for.** With `addopts = -m "not ambient"`
+  a bare ambient node id gives `1 deselected`, exit 5; `-m ""` or `-o addopts=` runs it and
+  gives exit 1. red-check must clear the fence itself.
+- **The base is passed, never inferred.** This repo stacks branches; `merge-base HEAD
+  origin/dev` then points at the stack's fork point and reverts the parent's work, so a test
+  green without the fix reads red. Probed on a three-commit stack: src at HEAD → 3 passed; at
+  the parent tip → 2 passed 1 failed; at the fork point → 1 passed 2 failed. Every inferred
+  default was tried across five review rounds — `merge-base`, nearest ancestor branch,
+  `origin/dev`'s tip, and a four-limb discriminator over local and remote refs — and each is
+  wrong in at least one state this repo actually produces: a parent that advanced, a parent
+  squash-merged with its ref deleted, a branch cut before dev's last merge, and a stack whose
+  parent was never pushed. The states are distinguishable only by a discriminator that costs
+  more code than the helper exists to carry, so `--base <commit>` is **required**: the helper
+  exits nonzero with a one-line usage when it is missing, and never guesses. Because the
+  caller can now pass the wrong thing, the helper refuses three shapes: a base that is not an
+  ancestor of `HEAD`, a base that **is** `HEAD` (nothing to revert, so the run would report
+  `GREEN WITHOUT THE FIX` vacuously), and a base it cannot resolve to a commit. `AGENTS.md`
+  says what to pass, in commits rather than branches — `git merge-base HEAD <pr-base>` for an
+  ordinary PR, or the parent commit the fix sits on for a stack — because branch refs move: a
+  base branch that advanced after the cut reverts work the branch never had, and `origin/dev`
+  on a branch cut before dev's last merge reverts dev's later commits.
+
+- **RED needs a passing HEAD run first.** An added-module fix arrives as a base-side
+  collection error, which is the right outcome for that row; but pytest aborts the *session*
+  on any collection error, so the same signal can be produced by a test file that never
+  imported at HEAD either. The helper therefore runs the node at HEAD first and requires it to
+  collect and pass; only then can a base-side result be evidence. HEAD does not collect or
+  does not pass → `DID NOT RUN (broken at HEAD)`, never `RED`. A base-side collection error
+  counts as `RED` only when the HEAD run was clean **and** the error names the named node's
+  file; an error elsewhere is `DID NOT RUN`, because the named test never ran.
+
+**Blocked by:** nothing.
+
+**Amended 2026-12-02 at build time** (three amendments touching five rows: row 1 retired;
+3, 4 and 7 re-measured at the current base; 5 re-read):
+
+- **Row 1 retires with A30.** `test_sd_notify_sends_to_socket` lived in `test_core`'s bridge
+  tests; A30 deleted them with the package, so no test in this tree binds a UNIX socket under
+  `tmp_path`, and the row's `tests/test_core.py:269-278` citations are out of range now (the
+  file is 89 lines). The row stays as the record of what was measured at `aee762d`; the
+  `TMPDIR` story is gone rather than fixed, and row 2 now carries the whole environment claim.
+- **Rows 3, 4 and 7 are measured at `acbc6e1`, not at `aee762d`.** A30's deletions moved the
+  base: real-base is `1 failed, 506 passed, 2 skipped` and CI-stub `502 passed, 7 skipped`,
+  509 collected. With the fence in place real-base is `504 passed, 2 skipped, 3 deselected`
+  and stub `502 passed, 4 skipped, 3 deselected`. The card's `1 failed + 2 passed → 3
+  deselected` arithmetic still describes the same three tests; the absolute counts it names
+  do not.
+- **Row 5's coverage rule is read as "outside `src/` and `tests/`"** — agent's call at build
+  time, flagged, one clause from veto. Taken literally ("a diff that also touches anything
+  else"), row 5 and row 6 contradict each other: row 6 requires the test to be committed
+  before the helper runs, and a committed test is a diff outside `src/`, so every real fix
+  would report `NOT COVERED`. Tests are the instrument, not the fix; the helper reverts `src/`
+  and leaves `tests/` at HEAD, which is exactly what the red run needs. Any other path
+  (`docs/`, `install.sh`, `plugins/`, `pyproject.toml`) still reports `NOT COVERED`. The
+  same exemption has an edge the code cannot see: a change under `tests/` (a conftest
+  fixture, a helper the node imports) is not reverted either, so a test that passes only
+  because of a tests/-side change is indistinguishable from a `src/` fix — the verdict is
+  about `src/`, and the caller owns keeping the instrument honest.
+
+  **Two helper holes found in review round 1, both closed here.** A `.pyc` written by the
+  HEAD run survived the revert of tracked files, and CPython validates a cache on
+  (mtime second, size), so a size-neutral fix could run HEAD's bytecode over the base
+  source and report `GREEN WITHOUT THE FIX` — measured 5 of 6 runs on the pre-fix helper,
+  0 of 6 after `PYTHONDONTWRITEBYTECODE=1` plus a `__pycache__` sweep after the revert, and
+  pinned by a same-size pair in `--self-test`. And a node that *skips* at HEAD also exits
+  0, which let a base-side failure be reported as `RED`; the HEAD gate now requires a
+  summary line with a real pass and no skip/xfail/deselect (`DID NOT RUN`, exit 4).
+
+**Acceptance:**
+
+1. **RETIRED by A30 — see the amendment above; no UNIX socket is bound in this tree.**
+   Given a `TMPDIR` of 76 characters, When `TMPDIR=<76 chars> pytest tests/test_core.py -q`
+   runs, Then it exits 0 with no skip in that run, and the test still asserts
+   `sd_notify("WATCHDOG=1") is True` and that the received payload is `b"WATCHDOG=1"`
+   (`tests/test_core.py:276-278`). The socket is a relative name under a changed cwd; an
+   abstract name does not satisfy this row. Recorded red at `aee762d` under `TMPDIR=<51
+   chars>`: `OSError: AF_UNIX path too long` at `tests/test_core.py:273`.
+2. Given a `TMPDIR` of 76 characters, When the full suite runs in both modes — real-base
+   `TMPDIR=<76 chars> PYTHONPATH=$HOME/.hermes/hermes-agent/venv/lib/python3.11/site-packages
+   .venv/bin/python -m pytest tests/ -q` and stub
+   `TMPDIR=<76 chars> env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent
+   HERMES_VENV_PATH=/nonexistent .venv/bin/python -m pytest tests/ -q` — Then both exit 0, and
+   the same two commands at `TMPDIR=/tmp` give the same verdicts.
+3. Given a registry the table diverges from by 15 names, When `TMPDIR=/tmp pytest tests/ -q`
+   runs, Then the three `TestParityWithInstalledGateway` tests are deselected and the run is
+   green, and When `TMPDIR=/tmp pytest -m ambient tests/test_tool_emoji.py -q` runs, Then the
+   drift check executes and fails at `aee762d` quoting the same 15 names — the marker fences
+   the check, it does not delete it.
+4. Given `pytest -m ambient --collect-only -q` and `pytest --collect-only -q`, Then the first
+   selects exactly those three tests, the second selects none of them, and no
+   `PytestUnknownMarkWarning` is emitted —
+   `--strict-markers` is on, so a typo'd marker is a collection error instead of an escape,
+   and the marker is declared in the same commit it is used.
+5. Given a branch whose fix is committed, When `scripts/red-check.sh <node id> --base <commit>`
+   runs, Then it
+   creates a throwaway worktree at `HEAD`, runs the node there first (it must collect and
+   pass), deletes tracked paths under `src/`, restores `src/` from the `--base` commit it was
+   given (and refuses when the flag is absent, when the commit is not an ancestor of `HEAD`,
+   when it is `HEAD` itself, or when it does not resolve), clears the
+   marker fence in its pytest invocation, classifies the outcome, removes the worktree, and
+   prints the base it used and the exact command. Covered paths are what the primitive actually
+   reverts: `src/` only. A diff that also touches anything else reports `NOT COVERED` naming the
+   path, and a branch whose diff contains no `src/` change reports `NOT APPLICABLE`. The verdict
+   matrix,
+   each row an assertion a reviewer can re-run:
+
+   | Case | Expected verdict |
+   |---|---|
+   | fix modifies a tracked file under `src/` | `RED` |
+   | fix adds a new module under `src/` (the test cannot import it without the fix) | `RED`, reported as a collection error, and still `RED` |
+   | fix is committed and an untracked copy sits in the main tree | the committed case's verdict, never `GREEN WITHOUT THE FIX` |
+   | an unrelated tracked edit sits under `src/` in the main tree | ignored; verdict identical to the clean-tree run |
+   | `scripts/red-check.sh --self-test`, which builds base → parent → fix in a temp dir outside pytest and runs the fix's node twice, plus a same-size pair (fix differs from its parent by one character, so a reused `.pyc` would report `GREEN`) | `--base <parent commit>` is `RED`; `--base <fork point>` is `GREEN WITHOUT THE FIX`; the pair proves the flag load-bearing, the same-size pair is `RED`, and the self-test names every commit so a reviewer can rebuild it by hand. PR #20's branch is **not** that fixture: its ref has moved onto the later fix, so both readings report `RED` |
+   | `--base` omitted | usage line on stderr, nonzero exit, nothing run |
+   | `--base` not an ancestor of `HEAD` | refused, nonzero exit, nothing run |
+   | `--base` equal to `HEAD` | refused as vacuous, nonzero exit, nothing run |
+   | `--base` does not resolve to a commit | refused, nonzero exit, nothing run |
+   | diff touches only paths outside `src/` | `NOT APPLICABLE`, not `NOT COVERED` (which names a covered-plus-uncovered diff) |
+   | node id names an `ambient` test | it runs (fence cleared), never `1 deselected` |
+   | node id is a typo | `DID NOT RUN (no such node)`, exit 4, never `RED` |
+   | the node fails or cannot collect at `HEAD` | `DID NOT RUN (broken at HEAD)`, never `RED` |
+   | a base-side collection error that does not name the node's file | `DID NOT RUN`, never `RED` |
+   | `src/` reverted and the test passes | `GREEN WITHOUT THE FIX`, exit nonzero |
+   | the diff touches a path outside `src/` | `NOT COVERED`, naming the path |
+   | a change under `tests/` (a fixture, a helper the node imports) makes the node pass without `src/` | not detectable: `tests/` stays at HEAD, so the verdict is about `src/` only and the caller owns keeping the instrument honest |
+   | `SIGINT` or `SIGTERM` mid-test | a trap prints the leaked worktree path before exiting |
+   | `SIGKILL` mid-test | nothing is printed; `git worktree list` shows it and the docs say how to remove it |
+
+6. Given `AGENTS.md`, Then the red-before rule appears under "Rules that are not optional"
+   with the command including `--base`, what to pass for it **as a commit rather than a branch
+   ref**, the requirement that the red
+   output go in the PR body, the note that an `ambient` test needs `-m ambient` (a bare node id
+   deselects it with a count and no reason), and the instruction to commit the test before
+   running red-check — the worktree is cut at `HEAD`, so an uncommitted test is not there.
+7. Given the full suite, Then both modes exit 0 and the recorded delta against `aee762d` at
+   `TMPDIR=/tmp` is exactly: real-base `1 failed + 2 passed` → 3 deselected
+   (`758 passed, 0 failed, 4 skipped`); stub `3 skipped` → 3 deselected
+   (`756 passed, 6 skipped, 3 deselected`); plus one test if row 1's socket shape is
+   parametrized into a second case (then 759/757 passed respectively). `scripts/red-check.sh`
+   carries no tests of its own.
+
+   **Measured at `acbc6e1` (2026-12-02), where the counts are smaller:** real-base
+   `504 passed, 2 skipped, 3 deselected`, exit 0; CI-stub `502 passed, 4 skipped, 3
+   deselected`, exit 0. The `3 deselected` is the parity class, and the deleted `TMPDIR`
+   test is why the absolute numbers differ from the card's `aee762d` accounting.
+
+**Status:** merged 2026-12-02 (PR #27, squash `2bb58ba`); branch `step/A24-suite-honesty`. Build complete: registered
+`ambient` marker + `--strict-markers` in `pyproject.toml`, the three parity tests fenced,
+`scripts/red-check.sh` with `--self-test`, and the AGENTS.md rule. Evidence in the card
+amendment above and in `verification.md`. Card landed 2026-11-29; review history: round 1
+NO-GO 3/5 (three blockers), round 2 NO-GO 4/5 (B-1..B-3 RESOLVED, B-4 open on three helper
+cases), round 3 NO-GO 4/5 (every measurement reproduced; B-4 cases a and b RESOLVED, the
+remaining two were clause-level — the HEAD-side gate closed there, the base rule did not),
+round 4 NO-GO 4/5 (the HEAD-side gate confirmed; the inferred base rule still handed back a
+stale base), round 5 NO-GO 4/5 (a fourth inferred discriminator fails too), round 6 NO-GO 4/5
+(requiring the flag is the right call, but the caller contract was one sentence naming the
+refs that move, and the cited fixture does not demonstrate the pair). Inference is gone, so the
+helper can no longer pick a wrong base; the class has moved to the caller, and this revision
+covers it with commit-shaped guidance, four refusals, and a `--self-test` that builds the
+three-commit stack outside pytest — so row 7's "carries no tests of its own" still holds.
+round 7 NO-GO 4/5 (the fixture contradicted row 7's "no tests of its own"; four refusals
+named), round 8 **GO 4/5** with non-blocking nits. The fixture now lives in
+`scripts/red-check.sh --self-test`. D1 and D3 ruled by the operator 2026-11-29; D2 ruled but cut
+to candidate A27.
+
+**Ruled 2026-11-29 (operator):**
+
+- **D1 — the parity check becomes opt-in via a registered `ambient` marker** with
+  `-m "not ambient"` in `addopts`. Rationale, corrected on review: not that a skip is
+  invisible — both are counted — but that a named, addressable set replaces three anonymous
+  skips, and `-m ambient` is the documented route back. The CLI `-m` overrides the `addopts`
+  expression (probed: last wins), so the fence is reversible. Consequence stated rather than
+  hidden: with the fence in `addopts`, no CI job runs the drift check any more -- it is a
+  local/on-demand check, and candidate A25 owns the debt of reconciling the table.
+- **D3 — red-before is enforced by a command, not prose alone**: the `AGENTS.md` rule plus
+  `scripts/red-check.sh <test node id>`. The mechanism moves from the operator's first reading
+  (`git stash push -- src/`, proved a no-op on a committed fix) to a throwaway worktree with
+  delete-then-restore, because a committed branch has no uncommitted state to stash. Intent
+  unchanged: one command must show the test red without the fix.
+- **D2 — pre-push gating: cut from this card on review.** The ruling (a fast
+  `scripts/preflight.sh` = ruff + PII sweep on push, full suite behind `--full`) stands but is
+  a different subject, so it becomes candidate A27.
+
+**Rejected alternatives (for the record):** skipping inside the test unless
+`HERMES_RNS_AMBIENT=1`; a fixed abstract socket name (collides on a second bind, Linux-only,
+drops the non-abstract route); `git stash push` as the red-before primitive (no-op on
+committed fixes, false RED on an unrelated edit, false GREEN for an untracked file, SIGKILL
+leaves a clean-looking tree with the work in a stash entry); `git checkout <base> -- src`
+without the preceding `git rm`; `merge-base HEAD origin/dev` as the default base on a stacked
+branch; "any nonzero exit is red"; "the node must be reported failed" (refuses the
+added-module case); requiring `-m ambient` on every invocation.
+
+**Candidate sibling findings — not this card.** A22 stays reserved for the interpreter finding
+inside A21's card (its "Sibling finding — not this card (candidate A22)" paragraph); A23 is the newest landed card, so A25-A29 are free.
+
+- **A25: reconcile the tool table with what the gateway registers.** The 10 `browser_*` names
+  A24 fences are no longer registered upstream but still appear in the gateway's hardcoded
+  lists; each needs removal or an `_ALIASES` entry with a reason (`tests/test_tool_emoji.py:204-214`, `:251-264`). A24 creates that debt by
+  deselecting the test that reports it.
+- **A26: the chunker's silent safety net.** `sequence_chunks`
+  (`src/hermes_reticulum/plugin/delivery.py:122-156`) truncates at `raw[:max_bytes]` (`:146`).
+  It is not dead code and must not be deleted — it guards `chunk_for_send`'s fixed point not
+  converging (`:1020-1040`) and two tests pin it directly. `chunk_for_send` budgets the prefix
+  before splitting (`:995-1043`), so 4000 bytes → 12 parts, every part ≤ 367 bytes, nothing
+  lost. The card: log or count when the net is reached, and pin `strip(prefixes) == text` plus
+  `part <= budget` with a property test.
+- **A27: pre-push gating.** `.githooks/pre-push:22` runs `security-sweep.py` and nothing else.
+  `scripts/preflight.sh` (ruff with CI's own arguments, the PII sweep, the suite behind
+  `--full`) plus the hook calling it. Carries the operator's D2 ruling.
+- **A28: nothing static guards shell or complexity.** `.github/workflows/ci.yml` has three
+  jobs (ruff `:11`, pytest `:32`, PII `:51`) and no shellcheck; `pyproject.toml:62` selects
+  `["E","F","W","I","N","UP"]`, so no `B`, no `C901`, no mypy, no coverage floor. A policy
+  choice first (a ratchet, `max-complexity = 15`, existing offenders allow-listed).
+- **A29: the archived-but-shipped bridge still loses most of a long reply.** The bridge copy of
+  the chunker (`src/hermes_reticulum/bridge/downlink.py:54`, `_BLOCK_CONTENT_BUDGET = 368` at
+  `:41-43`) takes `split_message(text, 1500)` parts straight from `bridge.py:261-267`, so
+  `sequence_chunks` truncates each 1500-byte part to 368 bytes. Probed: a 4000-byte reply → 3
+  parts of 368 bytes, 1077 of 4000 bytes recoverable (27%). Live data loss on a deployed path,
+  codified by a test. If A30 (bridge retirement) lands first, this card's subject disappears.
+
+## Card A30: retire the standalone bridge to an archive branch
+
+**Build:** Cut an archive branch at the last commit that contains `bridge/` and tag it, delete
+`src/hermes_reticulum/bridge/` together with the eleven test files that test it, trim
+`test_core` and `test_inbound_authenticity` to their non-bridge tests, delete the two systemd
+units, leave `hermes-reticulum` as a one-sentence shim, and rewrite the seven files that
+document or invoke the package — `AGENTS.md`, `README.md`, `QUICKSTART.md`, `CHANGELOG.md`,
+`start.sh`, `install.sh` and `config/env.example`.
+
+**Spec basis:** none; this is repository hygiene. The design decision is the operator's: the
+gateway in-process adapter is the only mesh path, the bridge service was retired operationally
+in November, and the code is preserved on a branch rather than deleted from the repository.
+
+Why now, measured at `aee762d`:
+
+- `src/hermes_reticulum/bridge/` is 13 modules plus its own README: 5,633 lines (5,559 Python).
+- **Nothing imports it.** `plugin/`, `core/`, the package `__init__`, `conftest.py`, the
+  workflows are clean, and the one entry point is the console script this card re-points. `sd_notify`/`bridge_liveness` have no production
+  caller outside the package. What survives is prose and strings: two docstrings
+  (`src/hermes_reticulum/__init__.py:5`, `core/__init__.py:3`), a stale member list in
+  `scripts/check_imports.py:21-24`, a pathspec in `scripts/update-adapter.sh:104`, and a shim
+  docstring at `plugins/reticulum/__init__.py:5-28` that explains install paths in terms of the
+  bridge's venv.
+- Only `adapter.py` is duplicated by name; `control_server` and `downlink` were ported into
+  `adapter.py` and `delivery.py`.
+- **Tests, measured by deleting and collecting.** `tests/` holds 31 `.py` files and 14 reference
+  the bridge. Deleting the package alone leaves **11 collection errors**. Deleting the package
+  and the eleven files that test it leaves **one** error (`test_core`, module-level import) and
+  506 collected; the eleven are `test_announce_interval_validation` (8 tests),
+  `test_context_verification` (10), `test_downlink` (34), `test_downlink_integration` (3),
+  `test_gate_timeout_validation` (10), `test_hermes_client` (43), `test_profiler` (25),
+  `test_turn_alive` (14), `test_control_server` (41), `test_env_config` (4) and
+  `test_interaction_parity` (37). `test_announce_interval_validation` is the trap in the other
+  direction: its bridge imports are nested (`:22`, `:79`), so it collects clean and fails at run
+  time.
+- Trims, counted: `test_core` is 30 tests and six survive — `TestACL` (4, the shared gate that
+  `plugin/adapter.py:46` imports) and `TestVersion` (2); `test_inbound_authenticity` is 13 and
+  ten survive, three of them using the bridge helper at `:313`; `test_tool_emoji` is 13 and
+  twelve survive — only `:118` (`RISKY_TOOLS`/`SAFE_TOOLS` from `bridge.control_server`) goes.
+- Deployment surface that outlives the code: `pyproject.toml:42-43` publishes
+  `hermes-reticulum = "hermes_reticulum.bridge.cli:main"`, and the entry point must be re-pointed
+  at the shim in the same commit; `install.sh:563-569` installs the user unit and **exits 1**
+  when the template is missing, `:653` prints `hermes-reticulum run` as the next step, and
+  `:284`/`:292` print `hermes-reticulum --help` as the install's last instruction;
+  `tests/test_install_sh.py:678` asserts the installed unit exists; `start.sh:37-40` launches the
+  binary with `nohup`, writes a PID file and never checks the exit status, so it would print
+  `Started (PID n)` for a process that exited 2.
+- Documentation that would lie: `AGENTS.md:23-25` and `:104-110` (the tree map an agent reads
+  first), `README.md:5`, `:129`, `:183`, `QUICKSTART.md:3`, `:130`, `:160`, `:187`,
+  `config/env.example:67`, and `docs/skills/repo-navigation.md:32-33` plus
+  `docs/skills/updating-the-adapter.md:48-57`. Two are operational: `README.md:129` and
+  `QUICKSTART.md:130`/`:160` tell a plugin-path user to run `hermes-reticulum address`; under the
+  shim that is an exit 2, so those sentences move to the alternative the same paragraph already
+  offers — read the hash off Sideband or the RNode.
+- Findings docs: `docs/` holds 47 `mesh-bridge-findings-*` files, **2** of which quote
+  `hermes-reticulum run` and 1 `journalctl -u hermes-reticulum`. The header line is a two-file
+  edit.
+- A29's live data loss lives only here: a 4000-byte reply ships 1077 bytes (26.9%). The plugin's
+  `chunk_for_send` returns 4000 of 4000, byte-identical, and its docstring
+  (`delivery.py:997-1006`) describes the bridge's bug as the one it fixes.
+
+**Preservation, verified against a throwaway bare remote.** Archive branch at the last tree
+containing `bridge/`, annotated tag `bridge-archive-v0.3.1`, both pushed before the removal
+commit; the removal then lands on `dev`, and `main` follows at the next release round. A full
+clone has the branch, the tag and `git show <tag>:src/hermes_reticulum/bridge/bridge.py` (664
+lines); a single-branch clone still fetches the tag; deleting the branch afterwards leaves the
+tag usable. **`--depth=1` gets neither ref**, so the one-line fetch lives in `AGENTS.md`, where a
+shallow clone can read it, and the tag message repeats it verbatim. A tarball download carries
+no refs at all. `step/archive-rns-bridge` already exists on the remote with an older bridge
+tree, so "the archive branch" has a stale look-alike; this card names the exact ref.
+
+**Blocked by:** nothing.
+
+**Acceptance:**
+
+1. Given the PR head, When `git ls-tree -r --name-only HEAD -- src/hermes_reticulum/bridge`
+   runs, Then it prints nothing. `main` is out of scope here by decision: it takes the change at
+   the next release round, and row 8 records that.
+2. Given the PR head, When `git grep -n 'hermes_reticulum.bridge' -- '*.py'` runs, Then every hit
+   is in a file this PR edits: the two package docstrings and the
+   `scripts/check_imports.py` allow-list are what the grep returns. Two more places carry the
+   name as prose rather than as an import — the `plugins/reticulum` shim docstring and the
+   `scripts/update-adapter.sh` pathspec — and this PR rewrites both even though the grep cannot
+   see them. No hit is waived.
+3. Given an installed wheel built from the PR head, Then `hermes-reticulum` with no arguments
+   writes one line to stderr naming the archive branch and tag and exits 2; `--version` prints
+   the version **and** that sentence and exits 0; `address`, `run` and `status` print the
+   sentence and exit 2; `--help` prints the sentence plus the exit-code note and exits 2. A test
+   asserts all five, and `pyproject.toml:43` points the entry point at the shim module.
+4. Given an archived unit still enabled on a host, Then the release note says the shim exits 2
+   under `Restart=on-failure`/`StartLimitBurst=5`, so the unit fails loudly five times rather
+   than stopping cleanly.
+5. Given `pytest tests/ -q` in both modes, Then the diff contains no `importorskip`,
+   `verification.md` records the collected count per file, and the suite's colour is stated
+   rather than assumed. The base's **765** is the reference, not the target: deletions and trims
+   net **508** (506 collected once the package and the eleven files are gone, plus six surviving
+   `test_core` tests, minus one `test_tool_emoji` test and three `test_inbound_authenticity`
+   tests). That is the delta, not the total: row 3 adds a shim test, so the number recorded in
+   `verification.md` is 508 plus whatever that test collects. Recording 508 as a total would fail
+   the build that satisfies row 3. Its two base reds part company here: the `sd_notify`
+   socket-path test leaves with `test_core`'s bridge tests, while the `test_tool_emoji` parity
+   drift **stays**, because narrowed D4 keeps that file — so both modes are green only once
+   A24's `ambient` fence has landed, and until then the drift is the one known red **in
+   real-base mode** — in CI-stub the class skips, so stub mode is already green. This card names
+   it and does not fix it.
+6. Given the archive, Then the branch and annotated tag exist on the remote, `git diff --stat
+   <archive> HEAD -- src/hermes_reticulum/bridge` shows the package present on one side and
+   absent on the other, `git show <tag>:src/hermes_reticulum/bridge/bridge.py` prints the file,
+   and the tag message carries the shallow-clone fetch line verbatim. The builder cuts the tag
+   before opening the PR.
+7. Given six of the seven documents this card touches (the seventh, `CHANGELOG.md`, is row 8), Then
+   `AGENTS.md`'s Layout section stops describing the package and
+   carries the shallow-clone fetch line; `README.md` and `QUICKSTART.md` link no dead paths and
+   send an address-seeking plugin user to Sideband or the RNode; `start.sh` exits nonzero when
+   the binary does instead of recording a dead PID; `install.sh --service` no longer requires a
+   unit this card deletes, and `:653`, `:284` and `:292` stop printing deleted commands;
+   `config/env.example:67` stops documenting the removed variable; both skill docs name the
+   archive branch.
+8. Given `CHANGELOG.md`, Then the `## [Unreleased]` section carries the removal as a breaking
+   change naming the shim's exit behaviour, the archive branch and the tag, and states that
+   `main` takes it at the release round.
+9. Given the PR head, When `git grep -nE '(from|import) hermes_reticulum\.core\.tool_emoji'`
+   runs, Then it
+   returns no hit under `src/` outside `core/tool_emoji.py` itself, and When `git grep -ln
+   'tool_emoji'` runs, Then every hit outside the module and its test file sits in a path this
+   PR keeps. The module survives, so its prose mentions in `AGENTS.md`, `core/__init__.py`,
+   `config/env.example`, `plan.md` and the findings docs are allowed by design and are not
+   enumerated here — the row checks the import graph, which is the thing that breaks.
+10. Given the two findings docs that quote the retired command, Then each carries a header line
+   naming the archive branch and tag, and the other 45 are byte-identical: 2 edited, 45
+   untouched, 47 in `docs/` after the card.
+
+**Status:** merged 2026-11-30 (PR #24, squash `b1b9aee`) — branch `step/A30-retire-bridge` off dev@`f51cf96`, one PR into
+`dev`; archive branch `archive/hermes-reticulum-bridge` + annotated tag `bridge-archive-v0.3.1`
+pushed before the removal commit. Build not started -> built: package, both units and eleven test
+files gone; `test_core` (6 tests), `test_inbound_authenticity` (10) and `test_tool_emoji` (12)
+trimmed; `hermes-reticulum` is the `cli.py` shim with one test asserting all five shapes.
+Collected 509 (765 - 257 + 1: 257 deletions and trims, one shim test added). Suite: real-base 1 failed / 506 passed / 2 skipped (the parity
+drift only, awaiting A24), CI-stub 502 passed / 7 skipped. No open decisions, D1-D4 ruled.
+Row 7 is complete: `AGENTS.md` landed as its own commit after the guard blocked the build
+session, so the tree map names the archive branch and tag, carries the shallow-clone fetch line,
+and stops describing `core/` as serving two architectures.
+Review: round 1 NO-GO 2/5 (inventory and surfaces wrong, row 2 red before the first commit);
+round 2 NO-GO 3/5 (numbers confirmed, checks not), round 3 NO-GO 4/5 (every count reproduced; row 9's allowed-hit list did not match the tree),
+round 4 NO-GO 4/5 (row 5 promised a green suite this card cannot produce while D4 keeps the
+parity drift), round 5 NO-GO 4/5 (row 5 certified 508 as a total while row 3 adds a test),
+round 6 **GO 4/5** with eight non-blocking nits, all folded above: This
+revision turns row 9 into an import-graph check instead of an enumeration, splits row 2 into what
+the grep returns and what it cannot see, adds row 10 for the two findings docs, and narrows D4 by
+the operator's ruling.
+
+**Ruled 2026-11-29 (operator):**
+
+- **D1 — `hermes-reticulum` becomes a one-sentence shim** naming the archive branch and tag,
+  exit 2, rather than the entry point vanishing.
+- **D2 — the findings docs stay where they are** with a header line naming the archive; the two
+  systemd units move to the archive with the code.
+- **D3 — archive mechanics: a real branch**, `archive/hermes-reticulum-bridge` at the last `dev`
+  commit containing `bridge/`, plus annotated tag `bridge-archive-v0.3.1`, pushed before the
+  removal PR opens.
+- **D4 — narrowed after review: `core/tool_emoji.py` and its test file stay.** Only the bridge
+  test at `tests/test_tool_emoji.py:118` goes. The first ruling was delete, taken on the fact
+  that every current importer is a bridge module; the reviewer then found `plan.md:144`, where a
+  peer decision (P-1, the step pusher) ports that registry into the adapter unchanged, so the
+  module has a decided future consumer. Re-ruled by the operator on that evidence: keep the
+  module, keep twelve of its thirteen tests, and let A25 reconcile the table. `core/acl.py` was
+  never in question — `plugin/adapter.py:46` imports it for the shared gate.
+
+**What is preserved, precisely.** No history is rewritten and no code leaves the repository. The
+archive branch and its tag hold the complete package at its last `dev` commit, so a checkout of
+the branch gives a working 0.3.x tree and `git show <tag>:src/...` reads any file without one.
+What changes is what `dev` — and later `main` — carry. Deletion moves forward from the
+integration branch; history behind it is untouched.
+
+**Interaction with A24.** A24's row 1 concerns
+`tests/test_core.py::test_sd_notify_sends_to_socket`, which leaves with `test_core`'s bridge
+tests, so the `TMPDIR` story retires here, and row 2's exact delta loses one red from its
+accounting. Rows 3 and 4 survive, because narrowed D4 keeps `test_tool_emoji.py` and its parity
+class. The dependency points one way: A24 greens the suite on its own — its fence plus its own
+socket fix take both modes to zero — while this card cannot, because it keeps the parity drift
+and only A24 fences it. So A30's row 5 waits on A24. A24's colour waits on nothing here, but its row 1 runs against
+the very node this card deletes — so A24's row 1 either lands before this card or retires with
+the test. Branch order is otherwise free.
+
+## Card A32: No display name, no announce
+
+**Build:** The adapter must never put a name on the mesh that the operator did not
+choose. Today a home enabled through `plugins.enabled` loads whether or not a name is
+configured, and the empty case falls through to the package name in three places:
+`plugin/transport.py:286-290`, `plugin/adapter.py:309`, and `config/env.example:9`.
+After that `start()` announces unconditionally (`plugin/transport.py:571-573`).
+Hand-enabled profiles therefore show up in every peer's contact list as "Hermes for
+Reticulum": noise, and a beacon that says which node runs what software.
+
+Plugin enablement itself is Hermes core's business and stays untouched. The change is
+entirely on this side.
+
+1. **Empty stays empty.** The transport and the adapter keep `""` when nothing valid is
+   configured. `validate_display_name` still trims, coerces and rejects control
+   characters and over-length names (`transport.py:131-187`; the byte cap is `:181-186`);
+   it stops substituting the package name. Keep `""` rather than `None` at the LXMF
+   boundary: `register_delivery_identity` sets its `default_app_data` callable only when
+   `display_name != None` (`LXMF/LXMRouter.py:432-435`); `None` would strip the versioned
+   blob (name, stamp cost, compression) from any announce that does go out, while `""`
+   keeps a valid blob with a zero-length name.
+2. **No name, no announce.** `start()` still registers the delivery destination, so a
+   peer who already knows the address reaches the node, but it skips both the immediate
+   `announce()` and the periodic timer, and logs one WARNING that names
+   `RETICULUM_DISPLAY_NAME` (or the YAML `display_name` key) and the storage path, which
+   identifies the profile. State the limit precisely: on a shared instance RNS itself
+   emits a path-response announce at registration (`RNS/Transport.py:3402-3407`) and
+   again on reconnect (`:4421-4424`). PATH_RESPONSE announces are not rebroadcast
+   (`:2722`) and are forwarded only when an external interface has a pending path request
+   for the hash (`:2748-2760`). A peer holding the hash still gets a positive path answer
+   because a locally registered destination answers path requests (`:4022`). The node
+   stops broadcasting a name and stops telling strangers which software it runs; it does
+   not become invisible to anyone holding its hash. Fix the comment at
+   `transport.py:564-566` that says RNS/LXMF do not auto-announce on registration; on a
+   shared instance that is false. The same wrong model survives at `transport.py:153-157`,
+   `:281-285`, `tests/test_reticulum_transport.py:1760`, and in the start logs at `:573`,
+   `:577` and `:584`, which must not print an empty name or a cadence for a node that will
+   not announce.
+3. **A name set later announces.** `set_display_name` assigns `destination.display_name`
+   directly (the attribute LXMF's app-data callable reads per announce,
+   `transport.py:376-383`) and fires an announce immediately (`transport.py:373-404`,
+   the call is at `:403`), not "on the next announce". Starting the periodic timer is new
+   code: today only `start()` starts it (`:575`, `:796`). `set_display_name` must start
+   it at the configured interval when the transport has started and one was not running,
+   must not install one on a node whose interval is 0, and must stop it when the name is
+   cleared (D5). Before `start()`, a rename only updates state and arms nothing
+   (`tests/test_reticulum_transport.py:1650`).
+4. **The string leaves the package and the example.** "Hermes for Reticulum" remains the
+   product name in `install.sh:3`/`:339` and the README; it is not a mesh identity
+   anywhere in the package. `config/env.example:9` ships it as
+   `RETICULUM_DISPLAY_NAME="Hermes for Reticulum"`; blank that line here, so an operator
+   who copies the example does not get a name they did not choose.
+5. **The docs and specs move with it.** Edit `docs/specs/adapter/spec.md` §12 to retire
+   the default-name fallback, and `docs/specs/adapter/a17-spec.md` §3 to retire the
+   derived `Hermes (<profile>)` default while keeping its ruled gate (D7). Remove
+   `a17-spec.md:104`'s "The default profile keeps `Hermes for Reticulum`", update the
+   A17 card's D11 note that ends "Card A32 (PR #26) proposes retiring it at runtime too",
+   and correct `docs/skills/repo-navigation.md:60`, which still calls the name mandatory.
+   These spec edits are deliverables of this card, not a later pass. A17 §3 also cites
+   `registration.py:97-108` for a function that now lives at `:133-144`; update that
+   reference.
+6. **Tests** pin the behaviours, including the tests that encode the old default or its
+   edges:
+   - `test_default_interval_is_60` (`tests/test_reticulum_transport.py:101`, name assert
+     `:107`);
+   - `test_display_name_chain_env_beats_extra_beats_kwarg` (`:584`, default assert
+     `:604`);
+   - `test_set_display_name_mutates_dest_and_announces` (`:1635`/`:1638`);
+   - `test_empty_runtime_rename_is_a_no_op` (`:1721`/`:1729`);
+   - `test_runtime_rename_gets_the_same_hygiene` (`:1740`/`:1747`) and its `_make_tested`
+     helper (`:1749`/`:1752`);
+   - `test_interval_zero_disables_periodic_timer` (`:1777`/`:1783`);
+   - `test_set_display_name_before_start_only_updates_state` (`:1650`).
+   The connect log line (`adapter.py:495-497`) gets a silent-node wording so it does not
+   read "display name , announce interval 3600s". Row 1 asserts the adapter's own call
+   count; RNS's shared-instance path-response is stated as accepted rather than modelled.
+
+**Spec basis:** `docs/specs/adapter/spec.md` §12 (announces and discoverability — its
+default-name fallback is retired here; its 60-minute cadence and interval-0 rule stand),
+`docs/specs/adapter/a17-spec.md` §3 (the derived `Hermes (<profile>)` default retires
+here too; A17's D1 gate, ruled 2026-11-19, stays), and Card A31 D11, which stops the
+installer writing a name at all. The gate consequence the card must state: after A32, the
+env-only gate still refuses a nameless home (`registration.py:133-144` returns `None`).
+A `plugins.enabled` entry, or a `platforms.reticulum` block in `config.yaml` (issue #16),
+can still activate the adapter without a name; A32's runtime guard is what keeps those
+nodes silent. This card changes neither the gate nor the activation logic.
+
+**Blocked by:** nothing.
+
+**Rulings (2026-12-03):**
+
+- D1: start silently rather than refuse. A receive-only node is legitimate; the WARNING
+  is the operator signal.
+- D2: a runtime rename starts the periodic timer at the configured interval when the
+  transport has started and one was not running; interval 0 still means one announce and
+  no timer.
+- D3: dropped. `gateway status` is config-derived and has no announce field; the WARNING
+  is the signal. No status row.
+- D4: interval 0 keeps its meaning for a named node: one announce, then never.
+- D5: `set_display_name("")` clears the name, stops the timer and announces nothing; it
+  is no longer a documented no-op.
+- D6: an existing unnamed node stops dead on upgrade. No final announce. CHANGELOG,
+  README and QUICKSTART move with the card.
+- D7: the A17 D1 env-enablement gate stays. A `config.yaml` `platforms.reticulum` block
+  (issue #16) and a `plugins.enabled` entry can both produce a nameless running adapter;
+  the runtime guard handles both.
+
+**Acceptance:**
+
+1. Given a transport constructed with no `RETICULUM_DISPLAY_NAME`, no `display_name`
+   extra and no argument, When `start()` runs, Then the destination is registered, the
+   adapter made no `announce()` call, no timer exists, no "Announced delivery identity" or
+   "Periodic re-announce" line is logged, and one WARNING names both the setting and the
+   storage path. RNS's shared-instance path-response is accepted and not part of the call
+   count.
+2. Given the same transport with `RETICULUM_DISPLAY_NAME=MeshGateway`, When `start()`
+   runs, Then exactly one adapter announce carries that name and a timer exists at the
+   configured interval.
+3. Given a name and `RETICULUM_ANNOUNCE_INTERVAL=0`, When `start()` runs, Then one
+   announce happens and no timer exists (today's meaning unchanged).
+4. Given a transport started with no name, When `set_display_name("MeshGateway")` is
+   called, Then it announces immediately with the new name and a timer runs at the
+   configured interval (D2).
+5. Given a named transport with interval 0, When `set_display_name("MeshGateway2")` is
+   called, Then it announces once and no timer is installed.
+6. Given a named transport with a running timer, When `set_display_name("")` is called,
+   Then `transport.display_name` and `destination.display_name` are empty, the timer is
+   stopped and the clear makes no announce; an explicit `destination.announce()` after the
+   clear carries no name (D5).
+7. Given `RETICULUM_DISPLAY_NAME="   "` (whitespace only), Then the behaviour is row 1's:
+   trimmed to empty, no announce.
+8. `git grep -n '"Hermes for Reticulum"' -- src/hermes_reticulum/plugin config/env.example`
+   returns no hit. The literal may remain in module docstrings, `install.sh` and the
+   README as the product name.
+9. The spec edits land: `spec.md` §12 no longer says an empty result falls through to the
+   default, and `a17-spec.md` §3 no longer derives `Hermes (<profile>)` or keeps
+   `Hermes for Reticulum` as the default profile's name, while keeping its gate. The A17
+   card's D11 note no longer says "Card A32 (PR #26) proposes retiring it at runtime too".
+   The tests named in build step 6 pass. The suite is green in both modes, with A24 row 2's
+   commands verbatim: real-base `TMPDIR=<76 chars>
+   PYTHONPATH=$HOME/.hermes/hermes-agent/venv/lib/python3.11/site-packages .venv/bin/python
+   -m pytest tests/ -q`, and CI-stub `TMPDIR=<76 chars> env -u PYTHONPATH HOME=<fresh
+   empty dir> HERMES_GATEWAY_ROOT=/nonexistent HERMES_VENV_PATH=/nonexistent
+   .venv/bin/python -m pytest tests/ -q`. Each new test is seen red at the base and the
+   red evidence is recorded in the PR body.
+10. CHANGELOG has an Unreleased "Changed" entry saying a nameless node is now silent.
+    README:70 and :140 and QUICKSTART:183/:186/:192 no longer claim a missing name always
+    means "never registers" or promise an announce; they say the name is required for
+    env-only enablement, and required to be discoverable in every case.
+    `docs/skills/repo-navigation.md:60` says the same. `git grep -n "never registers"
+    README.md QUICKSTART.md docs/skills/repo-navigation.md` returns no hit.
+
+**Status:** in review 2026-12-03 (PR #33); built on
+`step/A32-no-display-name-no-announce` off `dev@7f896e0`. Suite 552 passed / 2
+skipped / 3 deselected real-base, 550 / 4 / 3 CI-stub; seven new tests, both
+modes green.
+
+## Card A33: the embedded-transport scenario child outlives a killed pytest run
+
+**Build:** Give the `SCENARIO` child in `tests/test_embedded_real_reticulum.py` its own
+way out. The test spawns it with `subprocess.run(..., timeout=120)` (`:130-136`); that
+timeout handles a wedged scenario only while the pytest process is alive to enforce it.
+When an outer harness timeout SIGKILLs pytest, the child reparents to `systemd --user`
+and stays. Its success path ends at `os._exit(0)` (`:116`), but that is not its only
+exit: an assertion failure, or a write to a closed stdout pipe after the parent dies,
+leaves through a traceback, interpreter shutdown and RNS's own exit handler, which is
+the more likely orphan route. Measured on 2026-12-03: a child of this test started
+2026-12-02 01:53 was still running 31 hours later, reparented to `systemd --user`; it
+survived SIGTERM, and SIGKILL ended it. Issue #30 records two earlier children from the
+same test, found on the morning of 2026-12-02.
+
+The child should:
+
+1. Start its parent watch and its wall-clock deadline at process start, before the
+   first `import` of RNS/LXMF or `conftest`: the RNS constructor is where the signal
+   handlers get installed, and a child can sit before it indefinitely. The test passes
+   its own pid in `EMBEDDED_SCENARIO_PARENT_PID`; the child records `os.getppid()` too
+   and a daemon thread checks both twice a second, calling the cleanup-and-exit path on
+   a mismatch. Comparing the passed pid covers a parent that died before the child's
+   first line, where `getppid()` is already the subreaper and never changes.
+2. Enforce the deadline through the same path. The bound comes from
+   `EMBEDDED_SCENARIO_DEADLINE_S`, which the test sets explicitly in the child's
+   environment; the child defaults it to 110 s, inside `subprocess.run`'s 120 s timeout.
+3. Install SIGTERM and SIGINT handlers after `Reticulum(...)` returns, replacing RNS's,
+   that call the same path. RNS's handler sets a one-shot guard before its exit handler
+   runs; if that handler raises or blocks, every later SIGTERM is a no-op. The child's
+   handler must not depend on that guard.
+4. Make cleanup inline in the exit path, before every `os._exit`, and tolerate a tree
+   that does not exist yet: the watch starts before `tempfile.mkdtemp`, so a parent
+   death during the imports must not turn cleanup into a `NameError` that leaves the
+   child running. Guard the removal (`if tree is not None`) and register the same
+   cleanup with `atexit` after RNS does, so the traceback route (an assertion failure
+   with the parent alive) also removes the tree. The test gives the child a private
+   `TMPDIR` it controls, so it can assert the tree is gone without the child reporting
+   a path.
+
+`subprocess.run`'s timeout stays as the parent-side path. Nothing in `src/` changes.
+
+**Spec basis:** none; this is test honesty, the class A24 owns ("a test must not
+outlive its run"). It closes the reproduction in issue #30.
+
+**Blocked by:** nothing. Card A32 is in this file and does not block this card.
+
+**Decisions (ruled 2026-12-03; the operator accepted all three recommendations):**
+
+D1 is the parent-pid watchdog plus the child deadline, without PDEATHSIG; the
+GIL-held case stays uncovered by choice. D2 is yes. D3 is yes. The bullets
+below are the reasoning the ruling was made on.
+
+- D1: mechanism. Recommendation: the parent-pid watchdog plus the child deadline,
+  portable, no `preexec_fn` in a pytest process that already has threads, and no
+  Linux-only syscall. The issue also lists `prctl(PR_SET_PDEATHSIG, SIGKILL)`; it is
+  kernel-delivered and faster, but `preexec_fn` is documented unsafe in a threaded
+  process and macOS has no counterpart. Do not add both. This choice leaves one case
+  uncovered on purpose: a child wedged while holding the GIL is not catchable by any
+  in-process watchdog, and PDEATHSIG is the only listed mechanism that would end it.
+  Pay that cost knowingly, or add PDEATHSIG on Linux as well.
+- D2: does the child install its own SIGTERM/SIGINT handlers, replacing RNS's, that
+  call the exit path? Recommendation: yes, as a stopgap and as the fix for the one-shot
+  guard. "The measured orphan survived SIGTERM" is compatible with three states: the
+  RNS handler ran and blocked in its exit handler or the shutdown join; the disposition
+  was inherited as ignored; or the process was past `atexit`, inside interpreter
+  finalization, where daemon threads are frozen too. The child's handler covers the
+  first, and the second once it gets bytecode; the watchdog covers the first two
+  because both blocks release the GIL. The last is in the GIL-held/PDEATHSIG bucket and
+  is not claimed here.
+- D3: does the child delete its temp tree, or is that pytest's job? Recommendation:
+  delete it in the child's exit path. A killed parent never runs pytest's cleanup, and
+  the current child leaves its directories behind even on success (four runs, four
+  directories, measured in review).
+
+**Acceptance:**
+
+1. Given the ordinary scenario, When the suite runs, Then it exits 0 and prints `OK`.
+   The new tests sit in the same module and inherit its `pytest.importorskip("RNS")`
+   and `("LXMF")`, so a box without RNS counts them as skips; name the expected passed
+   and skipped counts per mode in the PR.
+2. Given a frozen copy of the base scenario and the fixed scenario, both with the default
+   110 s deadline and carrying the same test-only stall hook, When the parent is SIGKILLed
+   at two points, as soon as the child is visible (before its temp tree) and again after it
+   reports ready, Then the base copy still runs past the window and the fixed child exits
+   nonzero within a ten-second polling deadline, with its exit cause written to a file or
+   inherited fd (not the dead parent's stdout) and naming the parent-death branch, not the
+   110 s deadline. The matcher is pinned to `/proc/<pid>/cmdline` (or `ps -ww -eo args=`),
+   and the test proves its candidate set was non-empty before asserting it is empty.
+   It then SIGKILLs the base copy and asserts it is gone.
+3. Given a child driven into RNS's exit path with the one-shot guard already set and a
+   teardown stand-in blocked (a test-only scenario mode), When SIGTERM is sent, Then the
+   fixed child exits nonzero within two seconds; the base child survives because
+   `RNS.exit()` returns immediately at the set guard. A healthy child dying on SIGTERM
+   is not this row: that is already true at base and is a separate smoke guard.
+4. Given a child wedged before the first RNS import and again after it, with its
+   parent still alive, When `EMBEDDED_SCENARIO_DEADLINE_S=2` passes, Then each exits
+   nonzero before `subprocess.run`'s 120 s timeout would fire; the pre-import wedge
+   also proves the clock starts before the first import.
+5. Given the child's cleanup path, When it ends by success, watchdog, deadline,
+   SIGTERM or an assertion failure (the traceback/atexit route), Then no
+   `hermes-embedded-*` directory remains under the private `TMPDIR` the test set for it.
+6. The new test carries the frozen base as its mechanism-absent control, so the fixed
+   arm is red when the watchdog is removed; record the base arm's survival, the fixed
+   arm's exit cause and the pytest node in the PR body. `scripts/red-check.sh` is not
+   used: it refuses a diff that touches no `src/` path (`red-check.sh:242`,
+   `AGENTS.md:116`), and its revert-src-only mode cannot see a fix that lives in the
+   test file.
+7. Both suite modes are green at the head with the base pass/skip counts plus the new
+   tests: real-base `pytest tests/ -q`, and CI-stub with A24 row 2's recipe
+   (`env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent
+   HERMES_VENV_PATH=/nonexistent .venv/bin/python -m pytest tests/ -q`).
+
+**Status:** in review 2026-12-03 (PR #34); rebased onto `dev@53507c8` (A32) on
+`step/A33-embedded-child-orphans`. Real-base 562 passed / 2 skipped / 3 deselected,
+CI-stub 560 / 4 / 3; ten new tests, both modes green.
 
 ## Branch and PR workflow
 
@@ -1386,5 +2639,13 @@ where they were measured. Evidence rows: `verification.md` § Card A21.
 - No card merges while a blocked-by card is unmerged.
 - Spec, code, and skill update together per card, except pure planning rounds (spec + skill
   only) - the standing peer rule.
+- No implementation before the card is ruled. A card lands in this file first, and the
+  operator rules on the open decisions it names. Senior review of the card happens when the
+  operator asks for one: review runs cost real time and tokens, so they are never dispatched
+  unprompted. Code starts after that, and builds to the card's acceptance list.
+- Implementation runs in a fresh session. Do not write code in the session that drafted or
+  reviewed the card: old assumptions carry over, long contexts get compressed and start
+  inventing, and the review trail stops matching the diff. Open a clean session, read the
+  card, and build to it.
 
 ---

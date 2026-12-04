@@ -11,6 +11,7 @@ the ``check_fn`` that gates platform enablement); do not delete it without
 updating that shim.
 """
 
+import inspect
 import logging
 
 from gateway.platforms._shared import (
@@ -19,6 +20,16 @@ from gateway.platforms._shared import (
 from gateway.platforms._shared import (
     seed_extra_from_env as _seed_extra_from_env,
 )
+
+# apply_yaml_bridge ships only with newer gateways (the YAML-bridge helper
+# set). A hard import would take down ALL platform registration on an older
+# Hermes with an ImportError, not just the YAML keys, so degrade softly:
+# without the helper the YAML bridge is simply inert and the .env path —
+# which predates and works without it — keeps the platform running.
+try:
+    from gateway.platforms._shared import apply_yaml_bridge as _apply_yaml_bridge
+except ImportError:  # older gateway without the bridge helper
+    _apply_yaml_bridge = None
 
 logger = logging.getLogger("hermes_reticulum.registration")
 
@@ -45,6 +56,31 @@ _ENV_TABLE = (
 # because the variable was spelled differently. RETICULUM_STORAGE_PATH wins
 # when both are set.
 _LEGACY_STORAGE_ENV = "RETICULUM_STORAGE"
+
+# (yaml_key, ENV_VAR, kind) table for the apply_yaml_config_fn hook (card
+# A7, closing spec sections 12 and 17.5). A platforms.reticulum key from
+# config.yaml bridges to the env name the transport already reads AND seeds
+# the raw YAML value into PlatformConfig.extra, which the transport's
+# resolution chain reads first. Precedence belongs to
+# ``_shared.yaml_env_setter``: a value the operator put in .env or a secret
+# source wins over the YAML key; the hook never writes env under a
+# multiplexed secondary profile's scope (that profile still gets its own
+# seeded extra). display_name bridges RETICULUM_DISPLAY_NAME, so a YAML-only
+# setup satisfies the enablement gate; announce_interval alone never enables
+# the platform.
+_YAML_BRIDGE = (
+    ("display_name", "RETICULUM_DISPLAY_NAME", "str"),
+    ("announce_interval", "RETICULUM_ANNOUNCE_INTERVAL", "str"),
+)
+
+
+def _apply_yaml_config(yaml_cfg: dict, reticulum_cfg: dict) -> dict | None:
+    """``apply_yaml_config_fn`` body for ``platforms.reticulum``: table-
+    driven through ``_shared.apply_yaml_bridge``. Returns the seeded extra
+    (None when the config block carried none of the keys)."""
+    if _apply_yaml_bridge is None:  # older gateway; bridge stays inert
+        return None
+    return _apply_yaml_bridge(reticulum_cfg, _YAML_BRIDGE)
 
 
 def _seed_extra() -> dict:
@@ -147,12 +183,28 @@ def register(ctx):
     # positional arg is `name: str`, and unknown keys such as optional_env
     # are not PlatformEntry fields).
     try:
-        from gateway.platform_registry import PlatformEntry  # noqa: F401
+        from gateway.platform_registry import PlatformEntry
     except ImportError:
         # If running standalone (not inside gateway), skip registration
         logger.debug("Not running inside Hermes gateway — skipping platform registration")
         return
 
+    # The apply_yaml_config_fn keyword is gateway-version dependent in
+    # two separate ways: the helper it delegates to must have imported
+    # at module load (a gateway predating the YAML bridge lacks it),
+    # AND the entry the context builds must actually carry the field —
+    # a gateway can ship apply_yaml_bridge before extending its entry
+    # dataclass, and the unknown kwarg would then raise TypeError inside
+    # entry construction, taking registration down with it. Ask the
+    # entry itself; an entry built with **kwargs also accepts it.
+    yaml_hook: dict = {}
+    if _apply_yaml_bridge is not None:
+        entry_params = inspect.signature(PlatformEntry).parameters
+        if "apply_yaml_config_fn" in entry_params or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD
+            for p in entry_params.values()
+        ):
+            yaml_hook = {"apply_yaml_config_fn": _apply_yaml_config}
     ctx.register_platform(
         name="reticulum",
         label="Reticulum (LXMF)",
@@ -161,6 +213,7 @@ def register(ctx):
         validate_config=_validate_config,
         is_connected=_is_connected,
         env_enablement_fn=_env_enablement,
+        **yaml_hook,
         required_env=[],
         install_hint="pip install hermes-reticulum",
         emoji="🛜",

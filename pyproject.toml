@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hermes-reticulum"
-version = "0.3.1"
+version = "0.4.0"
 description = "Put an AI agent on your Reticulum mesh — reachable from off-grid RNodes, Sideband, and any LXMF client, without a central messaging server"
 readme = "README.md"
 license = {text = "MIT"}
@@ -26,8 +26,8 @@ classifiers = [
 ]
 
 dependencies = [
-    "rns==1.6.1",
-    "lxmf==1.3.1",
+    "rns==1.6.2",
+    "lxmf==1.3.2",
     "pyyaml>=6.0",
     "python-dotenv>=1.0",
 ]
@@ -40,7 +40,7 @@ dev = [
 ]
 
 [project.scripts]
-hermes-reticulum = "hermes_reticulum.bridge.cli:main"
+hermes-reticulum = "hermes_reticulum.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/strtPath/hermes_reticulum_platform"
@@ -70,3 +70,12 @@ select = ["E", "F", "W", "I", "N", "UP"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# Card A24: this check compares our table with the operator's installed Hermes
+# build, so its verdict depends on the host, not on this repository. It is an
+# on-demand check: `-m ambient` runs it, and the CLI -m overrides this addopts
+# expression. No CI job runs it any more; candidate A25 owns reconciling the
+# table with what the gateway registers.
+addopts = "--strict-markers -m \"not ambient\""
+markers = [
+    "ambient: needs the operator's installed Hermes gateway; run with -m ambient",
+]

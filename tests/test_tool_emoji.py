@@ -14,6 +14,8 @@ import sys
 import unittest
 from unittest import mock
 
+import pytest
+
 # Ensure project src is importable
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../src"))
 
@@ -109,23 +111,6 @@ class TestTableShape(unittest.TestCase):
             self.assertIsInstance(emoji, str)
             self.assertTrue(emoji.strip(), f"{name} has an empty emoji")
 
-    def test_table_covers_the_tools_the_bridge_gates(self):
-        # SAFE_TOOLS / RISKY_TOOLS in control_server drive what the mesh
-        # operator approves; every one of those must render a real emoji
-        # rather than the generic fallback. Assert PRESENCE first — a name
-        # absent from the table silently passed the old version of this test
-        # while rendering ⚙️ in the field.
-        from hermes_reticulum.bridge.control_server import RISKY_TOOLS, SAFE_TOOLS
-
-        for name in sorted(set(SAFE_TOOLS) | set(RISKY_TOOLS)):
-            self.assertIn(
-                name,
-                TOOL_EMOJIS,
-                f"{name} is gated by classify_tool() but has no emoji mapping — "
-                "it would render as the generic fallback",
-            )
-            self.assertNotEqual(tool_emoji(name), FALLBACK_EMOJI, name)
-
     def test_no_table_value_is_a_bare_word(self):
         # The gateway registers xai_video_* with emoji="video"; we substitute a
         # real glyph. A bare word in the table means a bad copy from upstream.
@@ -136,6 +121,7 @@ class TestTableShape(unittest.TestCase):
             )
 
 
+@pytest.mark.ambient
 class TestParityWithInstalledGateway(unittest.TestCase):
     """Drift check: our table must agree with the Hermes actually installed.
 

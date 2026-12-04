@@ -20,20 +20,24 @@ the first thing to settle:
   process through the `plugins/reticulum/` shim) ships Reticulum as a native Hermes gateway
   platform. This is the supported path — since the v0.3.0 release it is the only path
   accepting new work.
-- **The bridge** (`src/hermes_reticulum/bridge/`, the long-lived standalone process) drives
-  the Hermes CLI in one-shot mode. It is archived: kept running for existing deployments,
-  not accepting new features. See `src/hermes_reticulum/bridge/README.md`.
+- **The bridge** (`src/hermes_reticulum/bridge/`, the long-lived standalone process) drove the
+  Hermes CLI in one-shot mode. It is **retired**: the package is not in `dev` or `main`. It
+  lives on, complete and buildable, on branch `archive/hermes-reticulum-bridge` at annotated
+  tag `bridge-archive-v0.3.1`, and `hermes-reticulum` is now a shim that prints where to find
+  it and exits 2. A shallow clone carries neither ref; fetch them with
+  `git fetch origin refs/tags/bridge-archive-v0.3.1:refs/tags/bridge-archive-v0.3.1 refs/heads/archive/hermes-reticulum-bridge:refs/remotes/origin/archive/hermes-reticulum-bridge`.
 
 `docs/spec-feasibility-reticulum-platform.md` settled *whether* to build the adapter;
 `docs/specs/adapter/spec.md` is the design. Read the adapter design before
 writing any adapter code.
 
-## The one thing that explains most surprises
+## Why the bridge was retired
 
-The bridge drives Hermes' *programmatic* (one-shot) path while expecting *interactive*
-behaviour from it. The two halves disagree about whether a user exists, and a feature can be
-implemented correctly at every layer and still fail because the layers hold different
-assumptions no document states. Full explanation: `docs/spec-rns-hermes-endpoint.md`, section 5.
+The retired bridge drove Hermes' *programmatic* (one-shot) path while expecting *interactive*
+behaviour from it. The two halves disagreed about whether a user exists, a feature could work
+at every layer and still fail on that disagreement, and no document stated the assumption. That
+mismatch is why the adapter exists: it goes through the gateway as a platform instead of
+driving a CLI. History: `docs/spec-rns-hermes-endpoint.md`, section 5.
 
 ## Where to look for what
 
@@ -99,15 +103,29 @@ path for a finding that conflicts with a settled decision: `docs/skills/babysit-
 behaves. A plausible mechanism stated as fact before the confirming read is the recurring
 failure mode in this project's history.
 
+**A new test is seen red before the fix is claimed.** `scripts/red-check.sh <node id> --base
+<commit>` proves it in a throwaway worktree: the node runs at HEAD, `src/` is reverted to the
+base you pass, and the outcome is classified. `--base` is required and never inferred, and it
+is a **commit, not a branch ref** — the merge base of the PR (`git merge-base HEAD <pr-base>`)
+or the parent commit a stacked fix sits on — because branch refs move and an inferred base
+reverts work the branch never had. Commit the test before running the helper: the worktree is
+cut at HEAD, so an uncommitted test is not there. Running pytest by hand needs `-m ambient`
+for an `ambient` test (a bare node id is deselected with a count and no reason); the helper
+clears the fence itself, so do not pass the flag to it. Put the raw verdict line in the PR
+body, not a summary of it — `docs/specs/adapter/tasks.md` (card A24) says what each outcome
+means. A diff with nothing under `src/` reports `NOT APPLICABLE`; a fix that also touches a
+path outside `src/` and `tests/` reports `NOT COVERED`, because `src/` is all the helper
+reverts. `tests/` stays at HEAD, so a test that passes only because of a tests/-side change
+is not something the helper can see.
+
 ## Layout
 
-- `src/hermes_reticulum/bridge/` — the archived standalone bridge. `cli.py` (entry, wiring),
-  `bridge.py` (LXMF and sending), `hermes_client.py` (turn execution, step watcher, clarify),
-  `control_server.py` (approval control), `downlink.py` (outbound queue). Kept for existing
-  deployments; see `src/hermes_reticulum/bridge/README.md`.
-- `src/hermes_reticulum/core/` — shared modules: `acl.py` (access control, used by both
-  architectures); `tool_emoji.py` (the tool-name → emoji table, imported only by the
-  bridge's modules and their tests).
+- `src/hermes_reticulum/bridge/` — **not in this tree.** The standalone bridge is on
+  `archive/hermes-reticulum-bridge` at tag `bridge-archive-v0.3.1`; the fetch line above pulls
+  it. Nothing in `dev` imports it.
+- `src/hermes_reticulum/core/` — shared modules: `acl.py` (access control, called from the
+  adapter); `tool_emoji.py` (the tool-name → emoji table, kept for the step pusher `plan.md`
+  P-1 ports, with no production importer today).
 - `src/hermes_reticulum/plugin/` — the adapter (the supported path). `registration.py` (the
   `ctx.register_platform` declaration), `adapter.py` (the adapter), `transport.py` (the real
   LXMF transport), `delivery.py` (chunking, send accounting, receipt mapping), `identity.py`
@@ -116,7 +134,7 @@ failure mode in this project's history.
   `hermes_reticulum` importable from the install venv and delegates to
   `plugin/registration.py`. Not the adapter itself.
 - `src/hermes_reticulum/mesh-tool-gate/` — the pre-execution tool approve/deny gate plugin
-  for the archived bridge's sessions; inert on native gateway sessions.
+  written for bridge-era sessions; inert on native gateway sessions.
 - `docs/` — specs, findings, notes, procedures.
 - `scripts/` — tooling, including `security-sweep.py` (the PII gate).
 - `tests/` — see `docs/skills/` for how testing works here.
