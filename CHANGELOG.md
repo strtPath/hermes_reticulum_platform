@@ -42,6 +42,16 @@ _Nothing yet._
   back on the mesh. A runtime rename still announces immediately and now
   starts the periodic timer when the transport is up; clearing the name
   stops the timer and announces nothing.
+- **The mesh-tool-gate is opt-in.** `install.sh` still copies the plugin
+  directory, but only `reticulum` goes into `plugins.enabled` by default.
+  Pass `--enable-tool-gate` (or add `mesh-tool-gate` manually) to enable the
+  bridge-session approve/deny gate. A config that already enables the gate
+  is left alone, so an archive deployment keeps it.
+- **RNS and LXMF move to 1.6.2 / 1.3.2.** RNS activates full network stamp
+  enforcement and the universal stamp format; LXMF 1.3.2 requires RNS 1.6.2
+  and keeps legacy stamp compatibility for this release. Stamp difficulties
+  are now consistent across layers, so LXMF stamp values may need to go up.
+  `uv.lock` resolves the pair exactly.
 - **The gateway-parity test is an on-demand check.** `TestParityWithInstalledGateway`
   now carries a registered `ambient` marker and the default `addopts` deselects it, so
   `pytest tests/` no longer depends on the Hermes build installed on the machine running

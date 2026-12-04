@@ -451,7 +451,7 @@ def fake_rns(monkeypatch):
     identity.recall = mock.Mock(return_value=None)
 
     fake_rns_mod = types.ModuleType("RNS")
-    fake_rns_mod.__version__ = "1.6.1"
+    fake_rns_mod.__version__ = "1.6.2"
 
     # Model RNS's strict process singleton: get_instance() returns None until
     # the constructor has run once, then the latest constructed instance.
@@ -470,7 +470,7 @@ def fake_rns(monkeypatch):
             internal_identity=mock.Mock(return_value=None),
         )
         singleton["instance"] = instance
-        # RNS 1.6.1 calls Transport.start(self) unconditionally inside
+        # RNS 1.6.2 calls Transport.start(self) unconditionally inside
         # Reticulum.__init__ (Reticulum.py:404), for a shared-instance client
         # as much as an embedded one. Model that here so every lifecycle test
         # runs against the pinned shape instead of a hand-pre-set owner.
@@ -1260,7 +1260,7 @@ class TestPropagationPolicy:
 
 
 class TestFakeFidelity:
-    """A23 row 3: the fakes carry the pinned RNS 1.6.1 shapes.
+    """A23 row 3: the fakes carry the pinned RNS 1.6.2 shapes.
 
     These assert the *fakes*, not the adapter. A fake that is easier to drive
     than the library (a reentrant lock, "/"-joined names, a constructor that
@@ -1295,7 +1295,7 @@ class TestFakeFidelity:
             _FakeDestination.expand_name(None, "lxmf", "del.ivery")
 
     def test_reticulum_constructor_starts_the_transport(self, fake_rns):
-        # RNS 1.6.1 Reticulum.py:404 calls RNS.Transport.start(self) inside the
+        # RNS 1.6.2 Reticulum.py calls RNS.Transport.start(self) inside the
         # constructor, unconditionally — including for a shared-instance
         # client. The fake must produce that shape, not leave owner unset for
         # a test to pre-set.
@@ -1409,7 +1409,7 @@ class TestLifecycle:
 
     def test_unstarted_transport_is_started(self, fake_rns, tmp_path):
         # Defensive branch: no released RNS leaves the daemon unstarted after
-        # Reticulum.__init__ (0.9.x through 1.6.1 all call Transport.start
+        # Reticulum.__init__ (0.9.x through 1.6.2 all call Transport.start
         # there), so this shape is built explicitly to cover a future RNS
         # that moves that call out of the constructor. start() must bring the
         # transport up and only report running once it is ready.
@@ -1534,7 +1534,7 @@ class TestLifecycle:
             internal_identity=mock.Mock(return_value=None),
         )
         fake_rns.Reticulum.get_instance = lambda: shared
-        # RNS 1.6.1 runs Transport.start(self) inside Reticulum.__init__ even
+        # RNS 1.6.2 runs Transport.start(self) inside Reticulum.__init__ even
         # for a shared-instance client, so the local transport is already
         # owned and ready before the adapter starts.
         fake_rns.Transport.start(shared)

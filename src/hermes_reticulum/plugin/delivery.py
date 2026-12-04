@@ -67,7 +67,7 @@ _FATE_KEEP_MAX = 512
 
 
 # Block content budget: 368 bytes per part. This is LXMF's own
-# PLAIN_PACKET_MAX_CONTENT (LXMF 1.3.1, LXMessage.py:91-96), carried over
+# PLAIN_PACKET_MAX_CONTENT (LXMF 1.3.2, LXMessage.py:91-96), carried over
 # verbatim from bridge/downlink.py:43 — do not re-derive. It is a packing
 # policy, not a guarantee that a part fits one encrypted packet: an encrypted
 # DM gets 287 B in a plain packet and 319 B over a link, and anything above

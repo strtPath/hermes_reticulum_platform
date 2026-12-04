@@ -78,7 +78,7 @@ hermes gateway restart
 hermes gateway status    # reticulum should appear as an enabled platform
 ```
 
-`install.sh` does more than create the venv: it copies both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` — the **default** Hermes home — **and** adds them to `plugins.enabled` in `~/.hermes/config.yaml`. Hermes directory plugins are opt-in, so an install that only copied the directories would never load them.
+`install.sh` does more than create the venv: it copies both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` — the **default** Hermes home — and adds `reticulum` to `plugins.enabled` in `~/.hermes/config.yaml`. Hermes directory plugins are opt-in, so an install that only copied the directories would never load them. The `mesh-tool-gate` is copied but left off by default; pass `--enable-tool-gate` to opt in.
 
 ### Installing into a profile
 
@@ -88,7 +88,7 @@ hermes gateway status    # reticulum should appear as an enabled platform
 bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
 ```
 
-Precedence is `--hermes-home` flag > `HERMES_HOME` env > default home. The checkout's `venv/` and `src/` are shared across homes; each install writes that home's plugin shims, `venv_path.txt`, `mesh-tool-gate` copy and `plugins.enabled` entries. A named home that does not exist is refused by name (a typo'd home would bless a green install no gateway ever reads); the default home is still created when missing.
+Precedence is `--hermes-home` flag > `HERMES_HOME` env > default home. The checkout's `venv/` and `src/` are shared across homes; each install writes that home's plugin shims, `venv_path.txt`, the `mesh-tool-gate` copy and the `reticulum` entry in `plugins.enabled` (add `--enable-tool-gate` for the gate entry). A named home that does not exist is refused by name (a typo'd home would bless a green install no gateway ever reads); the default home is still created when missing.
 
 `bash install.sh --check [ROOT]` is a read-only drift report: it lists every installed home under a root (default `$HERMES_HOME` if set, else `$HOME/.hermes`, including its `profiles/`) and flags markers whose roots no longer exist or are empty. Each home's line reads `<home>: <resolved storage path> [enabled|not enabled]`; an enabled-but-not-installed home is informational at exit 0, and the report says where two homes resolve one path. It never writes; run it after every install to confirm which homes point at this checkout.
 
@@ -186,7 +186,7 @@ On the plugin path, dangerous commands go through **Hermes' own approval system*
 
 The inbound path drops any message whose Ed25519 signature did not validate before the allowlist is consulted. The LXMF `source_hash` is an unauthenticated header field and LXMF's router still delivers unverified messages, so hash membership only means something once the signature check has passed. A peer whose identity is not in this node's store cannot be verified and is dropped even when allowlisted. RNS learns peer keys from announces it receives and keeps them in `~/.reticulum/storage/known_destinations.db` while a path exists (about seven days after the last announce), then culls them. So a peer must have announced recently on a path this node can hear; one that has been quiet for over a week, or that only ever reaches this node through a propagation node, will be dropped until it re-announces. The drop is logged at WARNING as `unverified signature` with the reported source hash and the reason, one line per source a minute, capped at ten drop lines plus one flood summary per minute; the summary counts every packet it suppressed, carried by the first drop of the next minute.
 
-The separate `mesh-tool-gate` plugin implements a mesh-side approve/deny gate (`/approve`, `/deny` over LXMF) for the **archived bridge's** sessions: it recognises turns by the bridge's `mesh-*` session titles and posts to the bridge's control server on port 8471. On native gateway sessions it is inert — `_is_mesh_session()` requires a `mesh-` title, and there is no control server unless the bridge is running. It still installs enabled so a deployment checked out from the archive keeps its gate; if you run the plugin path only, its settings below do not apply to your traffic.
+The separate `mesh-tool-gate` plugin implements a mesh-side approve/deny gate (`/approve`, `/deny` over LXMF) for the **archived bridge's** sessions: it recognises turns by the bridge's `mesh-*` session titles and posts to the bridge's control server on port 8471. On native gateway sessions it is inert — `_is_mesh_session()` requires a `mesh-` title, and there is no control server unless the bridge is running. It is installed but not enabled by default; pass `--enable-tool-gate` (or add `mesh-tool-gate` to `plugins.enabled`) when running the archive. If you run the plugin path only, its settings below do not apply to your traffic.
 
 The gate stacks three timeouts that MUST satisfy:
 

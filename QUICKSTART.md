@@ -39,7 +39,7 @@ cd hermes_reticulum_platform
 bash install.sh
 ```
 
-`install.sh` creates the venv (RNS/LXMF live there), prepares `~/.lxmf/storage`, copies `config/reticulum.conf` to `~/.reticulum/config` when it does not exist yet, installs both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` — the **default home** — and adds them to `plugins.enabled` in that home's `config.yaml`. Installing into a different Hermes home is covered under "Installing into a profile" below.
+`install.sh` creates the venv (RNS/LXMF live there), prepares `~/.lxmf/storage`, copies `config/reticulum.conf` to `~/.reticulum/config` when it does not exist yet, installs both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` — the **default home** — and adds `reticulum` to `plugins.enabled` in that home's `config.yaml`. The `mesh-tool-gate` is copied but left off by default; pass `--enable-tool-gate` to opt in. Installing into a different Hermes home is covered under "Installing into a profile" below.
 
 Hermes directory plugins are opt-in: a copied plugin only loads when its name is listed under `plugins.enabled`, so this step is not optional — and the gateway must be **restarted** afterwards before anything takes effect.
 

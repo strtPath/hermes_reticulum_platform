@@ -170,7 +170,7 @@ def test_row01_pipe_does_not_sweep_and_second_run_changes_nothing(tmp_path):
     assert "resolves the shared default storage" in out
 
     cfg = config_of(target)
-    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
+    assert sorted(cfg["plugins"]["enabled"]) == ["reticulum"]
     assert cfg["approvals"]["timeout"] == 900
 
     before = snapshot(target)
@@ -231,7 +231,7 @@ def test_row01b_tty_target_is_installed_only_if_accepted(tmp_path):
     assert proc2.returncode == 0, out_of(proc2)
     assert (accepted / "plugins" / "reticulum" / "venv_path.txt").is_file()
     cfg = config_of(accepted)
-    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
+    assert sorted(cfg["plugins"]["enabled"]) == ["reticulum"]
     assert cfg["approvals"]["timeout"] == 900
     env = (accepted / ".env").read_text(encoding="utf-8")
     assert "RETICULUM_DISPLAY_NAME=TtyTarget" in env
@@ -264,7 +264,7 @@ def test_row02_sweep_all_offers_only_p2_and_leaves_p3_p4_alone(tmp_path):
     assert str(p3) not in block and str(p4) not in block
 
     cfg = config_of(p2)
-    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
+    assert sorted(cfg["plugins"]["enabled"]) == ["reticulum"]
     assert "disabled" not in cfg["plugins"]
     env = (p2 / ".env").read_text(encoding="utf-8")
     assert f"RETICULUM_STORAGE_PATH={p2}/.reticulum-gateway/storage" in env
@@ -321,7 +321,7 @@ def test_row03_choose_each_declines_p2_repairs_p5(tmp_path):
     assert not (p2 / ".env").exists()
     assert (p5 / "plugins" / "reticulum" / "venv_path.txt").is_file()
     cfg = config_of(p5)
-    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
+    assert sorted(cfg["plugins"]["enabled"]) == ["reticulum"]
     assert "RETICULUM_DISPLAY_NAME=MeshP5" in (p5 / ".env").read_text(encoding="utf-8")
 
     after = snapshot(root / "profiles")
@@ -391,8 +391,8 @@ def test_row05_enable_mesh_enables_a_disabled_home_and_is_idempotent(tmp_path):
     proc = run_installer(home, *args)
     assert proc.returncode == 0, out_of(proc)
     cfg = config_of(target)
-    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
-    assert "disabled" not in cfg["plugins"]
+    assert sorted(cfg["plugins"]["enabled"]) == ["reticulum"]
+    assert cfg["plugins"].get("disabled") == ["mesh-tool-gate"]
     env = (target / ".env").read_text(encoding="utf-8")
     assert f"RETICULUM_STORAGE_PATH={target}/.reticulum-gateway/storage" in env
     assert "RETICULUM_DISPLAY_NAME=MeshProfile" in env
@@ -421,6 +421,36 @@ def test_row05_enable_mesh_enables_a_disabled_home_and_is_idempotent(tmp_path):
             line for line in listed.stdout.splitlines() if "reticulum" in line
         ]
         assert reticulum_line and "enabled" in reticulum_line[0], listed.stdout
+
+
+def test_row05b_enable_tool_gate_opts_in_and_clears_gate_disabled(tmp_path):
+    """The gate is off by default and joins the enabled list only when the
+    operator asks for it. A home that had it disabled gets the disable entry
+    removed by the opt-in, not left behind."""
+    home = tmp_path / "home"
+    target = home / ".hermes" / "profiles" / "p5b"
+    target.mkdir(parents=True)
+    write(
+        target / "config.yaml",
+        "plugins:\n  enabled: []\n  disabled:\n    - reticulum\n    - mesh-tool-gate\n",
+    )
+    args = (
+        "--no-service",
+        "--hermes-home",
+        target,
+        "--enable-mesh",
+        "--announce-name",
+        "MeshProfile",
+        "--enable-tool-gate",
+        "--venv",
+        home / "venv",
+    )
+    proc = run_installer(home, *args)
+    assert proc.returncode == 0, out_of(proc)
+    cfg = config_of(target)
+    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
+    assert "disabled" not in cfg["plugins"]
+    assert (target / "plugins" / "mesh-tool-gate").is_dir()
 
 
 # ─── Row 6: refusals ───────────────────────────────────────────────────────
