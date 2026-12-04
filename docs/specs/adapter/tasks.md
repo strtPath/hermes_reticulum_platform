@@ -883,6 +883,10 @@ ruling to make.
 
 ## Card A31: Per-profile mesh bring-up — installer prompts and operator docs
 
+> **Superseded in 0.4.0:** `mesh-tool-gate` is opt-in. The A31 statements
+> below that say both plugins are enabled describe the pre-0.4.0 behavior; a
+> default install enables only `reticulum` and copies the gate.
+
 **Build:** Make a multi-profile box fail-safe at *install and enable time*, the half
 of the identity collision A17's code guard does not cover. Four pieces.
 

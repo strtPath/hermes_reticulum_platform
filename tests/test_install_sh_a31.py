@@ -407,12 +407,14 @@ def test_row05_enable_mesh_enables_a_disabled_home_and_is_idempotent(tmp_path):
 
     # The skip path still honours an explicit gate opt-in; without the flag it
     # writes nothing, which is what the snapshot above pins.
+    env_before = (target / ".env").read_bytes()
     args3 = args + ("--enable-tool-gate",)
     proc3 = run_installer(home, *args3)
     assert proc3.returncode == 0, out_of(proc3)
     cfg = config_of(target)
     assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
     assert "disabled" not in cfg["plugins"]
+    assert (target / ".env").read_bytes() == env_before
 
     hermes = shutil.which("hermes")
     if hermes:
