@@ -64,7 +64,7 @@ cd hermes_reticulum_platform
 bash install.sh          # venv + both plugin dirs; reticulum enabled
 ```
 
-To install without cloning, download `hermes-reticulum-<version>.tar.gz` and `SHA256SUMS` from the matching GitHub release, verify with `sha256sum -c SHA256SUMS`, extract, and run `bash install.sh` inside the extracted directory.
+To install without cloning, download all the assets from the matching GitHub release into one directory and run `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`), then extract `hermes-reticulum-<version>.tar.gz` and run `bash install.sh` inside it.
 
 Then configure the **Hermes profile** — the plugin never reads this repository's `.env`. In `~/.hermes/.env`:
 
@@ -112,7 +112,7 @@ bash install.sh
 bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
 ```
 
-On a TTY, `install.sh` enumerates the sweep root — the target home, or the root above `profiles/` when the target is a profile — plus its `profiles/*`. It classifies each home by three separate facts: the plugin directory (`plugins/reticulum/` with a non-empty `venv_path.txt`), the `plugins.enabled`/`plugins.disabled` listing (a name in `disabled` wins), and the storage path the D5 resolver returns. Homes that need work are offered once: all, choose each, or none. An accepted home gets the plugin directory, a `# Reticulum` block in its own `.env` with its resolved path, and both names added to `plugins.enabled` and removed from `plugins.disabled`. A declined or disabled home gets none of it and is named in the summary. `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` is the way back onto the mesh for a home that was copied, parked or switched off.
+On a TTY, `install.sh` enumerates the sweep root — the target home, or the root above `profiles/` when the target is a profile — plus its `profiles/*`. It classifies each home by three separate facts: the plugin directory (`plugins/reticulum/` with a non-empty `venv_path.txt`), the `plugins.enabled`/`plugins.disabled` listing (a name in `disabled` wins), and the storage path the D5 resolver returns. Homes that need work are offered once: all, choose each, or none. An accepted home gets the plugin directory, a `# Reticulum` block in its own `.env` with its resolved path, and the `reticulum` plugin added to `plugins.enabled` and removed from `plugins.disabled`; the gate is copied but left off unless `--enable-tool-gate` is passed. A declined or disabled home gets none of it and is named in the summary. `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` is the way back onto the mesh for a home that was copied, parked or switched off.
 
 ```bash
 # in each home's .env, after accepting the offer

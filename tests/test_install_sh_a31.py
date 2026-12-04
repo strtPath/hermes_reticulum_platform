@@ -405,6 +405,15 @@ def test_row05_enable_mesh_enables_a_disabled_home_and_is_idempotent(tmp_path):
     assert "already set up" in out_of(proc2)
     assert snapshot(target) == before
 
+    # The skip path still honours an explicit gate opt-in; without the flag it
+    # writes nothing, which is what the snapshot above pins.
+    args3 = args + ("--enable-tool-gate",)
+    proc3 = run_installer(home, *args3)
+    assert proc3.returncode == 0, out_of(proc3)
+    cfg = config_of(target)
+    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
+    assert "disabled" not in cfg["plugins"]
+
     hermes = shutil.which("hermes")
     if hermes:
         env2 = installer_env(home)
@@ -451,6 +460,24 @@ def test_row05b_enable_tool_gate_opts_in_and_clears_gate_disabled(tmp_path):
     assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
     assert "disabled" not in cfg["plugins"]
     assert (target / "plugins" / "mesh-tool-gate").is_dir()
+
+
+def test_row05c_existing_gate_stays_enabled_without_the_flag(tmp_path):
+    """An archive deployment that already enabled the gate keeps it. The new
+    default only decides what a fresh install enables."""
+    home = tmp_path / "home"
+    target = home / ".hermes" / "profiles" / "p5c"
+    target.mkdir(parents=True)
+    write(
+        target / "config.yaml",
+        "plugins:\n  enabled:\n    - reticulum\n    - mesh-tool-gate\n",
+    )
+    proc = run_installer(
+        home, "--no-service", "--hermes-home", target, "--venv", home / "venv"
+    )
+    assert proc.returncode == 0, out_of(proc)
+    cfg = config_of(target)
+    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
 
 
 # ─── Row 6: refusals ───────────────────────────────────────────────────────

@@ -1125,7 +1125,19 @@ _enable_mesh_run() {
         return 1
     fi
     if [[ "$kind" == "skip" ]]; then
-        echo "  $home: $path [enabled] — already set up (nothing written)"
+        if [[ -z "$ENABLE_TOOL_GATE" ]]; then
+            echo "  $home: $path [enabled] — already set up (nothing written)"
+            return 0
+        fi
+        # The home needs no mesh work, but the gate opt-in is a config edit;
+        # do it without creating a venv or rewriting the mesh block.
+        PY_FOR_YAML=""
+        if [[ -x "${VENV_DIR}/bin/python" ]]; then
+            PY_FOR_YAML="${VENV_DIR}/bin/python"
+        elif command -v python3 &>/dev/null; then
+            PY_FOR_YAML="$(command -v python3)"
+        fi
+        _edit_home_config "$home"
         return 0
     fi
 

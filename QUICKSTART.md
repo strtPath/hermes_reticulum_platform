@@ -55,7 +55,7 @@ The flag beats the `HERMES_HOME` env, which beats the default home. A named home
 
 ### More than one profile on one machine
 
-Each Hermes home that enables the platform needs its own storage path, a display name you choose and an allowlist before it first connects. On a TTY, `install.sh` sweeps the root home and its `profiles/*`, classifies each home, and offers the ones that need work — all, choose each, or none. Only the homes you accept get the `# Reticulum` block in their `.env` and the two `plugins.enabled` entries.
+Each Hermes home that enables the platform needs its own storage path, a display name you choose and an allowlist before it first connects. On a TTY, `install.sh` sweeps the root home and its `profiles/*`, classifies each home, and offers the ones that need work — all, choose each, or none. Only the homes you accept get the `# Reticulum` block in their `.env` and the `reticulum` entry in `plugins.enabled`; the gate is opt-in with `--enable-tool-gate`.
 
 A worked two-profile example, with placeholders where the hashes go:
 

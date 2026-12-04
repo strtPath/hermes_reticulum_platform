@@ -91,8 +91,10 @@ _Nothing yet._
   single-target install is the pipe path. An accepted
   home gets the plugin directory, a `# Reticulum` block in its `.env` with its
   own path from the new stdlib-only `hermes_reticulum.core.paths` resolver, a
-  display name typed by the operator (never a default) and both
-  `plugins.enabled` entries, with both names removed from `plugins.disabled`.
+  display name typed by the operator (never a default) and the `reticulum`
+  entry in `plugins.enabled`, with `reticulum` removed from
+  `plugins.disabled`; the gate is copied but enabled only with
+  `--enable-tool-gate`.
   A non-interactive run never sweeps: it does the single-target install and
   prints the block lines, plus for a non-default target the exact
   `--enable-mesh --announce-name` command.

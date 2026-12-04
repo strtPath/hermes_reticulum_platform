@@ -335,7 +335,7 @@ def test_row01_named_home_gets_plugin_copies_default_home_untouched(profile_inst
 
 def test_row02_named_home_config_yaml_enabled_and_timeout(profile_install):
     """Row 2: the named home's config.yaml parses as YAML with exactly one
-    top-level plugins: key, both plugin names enabled, approvals.timeout 900."""
+    top-level plugins: key, the reticulum plugin enabled, approvals.timeout 900."""
     d = profile_install
     assert d["proc"].returncode == 0, out_of(d["proc"])
     text = (d["target"] / "config.yaml").read_text(encoding="utf-8")
