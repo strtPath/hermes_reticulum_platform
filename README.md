@@ -61,8 +61,10 @@ Off-grid mesh nodes can move data. They usually cannot reach a capable AI withou
 ```bash
 git clone https://github.com/strtPath/hermes_reticulum_platform.git
 cd hermes_reticulum_platform
-bash install.sh          # venv + both Hermes plugins + plugins.enabled entries
+bash install.sh          # venv + both plugin dirs; reticulum enabled
 ```
+
+To install without cloning, download `hermes-reticulum-<version>.tar.gz` and `SHA256SUMS` from the matching GitHub release, verify with `sha256sum -c SHA256SUMS`, extract, and run `bash install.sh` inside the extracted directory.
 
 Then configure the **Hermes profile** — the plugin never reads this repository's `.env`. In `~/.hermes/.env`:
 
