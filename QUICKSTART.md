@@ -39,7 +39,7 @@ cd hermes_reticulum_platform
 bash install.sh
 ```
 
-`install.sh` creates the venv (RNS/LXMF live there), prepares `~/.lxmf/storage`, copies `config/reticulum.conf` to `~/.reticulum/config` when it does not exist yet, installs both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` — the **default home** — and adds them to `plugins.enabled` in that home's `config.yaml`. Installing into a different Hermes home is covered under "Installing into a profile" below.
+`install.sh` creates the venv (RNS/LXMF live there), prepares `~/.lxmf/storage`, copies `config/reticulum.conf` to `~/.reticulum/config` when it does not exist yet, installs both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` — the **default home** — and adds `reticulum` to `plugins.enabled` in that home's `config.yaml`. The `mesh-tool-gate` is copied but left off by default; pass `--enable-tool-gate` to opt in. Installing into a different Hermes home is covered under "Installing into a profile" below.
 
 Hermes directory plugins are opt-in: a copied plugin only loads when its name is listed under `plugins.enabled`, so this step is not optional — and the gateway must be **restarted** afterwards before anything takes effect.
 
@@ -55,7 +55,7 @@ The flag beats the `HERMES_HOME` env, which beats the default home. A named home
 
 ### More than one profile on one machine
 
-Each Hermes home that enables the platform needs its own storage path, a display name you choose and an allowlist before it first connects. On a TTY, `install.sh` sweeps the root home and its `profiles/*`, classifies each home, and offers the ones that need work — all, choose each, or none. Only the homes you accept get the `# Reticulum` block in their `.env` and the two `plugins.enabled` entries.
+Each Hermes home that enables the platform needs its own storage path, a display name you choose and an allowlist before it first connects. On a TTY, `install.sh` sweeps the root home and its `profiles/*`, classifies each home, and offers the ones that need work — all, choose each, or none. Only the homes you accept get the `# Reticulum` block in their `.env` and the `reticulum` entry in `plugins.enabled`; the gate is opt-in with `--enable-tool-gate`.
 
 A worked two-profile example, with placeholders where the hashes go:
 

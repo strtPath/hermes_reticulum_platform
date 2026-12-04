@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.4.0] — 2026-12-04
+
 ### Removed
 - **The standalone bridge is gone from this branch — breaking for anyone
   still running `hermes-reticulum`.** `src/hermes_reticulum/bridge/` (13
@@ -23,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `Restart=on-failure` / `StartLimitBurst=5` therefore fails five times and
   hits its start limit instead of stopping cleanly. `core/tool_emoji.py` and
   `core/acl.py` stay — the adapter's ACL gate imports the latter and the
-  table has a decided future consumer. `main` still carries the bridge until
-  the next release round, which takes this change.
+  table has a decided future consumer. This release removes the bridge from
+  `main` as well.
 
 ### Changed
 - **A node with no display name is now silent.** The package name
@@ -38,6 +42,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   back on the mesh. A runtime rename still announces immediately and now
   starts the periodic timer when the transport is up; clearing the name
   stops the timer and announces nothing.
+- **The mesh-tool-gate is opt-in.** `install.sh` still copies the plugin
+  directory, but only `reticulum` goes into `plugins.enabled` by default.
+  Pass `--enable-tool-gate` (or add `mesh-tool-gate` manually) to enable the
+  bridge-session approve/deny gate. A config that already enables the gate
+  is left alone, so an archive deployment keeps it.
+- **RNS and LXMF move to 1.6.2 / 1.3.2.** RNS activates full network stamp
+  enforcement and the universal stamp format; LXMF 1.3.2 requires RNS 1.6.2
+  and keeps legacy stamp compatibility for this release. Stamp difficulties
+  are now consistent across layers, so LXMF stamp values may need to go up.
+  `uv.lock` resolves the pair exactly.
 - **The gateway-parity test is an on-demand check.** `TestParityWithInstalledGateway`
   now carries a registered `ambient` marker and the default `addopts` deselects it, so
   `pytest tests/` no longer depends on the Hermes build installed on the machine running
@@ -77,8 +91,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   single-target install is the pipe path. An accepted
   home gets the plugin directory, a `# Reticulum` block in its `.env` with its
   own path from the new stdlib-only `hermes_reticulum.core.paths` resolver, a
-  display name typed by the operator (never a default) and both
-  `plugins.enabled` entries, with both names removed from `plugins.disabled`.
+  display name typed by the operator (never a default) and the `reticulum`
+  entry in `plugins.enabled`, with `reticulum` removed from
+  `plugins.disabled`; the gate is copied but enabled only with
+  `--enable-tool-gate`.
   A non-interactive run never sweeps: it does the single-target install and
   prints the block lines, plus for a non-default target the exact
   `--enable-mesh --announce-name` command.

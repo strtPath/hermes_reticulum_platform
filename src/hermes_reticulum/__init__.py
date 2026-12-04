@@ -12,5 +12,5 @@ archived on branch ``archive/hermes-reticulum-bridge``, tag
 one-sentence shim that points there.
 """
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 __author__ = "strtPath"

@@ -18,7 +18,10 @@
 #   bash install.sh --hermes-home HOME --enable-mesh --announce-name NAME
 #                               # Bring one home onto the mesh: its own
 #                               #   resolved storage path, the name you type,
-#                               #   and both plugins.enabled entries (A31)
+#                               #   and the reticulum plugin entry (A31)
+#   bash install.sh --enable-tool-gate
+#                               # Also enable the mesh-tool-gate plugin; it is
+#                               #   installed but left off by default
 #
 # There is no systemd unit to install: the one this script used to render
 # started the standalone bridge, which is archived (branch
@@ -39,6 +42,7 @@ CHECK_MODE=""
 CHECK_ROOT=""
 ENABLE_MESH=""
 ANNOUNCE_NAME=""
+ENABLE_TOOL_GATE=""
 
 # Mirror of the Hermes profile-root semantics (hermes_constants): a directory
 # is the Hermes root that holds homes when it is named .hermes, is the default
@@ -84,6 +88,10 @@ while [[ $# -gt 0 ]]; do
             ENABLE_MESH="yes"
             shift
             ;;
+        --enable-tool-gate)
+            ENABLE_TOOL_GATE="yes"
+            shift
+            ;;
         --announce-name)
             if [[ $# -lt 2 ]]; then
                 echo "--announce-name requires a value"
@@ -104,14 +112,15 @@ while [[ $# -gt 0 ]]; do
             fi
             ;;
         --help|-h)
-            echo "Usage: bash install.sh [--venv DIR] [--global] [--service] [--no-service] [--hermes-home HOME] [--enable-mesh --announce-name NAME] [--check [ROOT]]"
+            echo "Usage: bash install.sh [--venv DIR] [--global] [--service] [--no-service] [--hermes-home HOME] [--enable-mesh --announce-name NAME] [--enable-tool-gate] [--check [ROOT]]"
             echo "  --venv DIR    Install into a virtual environment (default: ./venv)"
             echo "  --global      Install globally (needs --break-system-packages or pipx)"
             echo "  --service     Accepted, no-op: the standalone bridge unit is archived"
             echo "  --no-service  Accepted, no-op: there is no service step to skip"
             echo "  --hermes-home HOME  Install plugin/config into this Hermes home (default: \$HOME/.hermes; the HERMES_HOME env var is also honoured; a profile home is <root>/profiles/<name>)"
-            echo "  --enable-mesh       With --announce-name: give one home its own Reticulum storage path, name and plugin entries"
+            echo "  --enable-mesh       With --announce-name: give one home its own Reticulum storage path, name and the reticulum plugin entry"
             echo "  --announce-name NAME  The name that home announces on the mesh; required by --enable-mesh, never defaulted"
+            echo "  --enable-tool-gate  Also enable the mesh-tool-gate plugin (installed but off by default)"
             echo "  --check [ROOT]      Read-only drift report of adapter installs under ROOT (default: \$HERMES_HOME or \$HOME/.hermes); writes nothing"
             exit 0
             ;;
@@ -399,9 +408,10 @@ def _plugins(cfg):
 
 def _listing(cfg):
     # reticulum is the only listing fact on purpose: the base install writes
-    # both entries, and neither the sweep nor --enable-mesh audits
-    # mesh-tool-gate separately (Card A31, D10 note). A missing gate is not a
-    # sweep outcome, so it must not read as an oversight.
+    # the reticulum entry, and neither the sweep nor --enable-mesh audits
+    # mesh-tool-gate (Card A31, D10 note). The gate is opt-in and may be in
+    # plugins.enabled or not; either state is not a sweep outcome, so it must
+    # not read as an oversight.
     plugins = _plugins(cfg)
     enabled = plugins.get("enabled") if isinstance(plugins.get("enabled"), list) else []
     disabled = plugins.get("disabled") if isinstance(plugins.get("disabled"), list) else []
@@ -517,26 +527,35 @@ for home in homes:
 PY
 }
 
-# Add both names to plugins.enabled, remove them from plugins.disabled (the
-# loader's deny-list wins when a name is in both), and ship approvals.timeout.
-# The fast path keeps a config with no plugins:/approvals: keys byte-clean.
+# Add the reticulum plugin to plugins.enabled, remove it from
+# plugins.disabled (the loader's deny-list wins when a name is in both), and
+# ship approvals.timeout. The mesh-tool-gate is opt-in: it joins the target
+# list only when --enable-tool-gate was passed. The fast path keeps a config
+# with no plugins:/approvals: keys byte-clean.
 _edit_home_config() {
     local home="$1"
     local config="$home/config.yaml"
     mkdir -p "$home"
+    local targets="reticulum"
+    if [[ -n "$ENABLE_TOOL_GATE" ]]; then
+        targets="mesh-tool-gate $targets"
+    fi
     if [[ -z "${PY_FOR_YAML:-}" ]]; then
         echo "  ⚠ No Python found to update config.yaml."
-        echo "    Add 'mesh-tool-gate' and 'reticulum' to plugins.enabled manually."
+        echo "    Add this to plugins.enabled manually: $targets"
+        if [[ -z "$ENABLE_TOOL_GATE" ]]; then
+            echo "    (mesh-tool-gate is opt-in; pass --enable-tool-gate to include it)"
+        fi
         return 0
     fi
-    "$PY_FOR_YAML" - "$config" <<'PYEOF'
+    "$PY_FOR_YAML" - "$config" "$targets" <<'PYEOF'
 import os
 import shutil
 import sys
 import time
 
 path = sys.argv[1]
-targets = ["mesh-tool-gate", "reticulum"]
+targets = sys.argv[2].split()
 
 text = ""
 if os.path.isfile(path):
@@ -1106,7 +1125,19 @@ _enable_mesh_run() {
         return 1
     fi
     if [[ "$kind" == "skip" ]]; then
-        echo "  $home: $path [enabled] — already set up (nothing written)"
+        if [[ -z "$ENABLE_TOOL_GATE" ]]; then
+            echo "  $home: $path [enabled] — already set up (nothing written)"
+            return 0
+        fi
+        # The home needs no mesh work, but the gate opt-in is a config edit;
+        # do it without creating a venv or rewriting the mesh block.
+        PY_FOR_YAML=""
+        if [[ -x "${VENV_DIR}/bin/python" ]]; then
+            PY_FOR_YAML="${VENV_DIR}/bin/python"
+        elif command -v python3 &>/dev/null; then
+            PY_FOR_YAML="$(command -v python3)"
+        fi
+        _edit_home_config "$home"
         return 0
     fi
 
@@ -1224,7 +1255,11 @@ _install_plugin_dirs() {
     if [[ -d "$gate_src" ]]; then
         rm -rf "$plugins_dir/mesh-tool-gate"
         cp -r "$gate_src" "$plugins_dir/mesh-tool-gate"
-        echo "  ✓ Installed mesh-tool-gate plugin to $plugins_dir/mesh-tool-gate/"
+        if [[ -n "$ENABLE_TOOL_GATE" ]]; then
+            echo "  ✓ Installed mesh-tool-gate plugin to $plugins_dir/mesh-tool-gate/ (enabled)"
+        else
+            echo "  ✓ Installed mesh-tool-gate plugin to $plugins_dir/mesh-tool-gate/ (not enabled; pass --enable-tool-gate)"
+        fi
     fi
 }
 
@@ -1342,7 +1377,8 @@ else
 
     # Hermes directory plugins are OPT-IN: a plugin only loads when its name is
     # listed under `plugins.enabled` in config.yaml. Copying the directories is
-    # NOT enough — without this step both plugins install silently and never run.
+    # NOT enough — without this step the reticulum plugin installs silently and
+    # never runs. The mesh-tool-gate is copied but only enabled on request.
     echo ""
     echo "Enabling Hermes plugins..."
     _edit_home_config "$HERMES_HOME_TARGET"

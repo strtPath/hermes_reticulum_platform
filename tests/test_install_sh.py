@@ -335,7 +335,7 @@ def test_row01_named_home_gets_plugin_copies_default_home_untouched(profile_inst
 
 def test_row02_named_home_config_yaml_enabled_and_timeout(profile_install):
     """Row 2: the named home's config.yaml parses as YAML with exactly one
-    top-level plugins: key, both plugin names enabled, approvals.timeout 900."""
+    top-level plugins: key, the reticulum plugin enabled, approvals.timeout 900."""
     d = profile_install
     assert d["proc"].returncode == 0, out_of(d["proc"])
     text = (d["target"] / "config.yaml").read_text(encoding="utf-8")
@@ -344,7 +344,7 @@ def test_row02_named_home_config_yaml_enabled_and_timeout(profile_install):
     import yaml
 
     cfg = yaml.safe_load(text)
-    assert sorted(cfg["plugins"]["enabled"]) == ["mesh-tool-gate", "reticulum"]
+    assert sorted(cfg["plugins"]["enabled"]) == ["reticulum"]
     assert cfg["approvals"]["timeout"] == 900
 
 
@@ -374,7 +374,6 @@ def test_row03_user_config_values_survive_at_value_level(tmp_path_factory):
     assert parsed["approvals"]["timeout"] == 300
     assert set(parsed["plugins"]["enabled"]) == {
         "unrelated-plugin",
-        "mesh-tool-gate",
         "reticulum",
     }
     text = cfg_path.read_text(encoding="utf-8")
@@ -404,7 +403,8 @@ def test_row04_no_flag_default_run_back_compat(default_install):
     assert marker.splitlines() == [str(d["venv"]), str(SRC_DIR)]
     assert (hermes / "plugins" / "mesh-tool-gate").is_dir()
     text = (hermes / "config.yaml").read_text(encoding="utf-8")
-    assert "mesh-tool-gate" in text and "timeout: 900" in text
+    assert "reticulum" in text and "timeout: 900" in text
+    assert "mesh-tool-gate" not in text, "the gate must stay opt-in"
     # Static reads of the VENV_DIR assignment and creation lines — the
     # default venv location stays checkout-scoped. The run pin is two-sided:
     # with a ${SCRIPT_DIR}/venv present it must be byte-identical after;
