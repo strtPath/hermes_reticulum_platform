@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.4.0] — 2026-12-04
+
 ### Removed
 - **The standalone bridge is gone from this branch — breaking for anyone
   still running `hermes-reticulum`.** `src/hermes_reticulum/bridge/` (13
@@ -23,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `Restart=on-failure` / `StartLimitBurst=5` therefore fails five times and
   hits its start limit instead of stopping cleanly. `core/tool_emoji.py` and
   `core/acl.py` stay — the adapter's ACL gate imports the latter and the
-  table has a decided future consumer. `main` still carries the bridge until
-  the next release round, which takes this change.
+  table has a decided future consumer. This release removes the bridge from
+  `main` as well.
 
 ### Changed
 - **A node with no display name is now silent.** The package name
