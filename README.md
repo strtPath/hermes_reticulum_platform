@@ -277,4 +277,7 @@ the authoritative license files.
 - [LXMF](https://github.com/markqvist/lxmf) — messaging protocol
 - [Sideband](https://github.com/markqvist/Sideband) — LXMF client (one of many)
 - [Hermes Agent](https://github.com/NousResearch/hermes-agent) — AI agent
-- [rns_hermes_endpoint](https://github.com/apolosan/rns_hermes_endpoint) — the original project this was forked from
+- [rns_hermes_endpoint](https://github.com/apolosan/rns_hermes_endpoint) — the original project this was forked from; original work by Einar Cesar ([@apolosan](https://github.com/apolosan)), 2026-06-19
+
+See [AUTHORS.md](AUTHORS.md) for the original-project boundary and where the
+Hermes integration begins.
