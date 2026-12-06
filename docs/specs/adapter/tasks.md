@@ -49,6 +49,8 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
 | A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves the substitution sites and the example | in review 2026-12-03 (PR #33); real-base 552/2/3, CI-stub 550/4/3 |
 | A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | in review 2026-12-03 (PR #34); ruled D1-D3; real-base 562/2/3, CI-stub 560/4/3 |
+| A34 | `install.sh --venv venv` writes the operator's relative path into `plugins/reticulum/venv_path.txt`; the shim puts it on `sys.path` and the gateway's CWD (systemd) cannot resolve it, so the plugin silently never registers. `--check` validates marker lines against its own CWD, so a dead install prints `✓ No drift` | - | relative `--venv` resolves against the invocation CWD before the marker is written; `--check` flags a relative marker root as drift; help text stops calling `./venv` the default; CWD-independent check proven by test | draft 2026-12-06 |
+| A35 | A deleted profile's leftover home (`profiles/<name>` plus the `profiles/.deleted/<name>` tombstone) is reported and installed as if it were live: `--check` prints `[enabled]` + `✓ No drift`, the sweep offers it, a single-home install writes into it — while Hermes never serves it and the gateway's skip is DEBUG-level | - | named-profile homes are classified by liveness (tombstone + `PROFILE_ID_RE`); `--check` names a deleted profile and exits nonzero when enabled; the sweep skips and summarizes it; explicit `--hermes-home` refuses; README/QUICKSTART gain `hermes profile create` as the first step | draft 2026-12-06 |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -2626,6 +2628,154 @@ below are the reasoning the ruling was made on.
 **Status:** in review 2026-12-03 (PR #34); rebased onto `dev@53507c8` (A32) on
 `step/A33-embedded-child-orphans`. Real-base 562 passed / 2 skipped / 3 deselected,
 CI-stub 560 / 4 / 3; ten new tests, both modes green.
+
+## Card A34: `--venv` keeps whatever path the operator typed, and the marker turns CWD into a dependency
+
+**Build:** `install.sh` resolves its own directory (`SCRIPT_DIR`, `:36`) and defaults the venv to an
+absolute `$SCRIPT_DIR/venv` (`:37`), but `--venv` keeps its argument verbatim (`:62-64`), and the
+plugin marker is written from those variables as-is (`:1235-1250`). Pass a relative path —
+`bash install.sh --venv venv`, the shape the help text invites by calling `./venv` the default
+(`:116`) — and `venv_path.txt` carries `venv` and `src` instead of absolute roots. The
+directory-plugin shim reads each marker line into `_roots()` (`plugins/reticulum/__init__.py:49-63`)
+and prepends it to `sys.path` (`:79-110`, inserts at `:101` and `:109`); the gateway runs under
+systemd with a working directory
+that is not the checkout, so a relative root resolves to nothing. `register()` then degrades to a
+no-op by design — no adapter, no announce, nothing above DEBUG. Observed on a live box 2026-12-06:
+a `--venv venv` run left exactly `venv` + `src` in the marker, and only a later absolute `--venv`
+run repaired it.
+
+The drift report shares the defect. `--check` validates every marker line with `[[ ! -e "$line" ]]`
+(`:249-270`), relative to the checker's working directory: run from the checkout root, `venv`
+exists there and a dead install prints `✓ No drift`; run from anywhere else, a healthy install can
+fail. A green check must not depend on where the operator stood.
+
+1. **Anchor a relative `--venv` at parse time.** A non-absolute argument resolves against the
+   invocation CWD (`$(pwd)` in the `--venv)` arm; only `SCRIPT_DIR`'s own subshell `cd` precedes
+   it, and none may be added above the parse). Normalize both roots portably (`cd … && pwd -P`;
+   macOS has no `realpath` by default) before the marker is written; `..`, trailing slashes and
+   symlinks collapse with it.
+2. **Fix the help line.** `:116` says `default: ./venv`; the default is `$SCRIPT_DIR/venv`. Say
+   that, and say a relative `--venv` is resolved against the current directory.
+3. **`--check` treats a relative root as drift.** Print
+   `✗ relative marker root in <home>/plugins/reticulum/venv_path.txt: <line>`, with the existing
+   remediation wording, and count it in the nonzero exit. Do not resolve the line against the
+   home — the gateway resolves it against its own CWD.
+4. **Tests** (`tests/test_install_sh.py`): install with a relative `--venv` from a temp CWD and
+   assert both marker lines are absolute and exist; import `hermes_reticulum` in a subprocess
+   started from `/` with only those roots on `sys.path`. For `--check`, write a relative line into
+   a fixture home and assert nonzero exit and the message; the base exits 0 — record that red first.
+
+**Spec basis:** Card A21 (`--check`'s contract: a read-only drift report whose verdicts are true
+for the home, not for the caller's CWD) and README "Installing into a profile" / QUICKSTART install
+steps. The shim's degrade-to-no-op guarantee (`plugins/reticulum/__init__.py:1-38`) is unchanged.
+
+**Blocked by:** nothing.
+
+**Rulings (2026-12-06):**
+
+- D1: normalize. A relative `--venv` resolves against the invocation CWD before the marker is
+  written; no refusal, and the help text says so.
+- D2: yes. A relative marker root is drift — nonzero exit — even when the adapter would happen to
+  import from the checker's CWD.
+
+**Acceptance:**
+
+1. Given a clean checkout and a temp home, When
+   `bash install.sh --no-service --hermes-home <tmp> --venv venv` runs from the checkout root,
+   Then every marker line is an absolute path that exists.
+2. Given that install, When a Python process starts from `/` with only the marker roots on
+   `sys.path`, Then `import hermes_reticulum` and `import RNS` succeed (the deps ride in the venv's
+   site-packages).
+3. Given that install, When `--check` runs once from the checkout root and once from `/tmp`, Then
+   both runs print the same home line and exit 0 (CWD independence).
+4. Given a fixture home whose marker holds `venv`, When `--check` runs, Then it prints the
+   relative-root error and exits nonzero; the same home with absolute lines exits 0. The relative
+   case is red at the base.
+5. `bash install.sh --help` no longer calls `./venv` the default and states that relative paths are
+   resolved.
+6. Suite green in both modes of A24 row 2, with the new tests seen red at the base; the red
+   evidence goes in the PR body.
+
+**Status:** draft 2026-12-06.
+
+## Card A35: a deleted profile's leftover home is treated as installable and live
+
+**Build:** `hermes profile delete` tombstones a profile by writing `profiles/.deleted/<name>`
+(`hermes_constants.py:331`, `:400-405`) and leaves the directory behind. Hermes refuses to serve
+that home — `hermes profile list` omits it, `hermes -p <name>` reports it does not exist, and the
+multiplex gateway never reconciles an adapter for it — but the installer and its report have no
+such concept. On 2026-12-06 a box carried exactly that: `profiles/requirements-analyst/` with
+`config.yaml`, a full `.env` (display name, storage path, allowlist) and `plugins/reticulum/`, plus
+the 8-byte tombstone file (tombstone dated Oct 14, `.env` last edited Nov 29 — the tooling never named
+the problem in all that time). Reproduced on a fixture 2026-12-06: with only
+`profiles/.deleted/p9` added, `--check` prints `[enabled]` and `✓ No drift` (exit 0), and a
+single-home install exits 0 and writes into the home; the A31 sweep has no tombstone test and would
+offer it like any home. That fixture also shows the second hazard: the tombstoned home's stale `.env`
+resolved its storage path to one the live profile now owns by then. No
+adapter could ever run, and the gateway's skip is DEBUG-level, so nothing on the box said why. That
+is the failure an operator reads as "multi-profile is broken".
+
+1. **Classify named-profile homes by liveness.** For `<root>/profiles/<name>`, a name outside
+   `PROFILE_ID_RE` or a tombstone at `<root>/profiles/.deleted/<name>` means Hermes will never
+   serve it. Read the filesystem, not `hermes profile list` (slow, version-dependent); cite
+   `hermes_constants.py:331`, `:400-405`, `:408-421` in the card so a Hermes-side change is noticed.
+2. **`--check` names it instead of printing a storage path.**
+   `✗ deleted profile (tombstoned): <home>` with
+   `re-run 'hermes profile create <name>', or remove the directory`; exit nonzero whenever that
+   home's listing says enabled — a green line over a dead profile is the trap this card exists for.
+   A tombstoned home that is not enabled is informational.
+3. **The sweep skips it and names it in the summary** alongside declined/disabled homes
+   (`README.md:115` gains `skipped (deleted profile)`). It must not offer it, write into it, or
+   count it as needing work.
+4. **An explicit `--hermes-home <root>/profiles/<tombstoned>` refuses**: exit 1, same message,
+   nothing written. This is the one case where an explicit target gets an error rather than a skip.
+5. **Docs gain the missing first step.** README "Installing into a profile" (`:85-95`) and "More
+   than one profile on one machine" (`:97-129`), and QUICKSTART's per-profile steps, never say to
+   run `hermes profile create <name>` first — `git grep -n 'profile create' README.md QUICKSTART.md`
+   returns nothing today. Add it, plus one sentence: a deleted profile's leftover directory is not a
+   home; create the profile again (it comes back with a new identity) or install under another name.
+6. **Tests** (`tests/test_install_sh_a31.py` sweep rows, `tests/test_install_sh.py` check rows): a
+   fixture root with a live p2, a tombstoned p3 and a marker-less p4. Sweep offers p2 only and names
+   p3 as skipped; `--check` flags p3 and exits nonzero while a root without tombstones exits 0 with
+   the same p2 line; `--hermes-home p3` exits 1 and leaves p3 byte-identical. Each row is red at the
+   base (offered, green, installed).
+
+**Spec basis:** Card A21 (`--check` must not be green over a home that cannot run) and Card A31
+(the three-fact classification in `README.md:115` gains liveness as a fourth). The tombstone rule
+itself is Hermes core's (`hermes_constants.py:331`, `:400-405`); this card reads it, and never
+creates, renames or deletes a home (`README.md:129`).
+
+**Blocked by:** nothing.
+
+**Ruled (2026-12-06):** scope is option 1 — the installer reads the tombstone and skips, reports and
+refuses it, and the README/QUICKSTART step lands with it. The docs-only alternative was rejected: a
+green `--check` over a dead home is the trap.
+
+**Rulings (2026-12-06):**
+
+- D1: nonzero. A tombstoned home whose listing says enabled fails `--check`; tombstoned and not
+  enabled stays informational.
+- D2: refuse. An explicit `--hermes-home` into a tombstoned home exits 1 and writes nothing.
+- D3: no offer to remove or recreate — A31's rule that the installer never creates, renames or
+  deletes Hermes homes stays; the message names the commands.
+
+**Acceptance:**
+
+1. Given a fixture root with live p2, tombstoned p3, marker-less p4, When the sweep runs, Then only
+   p2 is offered, p4 stays as today, and p3 is summarized as skipped (deleted profile).
+2. Given that root, When `--check` runs, Then p3 prints the deleted-profile error with no storage
+   path and no `[enabled]`, the exit is nonzero, and a root without the tombstone exits 0 with the
+   same p2 line.
+3. Given `--hermes-home <root>/profiles/p3`, When the installer runs, Then it exits 1 before
+   writing, and p3's tree is byte-identical afterwards; the message names `hermes profile create p3`.
+4. Given the same home after the tombstone file is removed by hand, When `--check` runs, Then it
+   classifies as live (fresh filesystem read, no cache).
+5. README and QUICKSTART name `hermes profile create` before the per-profile install step; the
+   quoted `git grep` no longer returns empty.
+6. Suite green in both A24 row-2 modes with the new rows seen red at the base; red evidence in the
+   PR body.
+
+**Status:** draft 2026-12-06.
 
 ## Branch and PR workflow
 
