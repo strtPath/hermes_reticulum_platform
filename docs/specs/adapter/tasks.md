@@ -2655,11 +2655,12 @@ stale roots. A green check must not depend on where the operator stood.
    (`:63`) and the only `cd` in the script is `SCRIPT_DIR`'s command substitution (`:36`), so a
    relative `$2` stays relative to the invocation CWD. Do the anchoring after the named-home refusals
    (`:334-343`) and the Python requirement (`:368-371`), before the `--enable-mesh` branch
-   (`:1291`), and only when `INSTALL_MODE` is `venv` (a `--global` run never writes a marker,
-   `:1243-1245`) — not in the `--venv)` parse arm: `--check` exits earlier (`:154-304`) and is
+   (`:1291`), and only when `INSTALL_MODE` is `venv` (a `--global` run writes no venv line into
+   the marker, `:1243-1245`) — not in the `--venv)` parse arm: `--check` exits earlier (`:154-304`) and is
    read-only by contract (banner `:174`, A21 D-4), so a `mkdir -p` at parse time would write
-   during a check, and a refused install would leave the parent behind. There, `mkdir -p "$(dirname "$VENV_DIR")"` sits on a real
-   install path (the venv-creation step creates it anyway, `:1301-1304`); then resolve the parent
+   during a check, and a refused install would leave the parent behind. There, `mkdir -p
+   "$(dirname "$VENV_DIR")"` sits on a real install path (the venv-creation step creates it
+   anyway, `:1301-1304`); then resolve the parent
    (`cd "$(dirname "$VENV_DIR")" && pwd -P`, append the basename) — the nested-relative form
    `--venv ../x/y/venv` then resolves like any other. `set -euo pipefail` (`:34`) makes the `cd`
    guard necessary. Collapse `..`, trailing slashes and symlinks with the portable `pwd -P` form.
@@ -2711,8 +2712,9 @@ guarantee (`plugins/reticulum/__init__.py:1-38`, warnings at `:113-127`) is unch
 **Acceptance:**
 
 1. Given a clean checkout, When
-   `bash install.sh --no-service --hermes-home <tmp>/home --venv venv` runs with cwd `<tmp>/box`
-   and `<tmp>/box/venv` pre-created with `python -m venv` (`:1306` sources its activate
+   `bash install.sh --no-service --hermes-home <tmp>/home --venv venv` runs with cwd `<tmp>/box`,
+   `<tmp>/home` pre-created (a named home must exist, `:339-342`), and `<tmp>/box/venv`
+   pre-created with `python -m venv` (`:1306` sources its activate
    unconditionally), Then marker line 1 resolves inside `<tmp>/box/venv`, line 2 is
    the checkout's `src`, and the checkout's own venv is untouched.
 2. Given that install, When a Python process imports the copied `plugins/reticulum/__init__.py`
@@ -2770,7 +2772,8 @@ fine.
    `finish it with 'hermes profile delete <name>', or keep it with 'hermes profile rename <name> <new-name>'`
    (Hermes' own wording, `profiles_remove.py:16-24`); exit nonzero whenever that home's listing
    says enabled — a green line over a dead profile is the trap this card exists for. A tombstoned
-   home that is not enabled is informational. The liveness branch runs before `_print_check_path`
+   home that is not enabled is informational, with `○` (A21's prefix, `:241`) rather than `✗`, so
+   an exit-0 run shows no error glyph. The liveness branch runs before `_print_check_path`
    and before the marker loop and returns, so a tombstoned home with a relative root prints the
    deleted-profile line only.
 3. **`--check <home-as-root>` takes the same branch.** The check's own remediation tells operators
@@ -2832,9 +2835,11 @@ otherwise; D2 refuse an explicit install; D3 no remove/recreate offer.
    no `[enabled]`), p4 prints `deleted profile (tombstoned): <home>`, and the run exits nonzero
    overall because p3 is enabled; a root without tombstones exits 0 with the same p2 line.
 3. Given a root with live p2 and tombstoned p4 only (no enabled tombstone), When `--check` runs,
-   Then p4's line prints and the exit is 0 (the informational arm).
+   Then `○ deleted profile (tombstoned): <home>` prints and the exit is 0 (the informational
+   arm).
 4. Given `--check <root>/profiles/p3`, Then the same deleted-profile line and nonzero exit.
-5. Given `--hermes-home <root>/profiles/p3` and again with `--enable-mesh`, When the installer
+5. Given `--hermes-home <root>/profiles/p3` and again with `--enable-mesh --announce-name <name>`,
+   When the installer
    runs, Then each exits 1 before writing and p3's tree is byte-identical afterwards; the message
    names `hermes profile delete p3` and `hermes profile rename p3 <new-name>`.
 6. Given p3's tombstone removed by hand, When `--check` runs, Then p3 classifies as live (fresh
@@ -2846,8 +2851,9 @@ otherwise; D2 refuse an explicit install; D3 no remove/recreate offer.
    the finish-delete/rename sentence; `git grep -n "hermes profile create" -- README.md QUICKSTART.md`
    is empty at the base and returns both files after the edit.
 8. CHANGELOG Unreleased entry (exit-code and install-refusal change; A32 row 10 precedent). Suite
-   green in both A24 row-2 modes: rows 1-5 and the docs row are red against the frozen base
-   `install.sh` (A34 build step 5); row 6 is a no-regression guard, green at both ends. Red
+   green in both A24 row-2 modes: rows 1-5 are red against the frozen base `install.sh` (A34 build
+   step 5) and the docs row at the base commit; row 6 is a no-regression guard, green at both ends.
+   Red
    evidence in the PR body.
 
 **Status:** draft 2026-12-06, revised after senior review.
