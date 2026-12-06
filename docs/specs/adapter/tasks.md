@@ -2653,11 +2653,12 @@ stale roots. A green check must not depend on where the operator stood.
 
 1. **Anchor a relative `--venv` once, on the install path.** The argument is stored verbatim
    (`:63`) and the only `cd` in the script is `SCRIPT_DIR`'s command substitution (`:36`), so a
-   relative `$2` stays relative to the invocation CWD. Do the anchoring after the named-home
-   refusals (`:334-343`) and before the `--enable-mesh` branch (`:1291`) — not in the `--venv)`
-   parse arm: `--check` exits earlier (`:154-303`) and is read-only by contract (banner `:172`,
-   A21 D-4), so a `mkdir -p` at parse time would write during a check, and a refused install
-   would leave the parent behind. There, `mkdir -p "$(dirname "$VENV_DIR")"` sits on a real
+   relative `$2` stays relative to the invocation CWD. Do the anchoring after the named-home refusals
+   (`:334-343`) and the Python requirement (`:368-371`), before the `--enable-mesh` branch
+   (`:1291`), and only when `INSTALL_MODE` is `venv` (a `--global` run never writes a marker,
+   `:1243-1245`) — not in the `--venv)` parse arm: `--check` exits earlier (`:154-304`) and is
+   read-only by contract (banner `:174`, A21 D-4), so a `mkdir -p` at parse time would write
+   during a check, and a refused install would leave the parent behind. There, `mkdir -p "$(dirname "$VENV_DIR")"` sits on a real
    install path (the venv-creation step creates it anyway, `:1301-1304`); then resolve the parent
    (`cd "$(dirname "$VENV_DIR")" && pwd -P`, append the basename) — the nested-relative form
    `--venv ../x/y/venv` then resolves like any other. `set -euo pipefail` (`:34`) makes the `cd`
@@ -2824,26 +2825,29 @@ otherwise; D2 refuse an explicit install; D3 no remove/recreate offer.
 
 **Acceptance:**
 
-1. Given the fixture (p2 live/set-up, p3 tombstoned/configured, p4 tombstoned without the plugin),
-   When the sweep runs, Then p3 and p4 are both named `deleted profile (not offered)`, neither is
-   offered, and p2 is unchanged.
+1. Given the fixture (p2 live/set-up, p3 tombstoned/configured, p4 tombstoned, never configured,
+   without the plugin), When the sweep runs, Then p3 and p4 are both named
+   `deleted profile (not offered)`, neither is offered, and p2 is unchanged.
 2. Given that root, When `--check` runs, Then p3 prints the deleted-profile error (no storage path,
-   no `[enabled]`), p4 prints `deleted profile (tombstoned): <home>` at exit 0, exit is nonzero
-   overall; a root without tombstones exits 0 with the same p2 line.
-3. Given `--check <root>/profiles/p3`, Then the same deleted-profile line and nonzero exit.
-4. Given `--hermes-home <root>/profiles/p3` and again with `--enable-mesh`, When the installer
+   no `[enabled]`), p4 prints `deleted profile (tombstoned): <home>`, and the run exits nonzero
+   overall because p3 is enabled; a root without tombstones exits 0 with the same p2 line.
+3. Given a root with live p2 and tombstoned p4 only (no enabled tombstone), When `--check` runs,
+   Then p4's line prints and the exit is 0 (the informational arm).
+4. Given `--check <root>/profiles/p3`, Then the same deleted-profile line and nonzero exit.
+5. Given `--hermes-home <root>/profiles/p3` and again with `--enable-mesh`, When the installer
    runs, Then each exits 1 before writing and p3's tree is byte-identical afterwards; the message
    names `hermes profile delete p3` and `hermes profile rename p3 <new-name>`.
-5. Given p3's tombstone removed by hand, When `--check` runs, Then p3 classifies as live (fresh
+6. Given p3's tombstone removed by hand, When `--check` runs, Then p3 classifies as live (fresh
    filesystem read, no cache); when the Hermes CLI is on PATH (`shutil.which("hermes")`, the A31
    guard at `tests/test_install_sh_a31.py:419-420`), `hermes profile create p3` still refuses until
    the directory is renamed or deleted (`profiles.py:1370-1389`) — a smoke assertion the installer
    suite skips without the CLI.
-6. README and QUICKSTART name `hermes profile create` before the per-profile install step and carry
-   the finish-delete/rename sentence; the quoted `git grep` no longer returns empty.
-7. CHANGELOG Unreleased entry (exit-code and install-refusal change; A32 row 10 precedent). Suite
-   green in both A24 row-2 modes: rows 1-4 and the docs row are red against the frozen base
-   `install.sh` (A34 build step 5); row 5 is a no-regression guard, green at both ends. Red
+7. README and QUICKSTART name `hermes profile create` before the per-profile install step and carry
+   the finish-delete/rename sentence; `git grep -n "hermes profile create" -- README.md QUICKSTART.md`
+   is empty at the base and returns both files after the edit.
+8. CHANGELOG Unreleased entry (exit-code and install-refusal change; A32 row 10 precedent). Suite
+   green in both A24 row-2 modes: rows 1-5 and the docs row are red against the frozen base
+   `install.sh` (A34 build step 5); row 6 is a no-regression guard, green at both ends. Red
    evidence in the PR body.
 
 **Status:** draft 2026-12-06, revised after senior review.
