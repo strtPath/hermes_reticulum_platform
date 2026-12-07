@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   it or calling it already set up; an explicit `--hermes-home`, including
   `--enable-mesh --announce-name`, refuses before writing and names the
   finish-delete/rename commands. The detection is shared by all three
-  surfaces, and a marker-less directory under `profiles/` keeps its previous
+  surfaces, and a marker-less directory with no tombstone keeps its previous
   classification.
 - **A relative `--venv` no longer leaves the marker pointing at the caller's
   working directory.** `install.sh --venv venv` resolves the path against the
