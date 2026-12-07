@@ -75,7 +75,8 @@ Order, first hit wins:
    at import. A module-level constant would freeze the first profile's path and
    hand it to every later adapter in the process.
 
-For the default profile `HERMES_HOME` is `~/.hermes`, so the resolved path is
+For the platform-default home (`HERMES_HOME` unset or `~/.hermes`) the resolved
+path is
 exactly today's default and no address moves. For a profile at
 `~/.hermes/profiles/<name>` the identity becomes
 `~/.hermes/profiles/<name>/.reticulum-gateway/storage`.
@@ -92,7 +93,10 @@ The resolver is `core.paths.resolve_storage_path(home)` (A31/D5), which already
 implements config.yaml > `.env` > legacy > `<home>/.reticulum-gateway/storage`.
 A17 must not add a second implementation. The transport keeps A20's chain above
 the resolver: `extra["storage_path"]`, then the constructor argument, then the
-resolver (`tests/test_reticulum_transport.py:543` pins extra > kwarg > env).
+scoped `RETICULUM_STORAGE_PATH` reader, then the resolver
+(`tests/test_reticulum_transport.py:543` pins extra > kwarg > env). That
+preserves the process-env fallback for an unscoped default profile; the resolver
+itself reads the home's `config.yaml`/`.env`, not `os.environ`.
 
 ### 2. Refuse a shared identity, loudly and once
 
@@ -110,7 +114,7 @@ registry. A second adapter that resolves an already-held path raises a named
 The profile name in the message comes from the adapter's owner label:
 `set_owner_profile` stores `None` for the default profile and the name
 otherwise (`gateway/platforms/base.py:2314-2317`; the runner stamps it at
-`gateway/run_adapters.py:1425`). Report `None` as `default`.
+`gateway/run_adapters.py:1425-1427`). Report `None` as `default`.
 
 The recovery layer must classify this as non-retryable: raise through
 `_set_fatal_error(code, message, retryable=False)`
@@ -200,13 +204,14 @@ peers for no saving.
   - if the old path is held by a live adapter in this process, the warning names
     that profile — `default` when its owner label is empty — and instructs a
     fresh identity; no copy;
-  - if another process holds the old path's `gateway_identity.lock`, the warning
-    says the path is in use and instructs a fresh identity; no copy;
-  - otherwise the old identity is this home's own, and the warning gives the
-    exact steps: stop the gateway, copy the whole old storage directory over
-    `<new>`, start it again. Copy the whole directory, not just
-    `gateway_identity`: ratchets are named per destination hash
-    (`transport.py:717`, `LXMRouter.py:423`), and a peer holding the old
+  - if another process holds the old path's `gateway_identity.lock`, or the old
+    literal is the platform-default home's resolved path, the warning names that
+    owner (`default`) and instructs a fresh identity; no copy;
+  - otherwise it says no live owner was detected and gives both conditional
+    steps: copy the whole old directory and restart only if this home ran on the
+    old path before the upgrade; otherwise take a fresh identity. Copy the whole
+    directory, not just `gateway_identity`: ratchets are named per destination
+    hash (`transport.py:717`, `LXMRouter.py:424`), and a peer holding the old
     ratchets would otherwise send mail the new install cannot decrypt until its
     own ratchets rotate.
   The warning comes after creation on purpose: `Transport.start()`
@@ -254,12 +259,15 @@ CI-stub mode forced with `HOME=<fresh writable empty directory>`,
 9. Given any home whose resolved default storage path now differs from the
    pre-A17 literal (`~/.hermes/.reticulum-gateway/storage`) and the old directory
    holds an identity, When its gateway starts after the upgrade, Then one WARNING
-   names the old path and the new directory; if the old path is held by a live
-   adapter in this process it names that profile (the default profile when the
-   owner label is empty) and instructs a fresh identity; if another process holds
-   the old path's `gateway_identity.lock`, it says the path is in use and
-   instructs a fresh identity; otherwise it gives the copy-the-directory and
-   restart steps (ratchets included); nothing is moved or deleted either way.
+   names the old path and the new directory. If the old path is held by a live
+   adapter in this process, it names that profile (the default profile when the
+   owner label is empty) and instructs a fresh identity. If another process holds
+   the old path's `gateway_identity.lock`, or the old literal is the
+   platform-default home's resolved path, it names that owner (`default`) and
+   instructs a fresh identity. Otherwise it says no live owner was detected and
+   gives both conditional steps: copy the whole old directory and restart to keep
+   the address only if this home ran on the old path before the upgrade;
+   otherwise take a fresh identity. Nothing is moved or deleted either way.
 
 ## Not in scope
 
