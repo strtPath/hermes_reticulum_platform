@@ -1,5 +1,5 @@
 <!-- Part of the adapter feature bundle: docs/specs/adapter/.
-     Each card is one branch and one PR into `adapter`. Working sections live in plan.md.
+     Each card is one branch and one PR into `dev`. Working sections live in plan.md.
 -->
 
 # Adapter implementation steps (split 2026-09-30)
@@ -8,7 +8,7 @@ The design spec (`docs/specs/adapter/spec.md`, §1-17) and the working decisions
 that grew on top of it are split on purpose: the spec says *what the adapter is*, this file
 says *what we build next*. Sections §18-21 of the old spec moved to `plan.md` intact (their text
 governs; only their numbering changed into cards). Each card is one branch and one PR into
-the `adapter` branch, so the review bot reviews one vertical change at a time.
+`dev`, so the review bot reviews one vertical change at a time.
 
 Card anatomy: **Build** (one sentence), **Spec basis** (which design invariant it implements),
 **Blocked by** (cards that must merge first), **Acceptance** (what proves it works; each item
@@ -38,7 +38,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A14 | A12 residue: inline paths that handle an event but send nothing (handler yields no text; the base swallows the inline-dispatch exception; queue-mode busy-text debounce parks the follow-up) still read as a D7 deny under A12's evidence rule | A12 | the upstream flag fix lands and the evidence rule retires, or an upstream-safe signal separates handled-but-silent from dropped; until then the documented silent-inline paths are known false-alarm surfaces | open, proposed 2026-11-14 |
 | A15 | Real-base harness double-loads `gateway.platforms.event`, so `MessageType` comparisons inside `base.py` are dead in tests — a green-suite blind spot | - | one event module loaded, conftest identity assert, and the silently-untested base branches re-audited | open, proposed 2026-11-14 |
 | A16 | `scripts/security-sweep.py` silently passes a nonexistent path argument, so `security-sweep.py origin/dev..HEAD` is a false green | - | nonexistent paths exit nonzero and a git-range-looking argument is honored or rejected loudly | code merged into dev 2026-11-21 (PR #2; same-day follow-up teaches the sweep to allow GitHub noreply author addresses) |
-| A17 | One mesh identity per profile: per-profile default storage path and an identity collision refused once with a named error; `rnsd` and interfaces stay shared | two-profile test harness (A11 handoff) | two profiles on one box connect with distinct identities; the default profile's address does not change | open, proposed 2026-11-19 (D1, D2 ruled; harness first) |
+| A17 | One mesh identity per profile: per-profile default storage path and an identity collision refused once with a named error; `rnsd` and interfaces stay shared | two-profile test harness (A11 handoff) | two profiles on one box connect with distinct identities; the platform-default home's address does not change | open, amended 2026-12-07 (recheck: R-1a ownership carve, R-2 widened trigger; harness first) |
 | A18 | `docs/skills/repo-navigation.md` is stale: its code map lists five pre-move paths (`src/hermes_reticulum/{cli,core/*}.py`, now under `bridge/`), says "build cards A1-A10" while tasks.md runs to A17, and still calls `adapter` a live branch (deleted 2026-10-24) | - | every path in the navigation table resolves in-tree; card and branch references match the tree | open, proposed 2026-11-21 (PR #3 review, finding F3) |
 | A19 | License close-out per ADR-0002: pyproject still declares ranges (`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`) where the ADR decided exact pins, and the Reticulum License's field-of-use terms appear nowhere a user actually meets them — README's License section says only "MIT", install.sh never shows them, and the PyPI wheels carry no terms text. Vendoring audit 2026-11-21: zero RNS/LXMF source blobs across every committed path and object — re-runnable as `git log --remotes --name-only --pretty=format:` (paths only) or `git rev-list --objects --remotes`, each piped to the vendoring names grep spelled out in the acceptance list below → 0 — and across every local ref; keep it that way. | - | pins match uv.lock under `uv lock --check` plus a test; suite at the pinned pair with only the two named known reds; README and install.sh state the terms verbatim, test-grepped; both vendoring nets in the acceptance list below (content grep and names grep) stay empty | merged 2026-11-23 (PR #5, squash e75e6b0; senior GO 4/5 round 2, greptile 5/5; card landed 2026-11-21 in PR #4): pins applied as rns==1.6.1 / lxmf==1.3.1 (superseded in 0.4.0 by rns==1.6.2 / lxmf==1.3.2), terms in README + install.sh, both vendoring nets empty |
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
@@ -806,26 +806,37 @@ markdown — native message bubbles, no renderer field — recorded in
 ## Card A17: One mesh identity per profile
 
 **Build:** Give every Hermes profile its own Reticulum identity by default. The
-storage path resolves from the profile's `HERMES_HOME`
-(`$HERMES_HOME/.reticulum-gateway/storage`) instead of the hardcoded
-`~/.hermes/...`, so the default profile keeps today's path and every other
-profile gets its own `gateway_identity`. A second adapter that resolves a path
-already held in this process fails once with a named `IdentityInUse` error
-naming both profiles and the remedies, instead of retrying for the life of the
-process. Propagation policy stays per adapter: outbound node choice is
-per-router state and each profile keeps its own, and propagation downloads are
-not implemented today (spec §5), so nothing here fetches mail for either
-identity. Only the RNS instance and its interfaces are shared, by peer ruling.
+storage path default becomes `$HERMES_HOME/.reticulum-gateway/storage`, with
+`HERMES_HOME` resolved at adapter construction from
+`hermes_constants.get_hermes_home()` (context-local override → `HERMES_HOME` →
+platform default), never from a module-level constant. The default is supplied
+by `core.paths.resolve_storage_path` (A31's D5 resolver, the single
+implementation of this order); the transport keeps A20's chain above it:
+`extra["storage_path"]`, then the constructor argument, then the scoped
+`RETICULUM_STORAGE_PATH` reader, then the resolver
+(`tests/test_reticulum_transport.py:543` pins extra > kwarg > env). The
+platform-default home therefore keeps today's path and every other profile gets
+its own `gateway_identity`. A second adapter that resolves a path already held in this
+process fails once with a named `IdentityInUse` error naming both profiles and
+the remedies, instead of retrying for the life of the process; the failure is
+published as a non-retryable `identity_in_use` runtime-status conflict; a
+conflicting RNS instance setting publishes `rns_instance_conflict` in the same
+record. Propagation policy stays per adapter: outbound
+node choice is per-router state and each profile keeps its own, and propagation
+downloads are not implemented today (spec §5), so nothing here fetches mail for
+either identity. Only the RNS instance and its interfaces are shared, by peer
+ruling.
 **Spec basis:** `docs/specs/adapter/a17-spec.md`. Card A11's amendment promised
 co-resident profiles could each carry their own identity, and made the ACL and
 display name profile-scoped, but the identity directory stayed global; the
-observed failure is `Attempt to register an already registered destination` on a
-30s→300s backoff that never ends (`transport.py:168-171` path default,
-`transport.py:303-315` identity registration against the process singleton).
-**Blocked by:** a two-profile test harness. A11's handoff (this file,
-"Card A11", Handoff bullet 3) records that no multiplex fixture exists, that
-A11's isolation evidence was a manual live check, and that every criterion
-needing two profiles had to be proven on a box. Rows 1, 3, 4, 6 and 7 here need
+failure observed before #20 was `Attempt to register an already registered
+destination` on a 30s→300s backoff that never ends (`transport.py:307-311`
+path default; `transport.py:505-507` loads the identity and `:520-523`
+registers it against the process singleton).
+**Blocked by:** a two-profile test harness. A11's handoff bullet 3 records that
+no multiplex fixture exists; A11's isolation evidence was a manual live check
+recorded in its Status, and every criterion needing two profiles had to be
+proven on a box. Rows 1, 3, 4, 6 and 7 here need
 two adapters in one process, and AGENTS.md wants re-runnable evidence, so the
 harness is the first task in this card (or a card of its own, listed here).
 Both rulings landed 2026-11-19: D1 keeps the `RETICULUM_DISPLAY_NAME` gate, D2
@@ -834,29 +845,45 @@ refuses a conflicting RNS instance setting.
 1. Given two profiles on one box, neither setting a storage path, When both
    Reticulum adapters start, Then each has a distinct `gateway_identity` and
    destination hash, and both connect.
-2. Given the default profile with nothing configured, When the adapter resolves
+2. Given the platform-default home (`HERMES_HOME` unset or `~/.hermes`) with
+   nothing configured, When the adapter resolves
    its storage path, Then `Path(storage_path)` equals `Path.home() / ".hermes" /
    ".reticulum-gateway" / "storage"` and the pre-existing identity file is used,
    so the address does not change.
 3. Given two adapters resolving the same storage path in one process, When the
    second starts, Then it raises `IdentityInUse` naming both profiles and the
-   path, and the recovery layer schedules no retry.
+   path, published as a non-retryable `identity_in_use` runtime-status conflict,
+   and the recovery layer schedules no retry.
 4. Given `gateway status` after a conflict, When it is read, Then the profile is
-   listed as a configuration conflict with the remedies, not a transport error.
+   listed as a configuration conflict with the remedies and the
+   `identity_in_use` code, not a transport error.
 5. Given a profile with an explicit `RETICULUM_STORAGE_PATH`, When it starts,
    Then the explicit path wins over the per-profile default.
 6. Given two adapters in one process, When both start, Then each keeps its own
-   propagation setting from its own profile and neither disables the other's.
+   propagation setting from its own profile and neither disables nor reassigns
+   the other's.
 7. Given a second adapter whose `rns_config_path` or `require_shared_instance`
-   differs from the running instance, When it starts, Then it raises
-   `RnsInstanceConflict` naming the owning profile and both settings, no retry is
-   scheduled, and `gateway status` reports a configuration conflict.
-8. Given any start, When the Reticulum adapter comes up, Then one INFO line
-   states the instance owner and settings (`config`, `shared`, `owner`).
-9. Given a non-default profile whose previous storage path was the shared
-   default, When its gateway starts after the upgrade, Then one WARNING names
-   the old path and the new storage directory, states the copy-the-directory and
-   restart steps (ratchets included), and nothing is moved or deleted for it.
+   differs from the running instance's resolved settings, When it starts, Then
+   it raises `RnsInstanceConflict` naming the owning profile and both settings,
+   no retry is scheduled, and `gateway status` reports a configuration conflict
+   with the `rns_instance_conflict` code.
+8. Given any start, When the Reticulum adapter comes up, Then the existing single
+   `Reticulum instance:` INFO line is extended with the instance owner and
+   settings (`config`, `shared`, `owner`) — one line, not a second.
+9. Given any home whose resolved default storage path now differs from the
+   pre-A17 literal (`~/.hermes/.reticulum-gateway/storage`) and the old directory
+   holds an identity, When its gateway starts after the upgrade, Then one WARNING
+   names the old path and the new directory. If the old path is held by a live
+   adapter in this process, it names that profile (the default profile when the
+   owner label is empty) and instructs a fresh identity. If another process holds
+   the old path's `gateway_identity.lock`, it says the path is in use and
+   instructs a fresh identity. If the old literal is the platform-default home's
+   resolved path (the home at `~/.hermes` when `HERMES_HOME` is unset, not the
+   adapter's own home), it names `default` and instructs a fresh identity.
+   Otherwise it says no live owner was detected and gives both conditional
+   steps: copy the whole old directory and restart to keep the address only if
+   this home ran on the old path before the upgrade; otherwise take a fresh
+   identity. Nothing is moved or deleted either way.
 
 **Status:** open, proposed 2026-11-19, rulings landed same day. D1: keep the
 `RETICULUM_DISPLAY_NAME` enablement gate (a new mesh profile opts in with one
@@ -864,13 +891,18 @@ line). D2: refuse a conflicting RNS instance setting with `RnsInstanceConflict`
 and an INFO line naming the owner; a profile that needs its own RNS instance
 runs its own gateway process. Peer also ruled that sharing `rnsd` and the
 interfaces is fine, so the card only has to make the identities distinct.
-Ready to build once the two-profile harness exists.
+Amended 2026-12-07 after a recheck against the post-A31/A32 tree: row 9 now
+carves the migration remedy by identity ownership (R-1a) and triggers on any
+home whose resolved path moves, not only non-default profiles (R-2); citations
+and runtime mechanisms refreshed; A32 D7 settles the config-enablement gate
+question. Ready to build once the two-profile harness exists.
 
 2026-11-30, live-box evidence: with #20 merged the collision is no longer loud.
 A second profile that resolves the shared default path now re-registers the
 shared destination on reconnect and *wins* — delivery silently moves to its
-router, its empty allowlist deny-calls the first profile's owner, and its
-hourly re-announce renames the contact. Row 3's `IdentityInUse` is the guard
+router and its empty allowlist deny-calls the first profile's owner. The rename
+symptom retired with A32: an unnamed node never announces, and a named one
+announces its own name. Row 3's `IdentityInUse` is the guard
 that would have refused it. Findings:
 `docs/mesh-bridge-findings-2026-11-30-identity-hijack-shared-storage-path.md`.
 The install-time and docs half of the problem split out to Card A31; this card
@@ -881,8 +913,9 @@ Also recorded, for D1's sake: the incident profile was enabled through its
 covers *env-only* enablement only — a config-enabled home runs the adapter with
 no display name. Before A32 it announced the package default; A32 retired that,
 so it now runs silent. D1 intends a deliberate one-line opt-in; that path
-bypasses it. Whether the gate should cover config-enablement too is this card's
-ruling to make.
+bypasses it. That question is settled: A32's D7 (Card A32, this file) keeps the
+env gate and lets the silent-runtime guard cover config-enablement; no A17 row
+changes.
 
 ## Card A31: Per-profile mesh bring-up — installer prompts and operator docs
 
@@ -953,14 +986,16 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
    - directory sound, enabled, an explicit storage key, named → skip, reported as already
      set up.
 
-   **The instruction for a collision is rotate-fresh, never copy.** A17's migration steps
-   copy the old storage directory over the new path to carry an address across
-   (a17-spec.md:171-180); applied to the second home of a shared-path pair they copy the
-   shared identity and reproduce the hijack at two paths, which D3 admits the guard
-   cannot see. So a colliding home is told to take a **new** identity, announce its new
-   name, and tell peers the old address is dead, and the summary names the home that keeps
-   the shared identity: the one whose own resolved default equals the shared path,
-   normally the default home.
+   **The instruction for a collision is rotate-fresh, never copy.** A17's migration
+   warning copies the old storage directory only when no live owner holds it and
+   the old path is not the platform-default home's (A17 row 9, ownership-carved
+   2026-12-07); applied to the second home of a
+   shared-path pair the old path is the default profile's identity, so the
+   remedy is a fresh identity, and copying it would reproduce the hijack at two
+   paths, which D3 admits the guard cannot see. So a colliding home is told to take a
+   **new** identity, announce its new name, and tell peers the old address is dead,
+   and the summary names the home that keeps the shared identity: the one whose own
+   resolved default equals the shared path, normally the default home.
 
    A path that arrives through `platforms.reticulum.storage_path` in `config.yaml` is the
    same collision and cannot be fixed by writing `.env` — `extra` outranks the env reader
