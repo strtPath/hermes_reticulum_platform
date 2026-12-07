@@ -3013,7 +3013,9 @@ Three pieces:
    python interpreter, attempt that interpreter; otherwise keep today's PATH
    probe (D1). Print the chosen absolute path and version either way. (A shell
    wrapper `hermes` identifies nothing; that is a fallback to the probe, not an
-   error.)
+   error. If the implementation compares that path with a candidate, use
+   `samefile`, not string equality: the canonical path may leave the final
+   symlink unresolved.)
 3. Shim guard: inside `_extend_sys_path`'s insert branch, after the
    `in sys.path`/isdir guards (`plugins/reticulum/__init__.py:105-110`), when a
    `lib/pythonX.Y/site-packages` is added and `(X, Y) != sys.version_info[:2]`,
