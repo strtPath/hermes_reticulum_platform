@@ -76,8 +76,7 @@ Order, first hit wins:
    hand it to every later adapter in the process.
 
 For the platform-default home (`HERMES_HOME` unset or `~/.hermes`) the resolved
-path is
-exactly today's default and no address moves. For a profile at
+path is exactly today's default and no address moves. For a profile at
 `~/.hermes/profiles/<name>` the identity becomes
 `~/.hermes/profiles/<name>/.reticulum-gateway/storage`.
 
@@ -204,9 +203,10 @@ peers for no saving.
   - if the old path is held by a live adapter in this process, the warning names
     that profile — `default` when its owner label is empty — and instructs a
     fresh identity; no copy;
-  - if another process holds the old path's `gateway_identity.lock`, or the old
-    literal is the platform-default home's resolved path, the warning names that
-    owner (`default`) and instructs a fresh identity; no copy;
+  - if another process holds the old path's `gateway_identity.lock`, the warning
+    says the path is in use and instructs a fresh identity; no copy;
+  - if the old literal is the platform-default home's resolved path, the warning
+    names that owner (`default`) and instructs a fresh identity; no copy;
   - otherwise it says no live owner was detected and gives both conditional
     steps: copy the whole old directory and restart only if this home ran on the
     old path before the upgrade; otherwise take a fresh identity. Copy the whole
@@ -262,12 +262,14 @@ CI-stub mode forced with `HOME=<fresh writable empty directory>`,
    names the old path and the new directory. If the old path is held by a live
    adapter in this process, it names that profile (the default profile when the
    owner label is empty) and instructs a fresh identity. If another process holds
-   the old path's `gateway_identity.lock`, or the old literal is the
-   platform-default home's resolved path, it names that owner (`default`) and
-   instructs a fresh identity. Otherwise it says no live owner was detected and
-   gives both conditional steps: copy the whole old directory and restart to keep
-   the address only if this home ran on the old path before the upgrade;
-   otherwise take a fresh identity. Nothing is moved or deleted either way.
+   the old path's `gateway_identity.lock`, it says the path is in use and
+   instructs a fresh identity. If the old literal is the platform-default home's
+   resolved path (the home at `~/.hermes` when `HERMES_HOME` is unset, not the
+   adapter's own home), it names `default` and instructs a fresh identity.
+   Otherwise it says no live owner was detected and gives both conditional
+   steps: copy the whole old directory and restart to keep the address only if
+   this home ran on the old path before the upgrade; otherwise take a fresh
+   identity. Nothing is moved or deleted either way.
 
 ## Not in scope
 

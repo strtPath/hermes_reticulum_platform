@@ -819,8 +819,9 @@ platform-default home therefore keeps today's path and every other profile gets
 its own `gateway_identity`. A second adapter that resolves a path already held in this
 process fails once with a named `IdentityInUse` error naming both profiles and
 the remedies, instead of retrying for the life of the process; the failure is
-published as a non-retryable runtime-status conflict, and the same record
-carries the `rns_instance_conflict` code. Propagation policy stays per adapter: outbound
+published as a non-retryable `identity_in_use` runtime-status conflict; a
+conflicting RNS instance setting publishes `rns_instance_conflict` in the same
+record. Propagation policy stays per adapter: outbound
 node choice is per-router state and each profile keeps its own, and propagation
 downloads are not implemented today (spec §5), so nothing here fetches mail for
 either identity. Only the RNS instance and its interfaces are shared, by peer
@@ -875,12 +876,14 @@ refuses a conflicting RNS instance setting.
    names the old path and the new directory. If the old path is held by a live
    adapter in this process, it names that profile (the default profile when the
    owner label is empty) and instructs a fresh identity. If another process holds
-   the old path's `gateway_identity.lock`, or the old literal is the
-   platform-default home's resolved path, it names that owner (`default`) and
-   instructs a fresh identity. Otherwise it says no live owner was detected and
-   gives both conditional steps: copy the whole old directory and restart to keep
-   the address only if this home ran on the old path before the upgrade;
-   otherwise take a fresh identity. Nothing is moved or deleted either way.
+   the old path's `gateway_identity.lock`, it says the path is in use and
+   instructs a fresh identity. If the old literal is the platform-default home's
+   resolved path (the home at `~/.hermes` when `HERMES_HOME` is unset, not the
+   adapter's own home), it names `default` and instructs a fresh identity.
+   Otherwise it says no live owner was detected and gives both conditional
+   steps: copy the whole old directory and restart to keep the address only if
+   this home ran on the old path before the upgrade; otherwise take a fresh
+   identity. Nothing is moved or deleted either way.
 
 **Status:** open, proposed 2026-11-19, rulings landed same day. D1: keep the
 `RETICULUM_DISPLAY_NAME` enablement gate (a new mesh profile opts in with one
@@ -984,8 +987,9 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
      set up.
 
    **The instruction for a collision is rotate-fresh, never copy.** A17's migration
-   warning copies the old storage directory only when no live owner holds it
-   (A17 row 9, ownership-carved 2026-12-07); applied to the second home of a
+   warning copies the old storage directory only when no live owner holds it and
+   the old path is not the platform-default home's (A17 row 9, ownership-carved
+   2026-12-07); applied to the second home of a
    shared-path pair the old path is the default profile's identity, so the
    remedy is a fresh identity, and copying it would reproduce the hijack at two
    paths, which D3 admits the guard cannot see. So a colliding home is told to take a
