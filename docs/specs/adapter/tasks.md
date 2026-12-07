@@ -2994,7 +2994,8 @@ Three pieces:
 1. `--python VALUE` plus an env override (`HERMES_RETICULUM_PYTHON`). A value
    containing `/` is a path (must exist and be executable); otherwise it is a
    command name resolved with `command -v`. Resolve both to an absolute path
-   (`realpath`), run `--version`, require >= 3.11, and pass that path to
+   (the `cd` + `pwd -P` pattern A34 already uses, not a bare `realpath`), run
+   `--version`, require >= 3.11, and pass that path to
    `python -m venv`. Precedence: `--python` > `HERMES_RETICULUM_PYTHON` > host
    attempt > PATH probe. Validate on the install path immediately before the
    relative-`--venv` anchor creates its parent, so a bad value writes nothing;
