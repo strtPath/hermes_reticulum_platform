@@ -51,6 +51,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | in review 2026-12-03 (PR #34); ruled D1-D3; real-base 562/2/3, CI-stub 560/4/3 |
 | A34 | `install.sh --venv venv` writes a relative venv root into `plugins/reticulum/venv_path.txt` (the src line is absolute), and the shim puts both on `sys.path` unresolved; the gateway's CWD (systemd `WorkingDirectory` = HERMES_HOME when it exists, else the gateway install root) loses the venv's RNS/LXMF, and the adapter either fails its import (a WARNING) or runs on the wrong deps. `--check` validates the same line against its own CWD, so a dead install can print `✓ No drift` | - | relative `--venv` resolves against the invocation CWD before the marker is written, including a not-yet-created venv; `--check` flags a relative marker root as drift; help text stops calling `./venv` the default; temp-venv tests and a frozen-base red arm | review 5/5 2026-12-06 (PR #38) |
 | A35 | A deleted profile's leftover home (`profiles/<name>` plus the `profiles/.deleted/<name>` tombstone) is reported and installed as if it were live: `--check` prints `[enabled]` + `✓ No drift`, the sweep calls it `already set up` or offers it, a single-home install writes into it — while Hermes itself prints `delete incomplete` and refuses to serve it | A34 | tombstoned named-profile homes are classified and named by the installer: `--check` (root and home-as-root) exits nonzero when enabled, the sweep reports `deleted profile (not offered)` in both arms, both explicit write paths refuse; README/QUICKSTART gain `hermes profile create` and the finish-delete/rename recovery | review 5/5 2026-12-06 (PR #38) |
+| A36 | A34's seven rows stay green against an anchor moved ahead of the named-home refusal and against one stripped of its `INSTALL_MODE=venv` guard (both wrong variants 7/7), and `install.sh:1235` still calls `./venv` the default after A34 fixed the help line | A34 (PR #39); A35 for the shared test file | the refused-install and `--global` rows each go red under their mutant, and no `./venv` default remains in `install.sh` | open, proposed 2026-12-06 |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -2857,6 +2858,75 @@ otherwise; D2 refuse an explicit install; D3 no remove/recreate offer.
    evidence in the PR body.
 
 **Status:** review 5/5 2026-12-06 (PR #38); ready to build; blocked by A34.
+
+## Card A36: A34's guard rows are not pinned, and one license comment still calls `./venv` the default
+
+**Build:** PR #39 (Card A34) added seven tests to `tests/test_install_sh.py` (21 test
+functions at `acddf8d`, 14 at `488e730`). The round-1 senior verdict
+(`pr39-seniordev-verdict.txt`, GO 4/5) left two non-blocking findings this card closes:
+
+- N3: all seven A34 rows stay green against two variants of the anchor that break the
+  card's placement rule — the anchor block moved ahead of the named-home refusal
+  (`install.sh:340-349` at `acddf8d`), and the block with its `INSTALL_MODE == "venv"`
+  condition dropped (`:386`). Each wrong variant still passes `pytest -k a34` 7/7.
+- N4: `install.sh:1235` (at `acddf8d`; `:1212` at `488e730`) still says "on every path
+  (default ./venv, ...)" after A34 fixed the help line to `$SCRIPT_DIR/venv`.
+
+Add two rows to the A34 section of `tests/test_install_sh.py`. Both are guards: green at
+`acddf8d` and green at `488e730` because neither anchor exists at the base, so the red
+evidence is a mutant, not a base-tree run. `scripts/red-check.sh` reverts only `src/` and
+reports `NOT APPLICABLE` for this diff (A34 build step 5's reason); use a scratch copy of
+the A34 head tree and apply one mutant per run.
+
+1. **Refused install.** A temp cwd, a named home that does not exist, and
+   `bash install.sh --no-service --hermes-home <tmp>/absent --venv rel/sub/venv`: the run
+   exits nonzero at the named-home refusal (`:346` at `acddf8d`) and `<tmp>/rel` does not
+   exist. Mutant A moves the anchor block to `:312`, before the home-resolution block
+   (`_normalize_home`, `:321`), creates `<tmp>/rel/sub` before the refusal, and turns this
+   row red.
+2. **Global mode.** A temp cwd, a stubbed `pip` on PATH (row 12's helper,
+   `tests/test_install_sh.py:710` at `acddf8d`), and
+   `bash install.sh --no-service --venv rel/venv --global`: exit 0, no `rel/` directory,
+   `plugins/reticulum/venv_path.txt` is exactly the checkout's `src`, and the stub log
+   carries `--break-system-packages`. The flag order is part of the row: `--global` last
+   makes `INSTALL_MODE=global`; with `--venv` last the run is a venv install and the
+   anchor correctly runs. Mutant B drops the mode condition from `:386`, creates `rel/`,
+   and turns this row red.
+3. **Comment.** At `install.sh:1235` change `default ./venv` to `default $SCRIPT_DIR/venv`;
+   the sentence's claim ("before the install step, on every path") stays. A static read,
+   no red.
+
+Do not touch the anchor, the check arm, the help text or the seven A34 rows: the shipped
+script is correct on every row and every variant the verdict probed (N3). N1 (an
+`--enable-mesh` skip/collision run can leave the resolved parent behind) is a behaviour
+question for the operator, not this card; N2 (`--venv .` / `..` spellings), N5 (CHANGELOG
+wording) and N6 (whitespace) stay with the verdict, unaddressed.
+
+**Spec basis:** Card A34 (PR #39) and its round-1 senior verdict N3/N4; A24 (suite
+honesty, red-first); A21's test preamble (temp HOME and `--venv <tmp>` for every installer
+run, never the checkout's `venv/`).
+
+**Blocked by:** Card A34 (PR #39). A35 also edits `tests/test_install_sh.py`; whichever of
+A35/A36 builds second rebases — this change appends, so the conflict is textual.
+
+**Acceptance:**
+
+1. Given a temp cwd and an absent named home, When
+   `bash install.sh --no-service --hermes-home <tmp>/absent --venv rel/sub/venv` runs,
+   Then it exits nonzero, prints the named-home refusal naming `<tmp>/absent`, and
+   `<tmp>/rel` does not exist. Green at `acddf8d`; red against mutant A.
+2. Given a temp HOME, a stubbed `pip` on PATH and a temp cwd, When
+   `bash install.sh --no-service --venv rel/venv --global` runs, Then exit 0, no `rel/`
+   directory, the marker's only line is the checkout `src`, and the stub log records
+   `--break-system-packages`. Green at `acddf8d`; red against mutant B.
+3. `install.sh:1235` (at `acddf8d`) reads `$SCRIPT_DIR/venv`, and
+   `grep -n 'default ./venv' install.sh` returns nothing.
+4. The existing 21 `tests/test_install_sh.py` functions still pass; the file collects 23;
+   the suite is green in both A24 row-2 modes, with the two new rows included in each.
+5. `scripts/security-sweep.py --untracked` is clean; no `src/` change; each mutant exists
+   only in a scratch tree and the PR body carries the mutant's failing row.
+
+**Status:** open, proposed 2026-12-06; build not started.
 
 ## Branch and PR workflow
 
