@@ -2978,7 +2978,8 @@ rather than its A34 line number.
 
 **Build:** `install.sh:399-412` takes the first of `python3.13`, `python3.12`,
 `python3.11`, `python3` on PATH that reports >= 3.11. There is no `--python`
-option (`--help` at `install.sh:130-131`) and no check that the chosen venv's
+option (`--help` at `install.sh:129-141`; the usage header at `:5-26`) and no
+check that the chosen venv's
 minor matches the interpreter that will host the gateway. The shim then adds
 every `lib/python*/site-packages` under each marker root to `sys.path`
 (`plugins/reticulum/__init__.py:69-77`), so a 3.11 venv read by a 3.14 gateway
@@ -2992,25 +2993,35 @@ follows all profiles.
 Three pieces:
 
 1. `--python VALUE` plus an env override (`HERMES_RETICULUM_PYTHON`). A value
-   containing `/` is a path (must exist and be executable); otherwise it is a
-   command name resolved with `command -v`. Resolve both to an absolute path
-   (the `cd` + `pwd -P` pattern A34 already uses, not a bare `realpath`), run
-   `--version`, require >= 3.11, and pass that path to
-   `python -m venv`. Precedence: `--python` > `HERMES_RETICULUM_PYTHON` > host
-   attempt > PATH probe. Validate on the install path immediately before the
-   relative-`--venv` anchor creates its parent, so a bad value writes nothing;
-   a missing value, a < 3.11 interpreter, or an unreadable version exits 1
-   naming the value and what it resolved to. `--python` with `--global` is
-   refused (no venv exists to build). The chosen absolute path and version are
-   printed; `--help` lists the option and the path-or-name rule.
-2. Default selection: attempt the interpreter that will host the gateway when it
-   can be identified (the `hermes` entry point's shebang or the gateway venv's
-   interpreter); when it cannot, keep today's PATH probe (D1). Print the chosen
-   absolute path and version either way.
-3. Shim guard: when `_extend_sys_path` adds a `lib/pythonX.Y/site-packages` and
-   `(X, Y) != sys.version_info[:2]`, log one WARNING naming the marker, both
-   minors, and the remedy (`re-run install.sh --python <gateway interpreter>`),
-   once per process, and continue. No refusal: Hermes startup must never break.
+   containing `/` is a path; otherwise it is a command name resolved with
+   `command -v`. In both cases the resolved result must be a regular executable
+   file (`-f` and `-x`) whose path contains `/`; canonicalize it with the `cd`
+   + `pwd -P` pattern A34 uses (the final symlink component may stay
+   unresolved). Run `--version`, parse one `(major, minor)` pair with a
+   `python(\d+)\.(\d+)` pattern, and require >= 3.11 (a 4.0 passes). Precedence:
+   `--python` > `HERMES_RETICULUM_PYTHON` > host attempt > PATH probe; repeated
+   `--python` is last-wins; an empty env value is unset. Validate on the install
+   path immediately before the relative-`--venv` anchor creates its parent, so
+   a bad value writes nothing; a missing option value, an unreadable version, a
+   < 3.11 interpreter, or a non-executable resolution exits 1 naming the option,
+   the value when present, and what it resolved to. `--python` with `--global`
+   is refused (no venv exists to build) and the env override is ignored in
+   global mode; `--check` ignores `--python` as it ignores `--venv`. The chosen
+   absolute path and version are printed; `--help` lists the option in both the
+   usage header and the option block.
+2. Default selection: when `hermes` resolves to a file whose `#!` line names a
+   python interpreter, attempt that interpreter; otherwise keep today's PATH
+   probe (D1). Print the chosen absolute path and version either way. (A shell
+   wrapper `hermes` identifies nothing; that is a fallback to the probe, not an
+   error.)
+3. Shim guard: inside `_extend_sys_path`'s insert branch, after the
+   `in sys.path`/isdir guards (`plugins/reticulum/__init__.py:105-110`), when a
+   `lib/pythonX.Y/site-packages` is added and `(X, Y) != sys.version_info[:2]`,
+   log one mismatch WARNING per process naming the marker, both minors, and the
+   remedy (`re-run install.sh --python <gateway interpreter>`), then continue.
+   Parse `python(\d+)\.(\d+)` (the free-threaded `python3.13t` layout yields
+   3.13; an unparsable name is skipped silently). No refusal: Hermes startup
+   must never break.
 
 Not in scope: rebuilding an existing venv automatically, changing A21/A34 path
 handling, or touching the rns/lxmf pins.
@@ -3027,25 +3038,30 @@ red-first). The shim's degrade-to-no-op contract is its own docstring
 1. Given `--python <an absolute path>` and a temp cwd, When
    `install.sh --venv <tmp>/venv --no-service --python <path>` runs, Then the
    venv's `bin/python -V` reports that interpreter's major.minor, the marker is
-   written exactly as today, and `--help` lists the option with the
-   path-or-name rule. Green at head; red at the base script (unknown option).
-2. Given `--python` naming a missing path, a bare command that is not on PATH,
-   a stub interpreter that reports 3.10, and `--python` combined with
-   `--global`, When the installer runs, Then each exits 1 before creating the
-   venv, the relative-`--venv` parent, or a marker, and the message names the
-   value and the path/version it resolved.
+   written exactly as today, and `--help` lists the option in the usage header
+   and the option block. Repeat with `--python <bare name>` (a stub on PATH) and
+   with a path containing spaces: the resolved absolute path is printed and
+   used. Green at head; red at the base script (unknown option).
+2. Given `--python` with no value, a missing path, a bare command not on PATH, a
+   mode-0644 stub, a stub reporting 3.10, and `--python` with `--global`, When
+   the installer runs with `--venv <tmp>/nested/deep/venv`, Then each exits 1
+   with a message that is not "Unknown option: --python", before creating the
+   venv, `<tmp>/nested`, or a marker; the message names the option, the value
+   when present, and what it resolved.
 3. Given no `--python`, When the installer selects an interpreter, Then it
-   prints the chosen absolute path and version; a `python3.13` stub that reports
-   3.9 earlier on PATH is skipped; when the gateway host is identifiable it is
-   attempted first, and failure to identify it falls back to the probe.
+   prints the chosen absolute path and version; a `python3.13` stub reporting
+   3.9 earlier on PATH is skipped; a fake `hermes` first on PATH with a 3.14
+   shebang is attempted; a shell-wrapper `hermes` falls back to the probe.
 4. Given a marker whose root has a fake `lib/pythonX.Y/site-packages` one minor
    away from the running interpreter, When a subprocess imports the shim, Then
-   exactly one WARNING names the marker, both minors, and the remedy, and
-   registration still degrades cleanly; a matching-minor root logs no such
-   warning.
+   exactly one mismatch WARNING (matched by text, not by the total WARNING
+   count) names the marker, both minors, and the remedy; registration still
+   degrades cleanly; a matching-minor root logs none. Run the probe with `-B`
+   and leave no `__pycache__` under the copied plugin.
 5. Existing install tests and the suite are green in both A24 row-2 modes; a
-   run with no `--python` and a matching interpreter behaves byte-identically
-   to today.
+   run with no `--python` and a matching interpreter leaves the venv tree and
+   marker byte-identical to today; the only stdout difference is the
+   interpreter token (absolute path in place of the bare command name).
 
 Red-first: `scripts/red-check.sh` reverts only `src/`; both changed files live
 outside it (`install.sh`, `plugins/reticulum/__init__.py`), so it reports NOT
