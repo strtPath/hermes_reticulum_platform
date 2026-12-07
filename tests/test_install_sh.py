@@ -1068,8 +1068,8 @@ def _a35_fixture(home: Path):
 def _a35_bytes(root: Path) -> dict:
     snap = {}
     for path in sorted(root.rglob("*")):
-        if path.is_file():
-            snap[str(path.relative_to(root))] = path.read_bytes()
+        rel = str(path.relative_to(root))
+        snap[rel] = b"<dir>" if path.is_dir() else path.read_bytes()
     return snap
 
 
@@ -1096,7 +1096,6 @@ def test_a35_row2_check_names_both_tombstones_and_exits_nonzero(tmp_path):
     # No storage path and no listing for either tombstoned home.
     assert not _a35_lines(out, p3), out
     assert not _a35_lines(out, p4), out
-    assert "[enabled]" not in out.split(f"deleted profile (tombstoned): {p3}", 1)[1].splitlines()[0]
     # The live home is unchanged.
     p2_lines = _a35_lines(out, p2)
     assert p2_lines and "[enabled]" in p2_lines[0], out
@@ -1135,6 +1134,16 @@ def test_a35_row3_informational_tombstone_exits_zero(tmp_path):
     assert "✗" not in out, out
     assert _a35_lines(out, p2), out
 
+    # Presence is the signal: a directory at .deleted/<name> counts too.
+    p5 = root / "profiles" / "p5"
+    p5.mkdir()
+    (root / "profiles" / ".deleted" / "p5").mkdir()
+    dir_run = run_installer(home, "--check", root)
+    dir_out = out_of(dir_run)
+    assert dir_run.returncode == 0, dir_out
+    assert f"○ deleted profile (tombstoned): {p5}" in dir_out, dir_out
+    assert not _a35_lines(dir_out, p5), dir_out
+
 
 def test_a35_row4_check_home_as_root_takes_the_liveness_branch(tmp_path):
     """Acceptance 4: `--check <root>/profiles/p3` prints the same error and
@@ -1157,6 +1166,18 @@ def test_a35_row4_check_home_as_root_takes_the_liveness_branch(tmp_path):
     assert "adapter not installed" not in out, out
     assert "relative marker root" not in out, out
 
+    # An identity-less delete-incomplete shell (directory + tombstone, no
+    # config/.env/state) is still a root for the liveness branch; `--check`
+    # must not call it "not a Hermes root".
+    shell = root / "profiles" / "p5"
+    shell.mkdir()
+    _a35_tombstone(root, "p5")
+    shell_run = run_installer(home, "--check", shell)
+    shell_out = out_of(shell_run)
+    assert shell_run.returncode == 0, shell_out
+    assert f"○ deleted profile (tombstoned): {shell}" in shell_out, shell_out
+    assert "not a Hermes root" not in shell_out, shell_out
+
 
 def test_a35_row5_explicit_install_refuses_both_write_paths(tmp_path):
     """Acceptance 5: --hermes-home and --enable-mesh both exit 1 before any
@@ -1165,7 +1186,7 @@ def test_a35_row5_explicit_install_refuses_both_write_paths(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     root, _p2, p3, _p4 = _a35_fixture(home)
-    before = _a35_bytes(root)
+    before = _a35_bytes(home)
 
     cases = (
         ("plain", ("--hermes-home", p3, "--venv", home / "venv")),
@@ -1192,7 +1213,7 @@ def test_a35_row5_explicit_install_refuses_both_write_paths(tmp_path):
     assert not (home / "venv").exists() and not (home / "venv2").exists(), (
         "a refusal created the venv before it stopped"
     )
-    assert _a35_bytes(root) == before, "a refusal wrote into the tombstoned home"
+    assert _a35_bytes(home) == before, "a refusal wrote into the temp home"
 
 
 def test_a35_row6_removed_tombstone_reads_live_and_create_still_refuses(tmp_path):

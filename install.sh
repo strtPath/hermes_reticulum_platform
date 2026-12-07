@@ -53,20 +53,22 @@ _is_hermes_root() {
     [[ "$root" == "${HOME}/.hermes" || "$(basename "$root")" == ".hermes" ]] && return 0
     [[ -f "$root/config.yaml" || -f "$root/.env" || -f "$root/state.db" ]] && return 0
     [[ -d "$root/profiles/.deleted" ]] && return 0
+    _tombstoned_home "$root" && return 0
     return 1
 }
 
 # Mirror of Hermes' profile liveness (hermes_constants.py:400-405, :446-451):
 # a named home is tombstoned when its parent directory is named `profiles`
-# and `<parent>/.deleted/<basename>` exists as a file. Hermes records the
-# delete's state in that file (hermes_constants.py:454-467); the bytes are
-# its bookkeeping and are not parsed here. A tombstoned home is dead: the
-# gateway never serves it, whatever its config listing says.
+# and `<parent>/.deleted/<basename>` exists (Hermes tests presence, file or
+# directory). Hermes records the delete's state in that file
+# (hermes_constants.py:454-467); the bytes are its bookkeeping and are not
+# parsed here. A tombstoned home is dead: the gateway never serves it,
+# whatever its config listing says.
 _tombstoned_home() {
     local home="${1%/}" parent
     parent="$(dirname "$home")"
     [[ "$(basename "$parent")" == "profiles" ]] || return 1
-    [[ -f "$parent/.deleted/$(basename "$home")" ]]
+    [[ -e "$parent/.deleted/$(basename "$home")" ]]
 }
 
 # Parse args
@@ -372,7 +374,7 @@ fi
 # both stop before any write (D3: no remove/recreate offer).
 if _tombstoned_home "$HERMES_HOME_TARGET"; then
     TOMBSTONE_NAME="$(basename "$HERMES_HOME_TARGET")"
-    echo "✗ Refusing --hermes-home: \"$HERMES_HOME_TARGET\" is a deleted profile (tombstoned): Hermes will not serve it. finish it with 'hermes profile delete $TOMBSTONE_NAME', or keep it with 'hermes profile rename $TOMBSTONE_NAME <new-name>'."
+    echo "✗ Refusing: Hermes home \"$HERMES_HOME_TARGET\" is a deleted profile (tombstoned): Hermes will not serve it. finish it with 'hermes profile delete $TOMBSTONE_NAME', or keep it with 'hermes profile rename $TOMBSTONE_NAME <new-name>'."
     exit 1
 fi
 if [[ "$HERMES_HOME_TARGET" != "$HERMES_HOME_DEFAULT" ]]; then
@@ -521,13 +523,14 @@ def _tombstoned(home):
     """Hermes' liveness tombstone (hermes_constants.py:400-405, :446-451).
 
     A named home is dead when its parent is `profiles` and the sibling
-    `.deleted/<name>` exists as a file. The record's bytes are Hermes'
-    bookkeeping (hermes_constants.py:454-467); presence is the whole fact.
+    `.deleted/<name>` exists (Hermes tests presence, file or directory).
+    The record's bytes are Hermes' bookkeeping (hermes_constants.py:454-467);
+    presence is the whole fact.
     """
     parent = os.path.dirname(home)
     return (
         os.path.basename(parent) == "profiles"
-        and os.path.isfile(os.path.join(parent, ".deleted", os.path.basename(home)))
+        and os.path.exists(os.path.join(parent, ".deleted", os.path.basename(home)))
     )
 
 
@@ -539,8 +542,8 @@ paths = {home: resolve_storage_path(home) for home in homes}
 # the root being swept or the target's neighbor set. It is resolved here but
 # never printed as a row: it is the identity every other home is checked
 # against, not a home this run may offer or write.
-group_paths = dict(paths)
-if default_home and default_home not in group_paths:
+group_paths = {home: path for home, path in paths.items() if not _tombstoned(home)}
+if default_home and default_home not in group_paths and not _tombstoned(default_home):
     group_paths[default_home] = resolve_storage_path(default_home)
 groups = {}
 for home, path in group_paths.items():
@@ -549,18 +552,25 @@ for home, path in group_paths.items():
 for home in homes:
     cfg = configs[home]
     path = paths[home]
-    group = groups[path]
-    keeper = ""
-    if len(group) > 1:
-        for other in group:
-            if default_storage_path(other) == path:
-                keeper = other
-                break
-        if not keeper and default_home in group:
-            keeper = default_home
-        if not keeper:
-            keeper = group[0]
-    collides = "yes" if len(group) > 1 and home != keeper else "no"
+    if _tombstoned(home):
+        # A35: a dead home does not vote in the storage-path graph; otherwise
+        # it could demote a live sibling to `identity collision` and hand it
+        # the dead home's remediation. It is never offered or written.
+        keeper = ""
+        collides = "no"
+    else:
+        group = groups.get(path, [home])
+        keeper = ""
+        if len(group) > 1:
+            for other in group:
+                if default_storage_path(other) == path:
+                    keeper = other
+                    break
+            if not keeper and default_home in group:
+                keeper = default_home
+            if not keeper:
+                keeper = group[0]
+        collides = "yes" if len(group) > 1 and home != keeper else "no"
     state = _listing(cfg)
     marker = os.path.join(home, "plugins", "reticulum", "venv_path.txt")
     reason = ""
