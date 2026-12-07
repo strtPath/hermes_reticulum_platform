@@ -3002,7 +3002,7 @@ Three pieces:
    a missing value, a < 3.11 interpreter, or an unreadable version exits 1
    naming the value and what it resolved to. `--python` with `--global` is
    refused (no venv exists to build). The chosen absolute path and version are
-   printed.
+   printed; `--help` lists the option and the path-or-name rule.
 2. Default selection: attempt the interpreter that will host the gateway when it
    can be identified (the `hermes` entry point's shebang or the gateway venv's
    interpreter); when it cannot, keep today's PATH probe (D1). Print the chosen
@@ -3026,9 +3026,9 @@ red-first). The shim's degrade-to-no-op contract is its own docstring
 
 1. Given `--python <an absolute path>` and a temp cwd, When
    `install.sh --venv <tmp>/venv --no-service --python <path>` runs, Then the
-   venv's `bin/python -V` reports that interpreter's major.minor and the marker
-   is written exactly as today. Green at head; red at the base script (unknown
-   option).
+   venv's `bin/python -V` reports that interpreter's major.minor, the marker is
+   written exactly as today, and `--help` lists the option with the
+   path-or-name rule. Green at head; red at the base script (unknown option).
 2. Given `--python` naming a missing path, a bare command that is not on PATH,
    a stub interpreter that reports 3.10, and `--python` combined with
    `--global`, When the installer runs, Then each exits 1 before creating the
