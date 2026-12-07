@@ -4,7 +4,7 @@ This file starts as Card A21's 13 rows; the final section adds Card A34's
 relative-``--venv`` rows and their help/CHANGELOG/read-only guards.
 
 Per the acceptance preamble: every installer run goes against a temp ``HOME``
-and passes ``--venv <tmp>/venv --no-service``. Exactly two exceptions, each
+and passes ``--venv <tmp>/venv --no-service``. Exactly three exceptions, each
 stated in its own test:
 
 - row 10 passes ``--service`` (plus a stubbed ``systemctl`` on PATH, because
@@ -12,7 +12,12 @@ stated in its own test:
   since A30 retired the bridge's unit the stub is asserted *never* invoked)
   and still passes ``--venv <tmp>/venv``;
 - row 12 runs ``--global`` with NO ``--venv`` flag and a stubbed ``pip`` on
-  PATH (``--venv`` would set INSTALL_MODE=venv and test the wrong mode).
+  PATH (``--venv`` would set INSTALL_MODE=venv and test the wrong mode);
+- A34's global-mode guard (A36) passes both ``--venv rel/venv`` and
+  ``--global``, with ``--global`` last: the flag order is the mode under
+  test (``--venv`` last would be a venv install and the anchor would
+  correctly run), and the ``pip`` stub keeps the install off the operator's
+  site-packages.
 
 Anything about the default checkout venv (``${SCRIPT_DIR}/venv``) is a static
 read of the script text, never an execution: that venv is a live gateway's
@@ -965,3 +970,50 @@ def test_a34_check_does_not_create_a_relative_venv_parent(tmp_path_factory):
     proc = run_installer(base, "--check", root, "--venv", "nested/nope", cwd=box)
     assert proc.returncode == 0, out_of(proc)
     assert not (box / "nested").exists(), "a check created a venv parent"
+
+
+def test_a34_guard_refused_install_leaves_no_relative_venv_parent(tmp_path_factory):
+    """A36 row 1: an absent named home is refused before the relative
+    ``--venv`` parent is created — the anchor sits after the refusals."""
+    base = tmp_path_factory.mktemp("a34-refused")
+    box = base / "box"
+    box.mkdir()
+    home = base / "home"
+    home.mkdir()
+    absent = base / "absent"
+    proc = run_installer(
+        home, "--no-service", "--hermes-home", absent, "--venv", "rel/sub/venv", cwd=box
+    )
+    out = out_of(proc)
+    assert proc.returncode != 0, out
+    assert f'✗ Refusing: Hermes home "{absent}" does not exist' in out, out
+    assert not (box / "rel").exists(), "the anchor created a parent before the refusal"
+
+
+def test_a34_guard_global_mode_leaves_no_relative_venv_parent(tmp_path_factory):
+    """A36 row 2: ``--venv rel/venv --global`` (``--global`` last, so
+    INSTALL_MODE=global) creates no parent for a path the marker never
+    carries; the marker's only line is the checkout ``src``."""
+    home = tmp_path_factory.mktemp("a34-global-home")
+    stubs = home / "stubs"
+    log = home / "pip.log"
+    _make_stub(stubs, "pip", log)
+    base = tmp_path_factory.mktemp("a34-global")
+    box = base / "box"
+    box.mkdir()
+    proc = run_installer(
+        home,
+        "--no-service",
+        "--venv",
+        "rel/venv",
+        "--global",
+        path_prefix=(stubs,),
+        cwd=box,
+    )
+    assert proc.returncode == 0, out_of(proc)
+    assert not (box / "rel").exists(), "global mode created a --venv parent"
+    marker = home / ".hermes" / "plugins" / "reticulum" / "venv_path.txt"
+    lines = marker.read_text(encoding="utf-8").splitlines()
+    assert lines == [str(SRC_DIR)], lines
+    calls = _stub_log(log)
+    assert any("--break-system-packages" in c for c in calls), calls

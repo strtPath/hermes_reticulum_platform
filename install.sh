@@ -1232,7 +1232,7 @@ _print_block_lines() {
 # This package depends on rns and lxmf, both under the Reticulum License
 # (MIT-shaped, with two extra field-of-use conditions), copyright 2016-2026
 # Mark Qvist. Neither is MIT. pip prints nothing license-shaped, so the terms
-# are shown here, before the install step, on every path (default ./venv,
+# are shown here, before the install step, on every path (default $SCRIPT_DIR/venv,
 # --venv PATH, and --global).
 echo ""
 echo "── Third-party notice: RNS and LXMF ──"
