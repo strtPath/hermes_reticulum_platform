@@ -52,6 +52,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A34 | `install.sh --venv venv` writes a relative venv root into `plugins/reticulum/venv_path.txt` (the src line is absolute), and the shim puts both on `sys.path` unresolved; the gateway's CWD (systemd `WorkingDirectory` = HERMES_HOME when it exists, else the gateway install root) loses the venv's RNS/LXMF, and the adapter either fails its import (a WARNING) or runs on the wrong deps. `--check` validates the same line against its own CWD, so a dead install can print `✓ No drift` | - | relative `--venv` resolves against the invocation CWD before the marker is written, including a not-yet-created venv; `--check` flags a relative marker root as drift; help text stops calling `./venv` the default; temp-venv tests and a frozen-base red arm | merged 2026-12-06 (PR #39, squash `c796312`): built on `step/A34-relative-venv-marker` off `dev@488e730`; seven new tests; real-base 571/2/3, CI-stub 569/4/3; GO 4/5 at `acddf8d` (N1-N6 non-blocking; N3/N4 carded as A36, N1 reserved as A37) |
 | A35 | A deleted profile's leftover home (`profiles/<name>` plus the `profiles/.deleted/<name>` tombstone) is reported and installed as if it were live: `--check` prints `[enabled]` + `✓ No drift`, the sweep calls it `already set up` or offers it, a single-home install writes into it — while Hermes itself prints `delete incomplete` and refuses to serve it | A34 | tombstoned named-profile homes are classified and named by the installer: `--check` (root and home-as-root) exits nonzero when enabled, the sweep reports `deleted profile (not offered)` in both arms, both explicit write paths refuse; README/QUICKSTART gain `hermes profile create` and the finish-delete/rename recovery | merged 2026-12-07 (PR #43, squash `b166ce3`): built on `step/A35-tombstoned-profile-homes` off `dev@ecf6412`, rebased onto A36; eight new tests; real-base 579/2/3, CI-stub 577/4/3; review GO 4/5 round 1, all six items closed in round 2 |
 | A36 | A34's seven rows stay green against an anchor moved ahead of the named-home refusal and against one stripped of its `INSTALL_MODE=venv` guard (both wrong variants 7/7), and `install.sh:1235` still calls `./venv` the default after A34 fixed the help line | A34 (PR #39); A35 shares `tests/test_install_sh.py` and `install.sh` (rebase, not a block) | the refused-install and `--global` rows each go red under their mutant, and no `./venv` default remains in `install.sh` | merged 2026-12-07 (PR #42, squash `234f66e`): built on `step/A36-a34-test-guards` off `dev@ecf6412`; two guard rows + license comment; review GO 4/5 (five non-blocking nits carried) |
+| A38 | `install.sh` picks the venv interpreter by PATH order (`install.sh:399-412`), with no `--python` and no check against the interpreter that will host the gateway; the shim then adds every `lib/python*/site-packages` (`plugins/reticulum/__init__.py:69-77`), so a 3.11 venv inside a 3.14 gateway mixes ABI trees and the platform silently fails to register | - | `--python` builds on the named interpreter, a missing/old one fails before writing, the chosen interpreter is reported, and the shim warns once when its marker's site-packages minor differs from the running gateway | open, proposed 2026-12-07 (issue #11; D1-D3 open) |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -2972,6 +2973,80 @@ rather than its A34 line number.
    only in a scratch tree and the PR body carries the mutant's failing row.
 
 **Status:** merged 2026-12-07 (PR #42, squash `234f66e`): built on `step/A36-a34-test-guards` off `dev@ecf6412`; two guard rows and the license comment; review GO 4/5 (five non-blocking nits carried).
+
+## Card A38: `install.sh` picks the venv interpreter by PATH order, with no `--python` and no mismatch guard
+
+**Build:** `install.sh:399-412` takes the first of `python3.13`, `python3.12`,
+`python3.11`, `python3` on PATH that reports >= 3.11. There is no `--python`
+option (`--help` at `install.sh:130-131`) and no check that the chosen venv's
+minor matches the interpreter that will host the gateway. The shim then adds
+every `lib/python*/site-packages` under each marker root to `sys.path`
+(`plugins/reticulum/__init__.py:69-77`), so a 3.11 venv read by a 3.14 gateway
+mixes trees; pure-Python imports work, ABI-tagged extensions (`_yaml`,
+`_cffi_backend`) do not, and the registration import degrades to the no-op
+shim (`:123-127`) — the gateway looks like the platform was never enabled.
+Observed live 2026-11-27 (issue #11); A21 and A34 fixed path handling since,
+not interpreter choice. One checkout venv serves every home, so one bad pick
+follows all profiles.
+
+Three pieces:
+
+1. `--python PATH` (or a bare command resolved on PATH, D2) and an env override
+   (`HERMES_RETICULUM_PYTHON`), validated >= 3.11, passed to `python -m venv`. A
+   missing path, a < 3.11 interpreter, or an unreadable version exits 1 before
+   any write, naming the value and what it reported.
+2. Default selection: prefer the interpreter that will host the gateway when it
+   can be identified (the `hermes` entry point's shebang or the gateway venv's
+   interpreter), else keep today's PATH probe (D1), and print the chosen path
+   and version either way.
+3. Shim guard: when `_extend_sys_path` adds a `lib/pythonX.Y/site-packages`, and
+   `(X, Y) != sys.version_info[:2]`, log one WARNING naming both minors and the
+   marker file, and continue. No refusal: Hermes startup must never break on it.
+
+Not in scope: rebuilding an existing venv automatically, changing A21/A34 path
+handling, or touching the rns/lxmf pins.
+
+**Spec basis:** issue #11; A21 (`--hermes-home`, `--check`, shared checkout
+venv), A34 (relative `--venv` anchoring), A19 (pins), A24 (suite honesty and
+red-first). The shim's degrade-to-no-op contract is its own docstring
+(`plugins/reticulum/__init__.py:27-33`).
+
+**Blocked by:** none. A17 is independent.
+
+**Acceptance:**
+
+1. Given `--python <the test runner's interpreter>` and a temp cwd, When
+   `install.sh --venv <tmp>/venv --no-service --python <path>` runs, Then the
+   venv's `bin/python -V` reports that interpreter's major.minor and the marker
+   is written exactly as today. Green at head; red at the base script (unknown
+   option).
+2. Given `--python` naming a missing path, and separately a stub interpreter
+   that reports 3.10, When the installer runs, Then each exits 1 before creating
+   the venv or writing a marker, and the message names the value and the
+   version/path it resolved.
+3. Given no `--python`, When the installer selects an interpreter, Then it
+   prints the chosen path (or command) and version; a `python3.13` stub that
+   reports 3.9 earlier on PATH is skipped. The host-preference branch is tested
+   only if D1 rules for it.
+4. Given a marker whose root has a fake `lib/pythonX.Y/site-packages` one minor
+   away from the running interpreter, When a subprocess imports the shim, Then
+   exactly one WARNING names both minors and the marker, and registration still
+   degrades cleanly; a matching-minor root logs no such warning.
+5. Existing install tests and the suite are green in both A24 row-2 modes; a
+   run with no `--python` and a matching interpreter behaves byte-identically
+   to today.
+
+Red-first: `scripts/red-check.sh` reverts only `src/`; both changed files live
+outside it (`install.sh`, `plugins/reticulum/__init__.py`), so it reports NOT
+APPLICABLE. Use a full tree at head with those two files restored from the base
+commit: rows 1-4 red, row 5 green.
+
+**Status:** open, proposed 2026-12-07 (issue #11; D1-D3 open). D1: default
+selection when the gateway host cannot be identified — keep the PATH probe
+(recommended) or refuse. D2: `--python` takes a path only, or a path or bare
+command name (recommended). D3: the mismatch guard is the shim's one WARNING
+(recommended); `--check` cannot know the gateway's interpreter, so it gets no
+line.
 
 ## Branch and PR workflow
 
