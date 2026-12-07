@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **A deleted profile's leftover home is no longer installable or reported
+  live.** `install.sh` now reads Hermes' `profiles/.deleted/<name>` tombstone:
+  `--check` prints `deleted profile (tombstoned)` and exits nonzero when that
+  home's listing says enabled (informational at exit 0 otherwise); the sweep
+  names a tombstoned home `deleted profile (not offered)` instead of offering
+  it or calling it already set up; an explicit `--hermes-home`, including
+  `--enable-mesh --announce-name`, refuses before writing and names the
+  finish-delete/rename commands. The detection is shared by all three
+  surfaces, and a marker-less directory under `profiles/` keeps its previous
+  classification.
 - **A relative `--venv` no longer leaves the marker pointing at the caller's
   working directory.** `install.sh --venv venv` resolves the path against the
   directory the installer was run from before writing

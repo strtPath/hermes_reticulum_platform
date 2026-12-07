@@ -84,9 +84,10 @@ hermes gateway status    # reticulum should appear as an enabled platform
 
 ### Installing into a profile
 
-`~/.hermes` is only the default. To install the adapter into another Hermes home — a named profile's plugin dir and `config.yaml` — name that home:
+`~/.hermes` is only the default. To install the adapter into another Hermes home — a named profile's plugin dir and `config.yaml` — create the profile first, then name its home:
 
 ```bash
+hermes profile create p2
 bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
 ```
 
@@ -108,11 +109,14 @@ A worked two-profile example, with placeholders where the hashes go:
 # default home: accept the sweep's offer, type a name when asked
 bash install.sh
 
-# second profile: same install, its own home
+# second profile: create it, then install into its home
+hermes profile create p2
 bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
 ```
 
-On a TTY, `install.sh` enumerates the sweep root — the target home, or the root above `profiles/` when the target is a profile — plus its `profiles/*`. It classifies each home by three separate facts: the plugin directory (`plugins/reticulum/` with a non-empty `venv_path.txt`), the `plugins.enabled`/`plugins.disabled` listing (a name in `disabled` wins), and the storage path the D5 resolver returns. Homes that need work are offered once: all, choose each, or none. An accepted home gets the plugin directory, a `# Reticulum` block in its own `.env` with its resolved path, and the `reticulum` plugin added to `plugins.enabled` and removed from `plugins.disabled`; the gate is copied but left off unless `--enable-tool-gate` is passed. A declined or disabled home gets none of it and is named in the summary. `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` is the way back onto the mesh for a home that was copied, parked or switched off.
+On a TTY, `install.sh` enumerates the sweep root — the target home, or the root above `profiles/` when the target is a profile — plus its `profiles/*`. It classifies each home by four separate facts: whether it is tombstoned as a deleted profile (a `profiles/.deleted/<name>` file means Hermes will not serve it), the plugin directory (`plugins/reticulum/` with a non-empty `venv_path.txt`), the `plugins.enabled`/`plugins.disabled` listing (a name in `disabled` wins), and the storage path the D5 resolver returns. A tombstoned home is never offered: it is named `deleted profile (not offered)` in the summary. Homes that need work are offered once: all, choose each, or none. An accepted home gets the plugin directory, a `# Reticulum` block in its own `.env` with its resolved path, and the `reticulum` plugin added to `plugins.enabled` and removed from `plugins.disabled`; the gate is copied but left off unless `--enable-tool-gate` is passed. A declined or disabled home gets none of it and is named in the summary. `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` is the way back onto the mesh for a home that was copied, parked or switched off.
+
+A deleted profile's leftover directory is not a home: finish the delete (`hermes profile delete <name>`) or keep the files under a new name (`hermes profile rename <name> <new-name>`); `hermes profile create` refuses until the directory is gone.
 
 ```bash
 # in each home's .env, after accepting the offer

@@ -840,3 +840,67 @@ def test_row11_security_sweep_clean_and_installer_has_no_literal_home():
     script = INSTALL.read_text(encoding="utf-8")
     assert "/home/" not in script
     assert "/Users/" not in script
+
+
+# ─── Card A35: tombstoned profile homes are dead ───────────────────────────
+
+
+def _a35_configure(home: Path, name: str) -> Path:
+    """A live, fully configured home: plugin dir, marker, listing, display."""
+    (home / "plugins" / "reticulum").mkdir(parents=True, exist_ok=True)
+    write(home / "config.yaml", "plugins:\n  enabled:\n    - reticulum\n")
+    write(
+        home / ".env",
+        f"RETICULUM_STORAGE_PATH={home}/own-storage\n"
+        f"RETICULUM_DISPLAY_NAME={name} Agent\n",
+    )
+    write(home / "plugins" / "reticulum" / "venv_path.txt", f"{REPO / 'src'}\n")
+    return home
+
+
+def _a35_tombstone(root: Path, name: str) -> None:
+    """Hermes' tombstone is a FILE at profiles/.deleted/<name>."""
+    write(root / "profiles" / ".deleted" / name, "incomplete\n")
+
+
+@SCRIPT_AVAILABLE
+def test_a35_row1_sweep_names_tombstoned_homes_and_never_offers_them(tmp_path):
+    """Acceptance 1: p3 (would be `already set up`) and p4 (would be
+    `absent`, offered) both read `deleted profile (not offered)`; neither is
+    offered; p2 is unchanged."""
+    home = tmp_path / "home"
+    root = home / ".hermes"
+    root.mkdir(parents=True)
+    _a35_configure(root, "Root")
+    p2 = _a35_configure(root / "profiles" / "p2", "p2")
+    p3 = _a35_configure(root / "profiles" / "p3", "p3")
+    p4 = root / "profiles" / "p4"
+    p4.mkdir(parents=True)
+    _a35_tombstone(root, "p3")
+    _a35_tombstone(root, "p4")
+    before = snapshot(root / "profiles")
+
+    proc = run_pty(home, ["--no-service", "--venv", home / "venv"], "")
+    assert proc.returncode == 0, out_of(proc)
+    out = out_of(proc)
+
+    assert f"{p3}: deleted profile (not offered)" in out, out
+    assert f"{p4}: deleted profile (not offered)" in out, out
+    assert "The following Hermes homes need Reticulum setup:" not in out, out
+    assert "No home needs an offer." in out, out
+
+    summary = out.split("Mesh setup summary:", 1)[1]
+    tombstoned_line = [
+        line
+        for line in summary.splitlines()
+        if line.startswith("  deleted profile (not offered):")
+    ]
+    assert tombstoned_line, summary
+    assert str(p3) in tombstoned_line[0] and str(p4) in tombstoned_line[0], summary
+    already_line = [
+        line for line in summary.splitlines() if line.startswith("  already set up:")
+    ]
+    assert already_line and str(p2) in already_line[0], summary
+    assert str(p3) not in already_line[0] and str(p4) not in already_line[0], summary
+
+    assert snapshot(root / "profiles") == before, "the sweep wrote a tombstoned home"

@@ -56,6 +56,19 @@ _is_hermes_root() {
     return 1
 }
 
+# Mirror of Hermes' profile liveness (hermes_constants.py:400-405, :446-451):
+# a named home is tombstoned when its parent directory is named `profiles`
+# and `<parent>/.deleted/<basename>` exists as a file. Hermes records the
+# delete's state in that file (hermes_constants.py:454-467); the bytes are
+# its bookkeeping and are not parsed here. A tombstoned home is dead: the
+# gateway never serves it, whatever its config listing says.
+_tombstoned_home() {
+    local home="${1%/}" parent
+    parent="$(dirname "$home")"
+    [[ "$(basename "$parent")" == "profiles" ]] || return 1
+    [[ -f "$parent/.deleted/$(basename "$home")" ]]
+}
+
 # Parse args
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -221,6 +234,23 @@ PY
         if [[ -f "$h/config.yaml" ]]; then
             listing="$(_check_listing "$h")"
         fi
+        if _tombstoned_home "$h"; then
+            # A35: liveness first — before the path line and the marker loop,
+            # so a tombstoned home with a relative root prints this line only.
+            # An enabled tombstone is an error (a green report over a dead
+            # profile is the trap); a non-enabled one is informational, so an
+            # exit-0 run shows no error glyph.
+            local glyph="○"
+            if [[ "$listing" == "enabled" ]]; then
+                glyph="✗"
+            fi
+            echo "  $glyph deleted profile (tombstoned): $h"
+            echo "    finish it with 'hermes profile delete $(basename "$h")', or keep it with 'hermes profile rename $(basename "$h") <new-name>'"
+            if [[ "$listing" == "enabled" ]]; then
+                return 1
+            fi
+            return 0
+        fi
         _print_check_path() {
             local home="$1"
             resolved="$(_check_resolve "$home")"
@@ -337,6 +367,14 @@ else
     HERMES_HOME_TARGET="$HERMES_HOME_DEFAULT"
     HERMES_HOME_NAMED="no"
 fi
+# A35/D2: a tombstoned home is dead even when the operator names it. Refuse
+# here, in shared resolution, so the single-target install and --enable-mesh
+# both stop before any write (D3: no remove/recreate offer).
+if _tombstoned_home "$HERMES_HOME_TARGET"; then
+    TOMBSTONE_NAME="$(basename "$HERMES_HOME_TARGET")"
+    echo "✗ Refusing --hermes-home: \"$HERMES_HOME_TARGET\" is a deleted profile (tombstoned): Hermes will not serve it. finish it with 'hermes profile delete $TOMBSTONE_NAME', or keep it with 'hermes profile rename $TOMBSTONE_NAME <new-name>'."
+    exit 1
+fi
 if [[ "$HERMES_HOME_TARGET" != "$HERMES_HOME_DEFAULT" ]]; then
     if [[ "$(basename "${HERMES_HOME_TARGET%/}")" == "profiles" ]] && _is_hermes_root "$(dirname "${HERMES_HOME_TARGET%/}")"; then
         echo "✗ Refusing --hermes-home: \"$HERMES_HOME_TARGET\" is a Hermes profiles container, not a profile home. Name the profile home itself (<root>/profiles/<name>)."
@@ -399,7 +437,8 @@ fi
 # One home's facts, one home's writes, and the interactive sweep. Every
 # classification is made from three orthogonal facts (D8) and printed as one
 # outcome in the card's order: disabled, collision, broken, absent,
-# installed-but-not-enabled, name-only, already set up.
+# installed-but-not-enabled, name-only, already set up. A35 puts liveness
+# ahead of all of them: a tombstoned home is reported, never offered.
 
 _resolve_path() {
     PYTHONPATH="${SCRIPT_DIR}/src${PYTHONPATH:+:$PYTHONPATH}" \
@@ -478,6 +517,20 @@ def _has_explicit_key(home, cfg):
     )
 
 
+def _tombstoned(home):
+    """Hermes' liveness tombstone (hermes_constants.py:400-405, :446-451).
+
+    A named home is dead when its parent is `profiles` and the sibling
+    `.deleted/<name>` exists as a file. The record's bytes are Hermes'
+    bookkeeping (hermes_constants.py:454-467); presence is the whole fact.
+    """
+    parent = os.path.dirname(home)
+    return (
+        os.path.basename(parent) == "profiles"
+        and os.path.isfile(os.path.join(parent, ".deleted", os.path.basename(home)))
+    )
+
+
 default_home = sys.argv[1]
 homes = sys.argv[2:]
 configs = {home: load_config(home) for home in homes}
@@ -511,7 +564,11 @@ for home in homes:
     state = _listing(cfg)
     marker = os.path.join(home, "plugins", "reticulum", "venv_path.txt")
     reason = ""
-    if state == "disabled":
+    if _tombstoned(home):
+        # A35: liveness outranks the shape facts. A tombstoned home is never
+        # offered and never reported "already set up", whatever its listing.
+        kind = "tombstoned"
+    elif state == "disabled":
         kind = "disabled"
     elif collides == "yes":
         kind = "collision"
@@ -941,13 +998,17 @@ _run_sweep() {
 
     echo ""
     echo "Mesh identity check under $root:"
-    local -a offered=() offered_kind=() already=() parked=()
+    local -a offered=() offered_kind=() already=() parked=() tombstoned=()
     local -a collision_homes=()
     local i=0
     while [[ "$i" -lt "${#hs[@]}" ]]; do
         kind="${kinds[$i]}"
         home="${hs[$i]}"
         case "$kind" in
+            tombstoned)
+                echo "  $home: deleted profile (not offered)"
+                tombstoned+=("$home")
+                ;;
             disabled)
                 echo "  $home: ${paths[$i]} [not enabled]"
                 echo "    disabled in plugins.disabled; nothing to do in a sweep. Route back: install.sh --hermes-home $home --enable-mesh --announce-name <name>"
@@ -991,7 +1052,7 @@ _run_sweep() {
 
     if [[ "${#offered[@]}" -eq 0 ]]; then
         echo "  No home needs an offer."
-        _sweep_summary "${already[*]}" "${parked[*]}" "" "${collision_homes[*]}"
+        _sweep_summary "${already[*]}" "${parked[*]}" "" "${collision_homes[*]}" "${tombstoned[*]}"
         return 0
     fi
 
@@ -1095,7 +1156,7 @@ _run_sweep() {
         i=$((i + 1))
     done
 
-    _sweep_summary "${already[*]}" "${parked[*]}" "${declined[*]}" "${collision_homes[*]}"
+    _sweep_summary "${already[*]}" "${parked[*]}" "${declined[*]}" "${collision_homes[*]}" "${tombstoned[*]}"
     if [[ "${#enabled_now[@]}" -gt 0 ]]; then
         echo "  enabled: ${enabled_now[*]}"
     fi
@@ -1107,8 +1168,12 @@ _sweep_summary() {
     local parked="$2"
     local declined="$3"
     local collisions="$4"
+    local tombstoned="$5"
     echo ""
     echo "Mesh setup summary:"
+    if [[ -n "$tombstoned" ]]; then
+        echo "  deleted profile (not offered): $tombstoned"
+    fi
     if [[ -n "$already" ]]; then
         echo "  already set up: $already"
     fi

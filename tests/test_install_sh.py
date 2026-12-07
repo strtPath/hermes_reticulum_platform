@@ -1,7 +1,8 @@
 """Card A21 — install.sh profile-awareness (13 acceptance rows, one test per row).
 
 This file starts as Card A21's 13 rows; the final section adds Card A34's
-relative-``--venv`` rows and their help/CHANGELOG/read-only guards.
+relative-``--venv`` rows and their help/CHANGELOG/read-only guards, then Card
+A35's tombstoned-home check/install/docs rows.
 
 Per the acceptance preamble: every installer run goes against a temp ``HOME``
 and passes ``--venv <tmp>/venv --no-service``. Exactly three exceptions, each
@@ -29,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1017,3 +1019,258 @@ def test_a34_guard_global_mode_leaves_no_relative_venv_parent(tmp_path_factory):
     assert lines == [str(SRC_DIR)], lines
     calls = _stub_log(log)
     assert any("--break-system-packages" in c for c in calls), calls
+
+
+# ─── Card A35: tombstoned profile homes are dead ───────────────────────────
+
+
+def _a35_configure(home: Path, name: str, storage: Path | None = None) -> Path:
+    """A live, fully configured home: plugin dir, marker, listing, display."""
+    (home / "plugins" / "reticulum").mkdir(parents=True, exist_ok=True)
+    (home / "config.yaml").write_text(
+        "plugins:\n  enabled:\n    - reticulum\n", encoding="utf-8"
+    )
+    (home / ".env").write_text(
+        f"RETICULUM_STORAGE_PATH={storage or (home / 'own-storage')}\n"
+        f"RETICULUM_DISPLAY_NAME={name} Agent\n",
+        encoding="utf-8",
+    )
+    (home / "plugins" / "reticulum" / "venv_path.txt").write_text(
+        f"{SRC_DIR}\n", encoding="utf-8"
+    )
+    return home
+
+
+def _a35_tombstone(root: Path, name: str) -> Path:
+    """Hermes' tombstone is a FILE at profiles/.deleted/<name>."""
+    tomb = root / "profiles" / ".deleted"
+    tomb.mkdir(parents=True, exist_ok=True)
+    record = tomb / name
+    record.write_text("incomplete\n", encoding="utf-8")
+    return record
+
+
+def _a35_fixture(home: Path):
+    """p2 live/set up; p3 tombstoned and fully configured; p4 tombstoned and
+    never configured (no config.yaml, no plugins/reticulum/)."""
+    root = home / ".hermes"
+    root.mkdir(parents=True)
+    _a35_configure(root, "Root")
+    p2 = _a35_configure(root / "profiles" / "p2", "p2")
+    p3 = _a35_configure(root / "profiles" / "p3", "p3")
+    p4 = root / "profiles" / "p4"
+    p4.mkdir(parents=True)
+    _a35_tombstone(root, "p3")
+    _a35_tombstone(root, "p4")
+    return root, p2, p3, p4
+
+
+def _a35_bytes(root: Path) -> dict:
+    snap = {}
+    for path in sorted(root.rglob("*")):
+        if path.is_file():
+            snap[str(path.relative_to(root))] = path.read_bytes()
+    return snap
+
+
+def _a35_lines(out: str, home: Path) -> list[str]:
+    return [ln for ln in out.splitlines() if ln.startswith(f"  {home}: ")]
+
+
+def test_a35_row2_check_names_both_tombstones_and_exits_nonzero(tmp_path):
+    """Acceptance 2: p3's enabled tombstone is ✗ and fails the run; p4's
+    unconfigured tombstone is the ○ liveness line, not `adapter not
+    installed`; a tombstone-free tree exits 0 with the same p2 line."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root, p2, p3, p4 = _a35_fixture(home)
+    before = _a35_bytes(root)
+
+    proc = run_installer(home, "--check", root)
+    out = out_of(proc)
+    assert proc.returncode != 0, out
+    assert f"✗ deleted profile (tombstoned): {p3}" in out, out
+    assert f"○ deleted profile (tombstoned): {p4}" in out, out
+    assert "hermes profile delete p3" in out and "hermes profile rename p3 <new-name>" in out
+    assert "hermes profile delete p4" in out and "hermes profile rename p4 <new-name>" in out
+    # No storage path and no listing for either tombstoned home.
+    assert not _a35_lines(out, p3), out
+    assert not _a35_lines(out, p4), out
+    assert "[enabled]" not in out.split(f"deleted profile (tombstoned): {p3}", 1)[1].splitlines()[0]
+    # The live home is unchanged.
+    p2_lines = _a35_lines(out, p2)
+    assert p2_lines and "[enabled]" in p2_lines[0], out
+    # The profiles/.deleted container itself is not an installed-home row.
+    assert f"{root}/profiles/.deleted:" not in out, out
+    assert _a35_bytes(root) == before, "--check wrote into the scanned tree"
+
+    # Same tree, tombstones removed: exit 0 and the identical p2 line.
+    (root / "profiles" / ".deleted" / "p3").unlink()
+    (root / "profiles" / ".deleted" / "p4").unlink()
+    clean = run_installer(home, "--check", root)
+    clean_out = out_of(clean)
+    assert clean.returncode == 0, clean_out
+    assert "deleted profile" not in clean_out, clean_out
+    assert _a35_lines(clean_out, p2) == p2_lines, clean_out
+
+
+def test_a35_row3_informational_tombstone_exits_zero(tmp_path):
+    """Acceptance 3: a root whose only tombstone is disabled/absent exits 0
+    and shows ○, with no ✗ anywhere in the run."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / ".hermes"
+    root.mkdir(parents=True)
+    _a35_configure(root, "Root")
+    p2 = _a35_configure(root / "profiles" / "p2", "p2")
+    p4 = root / "profiles" / "p4"
+    p4.mkdir(parents=True)
+    _a35_tombstone(root, "p4")
+
+    proc = run_installer(home, "--check", root)
+    out = out_of(proc)
+    assert proc.returncode == 0, out
+    assert f"○ deleted profile (tombstoned): {p4}" in out, out
+    assert "✗ deleted profile (tombstoned)" not in out, out
+    assert "✗" not in out, out
+    assert _a35_lines(out, p2), out
+
+
+def test_a35_row4_check_home_as_root_takes_the_liveness_branch(tmp_path):
+    """Acceptance 4: `--check <root>/profiles/p3` prints the same error and
+    exits nonzero, with no storage path and no `adapter not installed`. A
+    relative marker root stays unread: liveness returns before the loop."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root, _p2, p3, _p4 = _a35_fixture(home)
+    (p3 / "plugins" / "reticulum" / "venv_path.txt").write_text(
+        "venv\n", encoding="utf-8"
+    )
+
+    proc = run_installer(home, "--check", p3)
+    out = out_of(proc)
+    assert proc.returncode != 0, out
+    assert f"✗ deleted profile (tombstoned): {p3}" in out, out
+    assert "hermes profile delete p3" in out, out
+    assert "hermes profile rename p3 <new-name>" in out, out
+    assert not _a35_lines(out, p3), out
+    assert "adapter not installed" not in out, out
+    assert "relative marker root" not in out, out
+
+
+def test_a35_row5_explicit_install_refuses_both_write_paths(tmp_path):
+    """Acceptance 5: --hermes-home and --enable-mesh both exit 1 before any
+    write; the home tree is byte-identical and the message names the two
+    recovery commands."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root, _p2, p3, _p4 = _a35_fixture(home)
+    before = _a35_bytes(root)
+
+    cases = (
+        ("plain", ("--hermes-home", p3, "--venv", home / "venv")),
+        (
+            "enable-mesh",
+            (
+                "--hermes-home",
+                p3,
+                "--enable-mesh",
+                "--announce-name",
+                "P3 Node",
+                "--venv",
+                home / "venv2",
+            ),
+        ),
+    )
+    for label, args in cases:
+        proc = run_installer(home, "--no-service", *args)
+        out = out_of(proc)
+        assert proc.returncode == 1, (label, out)
+        assert "deleted profile (tombstoned)" in out, (label, out)
+        assert "hermes profile delete p3" in out, (label, out)
+        assert "hermes profile rename p3 <new-name>" in out, (label, out)
+    assert not (home / "venv").exists() and not (home / "venv2").exists(), (
+        "a refusal created the venv before it stopped"
+    )
+    assert _a35_bytes(root) == before, "a refusal wrote into the tombstoned home"
+
+
+def test_a35_row6_removed_tombstone_reads_live_and_create_still_refuses(tmp_path):
+    """Acceptance 6 (no-regression guard, green at both ends): after the
+    tombstone file is removed by hand the same --check run classifies p3 as
+    live; the Hermes CLI still refuses `profile create p3` while the
+    directory exists (skipped when the CLI is not on PATH)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root, _p2, p3, _p4 = _a35_fixture(home)
+
+    # A read before the change warms nothing: each run is a fresh process.
+    run_installer(home, "--check", root)
+    (root / "profiles" / ".deleted" / "p3").unlink()
+
+    proc = run_installer(home, "--check", root)
+    out = out_of(proc)
+    assert proc.returncode == 0, out
+    assert f"deleted profile (tombstoned): {p3}" not in out, out
+    p3_lines = _a35_lines(out, p3)
+    assert p3_lines and "[enabled]" in p3_lines[0], out
+
+    hermes = shutil.which("hermes")
+    if hermes:
+        env = installer_env(home, env_extra={"HERMES_HOME": str(root)})
+        created = subprocess.run(
+            [hermes, "profile", "create", "p3"],
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=300,
+        )
+        created_out = out_of(created)
+        assert created.returncode != 0, created_out
+        assert "already exists" in created_out, created_out
+
+
+def test_a35_row7_docs_name_create_and_the_finish_delete_recovery():
+    """Acceptance 7: both operator docs name `hermes profile create` before
+    the per-profile install, README lists liveness first among four facts,
+    names the `deleted profile (not offered)` outcome and carries the
+    finish-delete/rename sentence."""
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    quick = (REPO / "QUICKSTART.md").read_text(encoding="utf-8")
+
+    profile_section = readme.split("### Installing into a profile", 1)[1].split(
+        "### More than one profile on one machine", 1
+    )[0]
+    multi_section = readme.split("### More than one profile on one machine", 1)[1].split(
+        "\n## ", 1
+    )[0]
+    quick_section = quick.split("### Installing into a profile", 1)[1].split(
+        "### More than one profile", 1
+    )[0]
+    for section in (profile_section, multi_section, quick_section):
+        assert "hermes profile create p2" in section, section[:400]
+        assert section.index("hermes profile create p2") < section.index(
+            "install.sh --hermes-home"
+        ), "create must precede the per-profile install"
+
+    assert "four separate facts" in readme
+    assert readme.index("four separate facts") < readme.index(
+        "the plugin directory (`plugins/reticulum/`"
+    )
+    assert "deleted profile (not offered)" in readme
+    assert "hermes profile delete <name>" in readme
+    assert "hermes profile rename <name> <new-name>" in readme
+
+
+def test_a35_row8_changelog_unreleased_entry():
+    """Acceptance 8: CHANGELOG's Unreleased section records the exit-code and
+    install-refusal change."""
+    unreleased = (
+        (REPO / "CHANGELOG.md")
+        .read_text(encoding="utf-8")
+        .split("## [Unreleased]", 1)[1]
+        .split("## [", 1)[0]
+    )
+    assert "deleted profile (tombstoned)" in unreleased, unreleased
+    assert "deleted profile (not offered)" in unreleased, unreleased
+    assert "finish-delete/rename" in unreleased, unreleased
