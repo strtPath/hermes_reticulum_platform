@@ -48,6 +48,7 @@ Hermes directory plugins are opt-in: a copied plugin only loads when its name is
 The steps above target the default Hermes home. To install into a named profile's home instead:
 
 ```bash
+hermes profile create p2
 bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
 ```
 
