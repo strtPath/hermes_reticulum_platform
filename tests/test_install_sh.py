@@ -1,5 +1,8 @@
 """Card A21 — install.sh profile-awareness (13 acceptance rows, one test per row).
 
+This file starts as Card A21's 13 rows; the final section adds Card A34's
+relative-``--venv`` rows and their help/CHANGELOG/read-only guards.
+
 Per the acceptance preamble: every installer run goes against a temp ``HOME``
 and passes ``--venv <tmp>/venv --no-service``. Exactly two exceptions, each
 stated in its own test:
@@ -74,11 +77,11 @@ def installer_env(home: Path, path_prefix=(), env_extra=None):
     return env
 
 
-def run_installer(home: Path, *args, path_prefix=(), env_extra=None, timeout=420):
+def run_installer(home: Path, *args, path_prefix=(), env_extra=None, timeout=420, cwd=None):
     env = installer_env(home, path_prefix=path_prefix, env_extra=env_extra)
     return subprocess.run(
         ["bash", str(INSTALL), *[str(a) for a in args]],
-        cwd=str(REPO),
+        cwd=str(cwd if cwd is not None else REPO),
         env=env,
         text=True,
         capture_output=True,
@@ -742,3 +745,223 @@ def test_row13_help_and_usage_list_new_flags():
     assert "--hermes-home" in out and "--check" in out
     head = "\n".join(INSTALL.read_text(encoding="utf-8").splitlines()[:25])
     assert "--hermes-home" in head and "--check" in head
+
+
+# ─── Card A34: a relative --venv is anchored; relative marker roots are drift ───
+
+
+def _real(path: Path) -> Path:
+    return Path(os.path.realpath(path))
+
+
+def _no_rns_interpreter() -> list[str]:
+    """Argv prefix for an interpreter that does not already carry RNS.
+
+    A34 row (b): the repo venv has rns 1.6.1 and an editable install, so
+    ``sys.executable`` is green at the base and proves nothing. If the system
+    python carries RNS too, ``-S`` keeps site-packages out of the start path
+    so only the shim's marker roots can make it importable.
+    """
+    for cand in ("/usr/bin/python3", "/usr/local/bin/python3"):
+        if not Path(cand).exists():
+            continue
+        bare = subprocess.run([cand, "-c", "import RNS"], capture_output=True)
+        if bare.returncode != 0:
+            return [cand]
+        no_site = subprocess.run([cand, "-S", "-c", "import RNS"], capture_output=True)
+        if no_site.returncode != 0:
+            return [cand, "-S"]
+    pytest.skip("no system python3 without RNS")
+    raise AssertionError("unreachable")
+
+
+def _repo_venv_stat():
+    try:
+        st = (REPO / "venv").lstat()
+        return (st.st_mtime_ns, st.st_size)
+    except FileNotFoundError:
+        return None
+
+
+@pytest.fixture(scope="module")
+def relative_install(tmp_path_factory):
+    """Rows (a)-(c): one install from a temp cwd with ``--venv venv``."""
+    base = tmp_path_factory.mktemp("a34-relative")
+    home = base / "home"
+    home.mkdir()
+    box = base / "box"
+    box.mkdir()
+    creator = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else sys.executable
+    create = subprocess.run(
+        [creator, "-m", "venv", str(box / "venv")],
+        text=True,
+        capture_output=True,
+    )
+    assert create.returncode == 0, create.stdout + create.stderr
+    before = _repo_venv_stat()
+    proc = run_installer(
+        home, "--no-service", "--hermes-home", home, "--venv", "venv", cwd=box
+    )
+    return {
+        "base": base,
+        "home": home,
+        "box": box,
+        "proc": proc,
+        "venv_before": before,
+        "venv_after": _repo_venv_stat(),
+    }
+
+
+_IMPORT_PROBE = """
+import importlib.util
+import os
+import sys
+
+shim, venv = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location("reticulum_plugin", shim)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+import hermes_reticulum  # noqa: E402
+import RNS  # noqa: E402
+
+rns_file = os.path.realpath(RNS.__file__)
+venv_real = os.path.realpath(venv)
+assert rns_file.startswith(venv_real + os.sep), (rns_file, venv_real)
+print(os.path.realpath(hermes_reticulum.__file__))
+"""
+
+
+def test_a34_row_a_relative_venv_marker_is_absolute(relative_install):
+    """Row (a): marker line 1 is the resolved temp venv, line 2 the checkout
+    src; the checkout's own venv is never created or touched."""
+    d = relative_install
+    assert d["proc"].returncode == 0, out_of(d["proc"])
+    marker = d["home"] / "plugins" / "reticulum" / "venv_path.txt"
+    lines = marker.read_text(encoding="utf-8").splitlines()
+    assert lines == [str(_real(d["box"] / "venv")), str(SRC_DIR)], lines
+    assert Path(lines[0]).is_dir()
+    if d["venv_before"] is None:
+        assert d["venv_after"] is None, "the run created the checkout's venv"
+    else:
+        assert d["venv_after"] == d["venv_before"], "the run touched the checkout's venv"
+
+
+def test_a34_row_b_shim_imports_adapter_and_rns_from_any_cwd(relative_install, tmp_path):
+    """Row (b): from cwd ``/``, under an interpreter without RNS, the copied
+    shim imports ``hermes_reticulum`` and RNS resolves inside the temp venv."""
+    d = relative_install
+    assert d["proc"].returncode == 0, out_of(d["proc"])
+    script = tmp_path / "a34-import-probe.py"
+    script.write_text(_IMPORT_PROBE, encoding="utf-8")
+    shim = d["home"] / "plugins" / "reticulum" / "__init__.py"
+    proc = subprocess.run(
+        [*_no_rns_interpreter(), str(script), str(shim), str(d["box"] / "venv")],
+        cwd="/",
+        env=installer_env(d["home"]),
+        text=True,
+        capture_output=True,
+        timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout.strip().startswith(str(REPO)), proc.stdout
+
+
+def test_a34_row_c_check_is_cwd_independent(relative_install):
+    """Row (c): --check prints the same home line and exits 0 from the
+    checkout root and from /tmp."""
+    d = relative_install
+    assert d["proc"].returncode == 0, out_of(d["proc"])
+    runs = [
+        run_installer(d["home"], "--check", d["home"], cwd=REPO),
+        run_installer(d["home"], "--check", d["home"], cwd="/tmp"),
+    ]
+    for proc in runs:
+        assert proc.returncode == 0, out_of(proc)
+    prefix = f"  {d['home']}: "
+    lines = [[ln for ln in p.stdout.splitlines() if ln.startswith(prefix)] for p in runs]
+    assert lines[0], runs[0].stdout
+    assert lines[0] == lines[1], (lines[0], lines[1])
+
+
+def test_a34_row_d_relative_marker_root_is_drift(tmp_path_factory):
+    """Row (d): a marker line `venv` is drift even from a cwd that has one;
+    the absolute twin is green."""
+    base = tmp_path_factory.mktemp("a34-drift")
+    root = base / ".hermes"
+    plugin = root / "plugins" / "reticulum"
+    plugin.mkdir(parents=True)
+    (root / "config.yaml").write_text(
+        "plugins:\n  enabled: [reticulum]\n", encoding="utf-8"
+    )
+    marker = plugin / "venv_path.txt"
+    marker.write_text("venv\n", encoding="utf-8")
+    # The checker's cwd holds a real `venv`: at the base the relative line
+    # reads green here, which is the defect the row pins.
+    box = base / "box"
+    (box / "venv").mkdir(parents=True)
+    rel = run_installer(base, "--check", root, cwd=box)
+    assert rel.returncode != 0, out_of(rel)
+    assert f"relative marker root in {marker}: venv" in out_of(rel)
+    marker.write_text(f"{SRC_DIR}\n", encoding="utf-8")
+    absolute = run_installer(base, "--check", root, cwd=box)
+    assert absolute.returncode == 0, out_of(absolute)
+
+
+def test_a34_row_e_missing_parent_directories_are_created(tmp_path_factory):
+    """Row (e): `fresh-venv` and `nested/fresh/venv` with absent parents are
+    created and the marker's first line is absolute and exists; a `../`
+    parent resolves the same way."""
+    base = tmp_path_factory.mktemp("a34-create")
+    box = base / "box"
+    box.mkdir()
+    for i, target in enumerate(("fresh-venv", "nested/fresh/venv", "../sibling/venv")):
+        home = base / f"home{i}"
+        home.mkdir()
+        assert not (box / target).exists(), target
+        proc = run_installer(
+            home, "--no-service", "--hermes-home", home, "--venv", target, cwd=box
+        )
+        assert proc.returncode == 0, out_of(proc)
+        marker = home / "plugins" / "reticulum" / "venv_path.txt"
+        first = marker.read_text(encoding="utf-8").splitlines()[0]
+        assert Path(first).is_absolute(), first
+        assert Path(first) == _real(box / target), first
+        assert Path(first).is_dir()
+
+
+def test_a34_row_f_help_and_changelog():
+    """Row (f): --help drops the ./venv default and states the resolution;
+    CHANGELOG carries the Unreleased entry."""
+    proc = run_installer(Path("/tmp"), "--help")
+    assert proc.returncode == 0, out_of(proc)
+    out = out_of(proc)
+    assert "./venv" not in out
+    assert "$SCRIPT_DIR/venv" in out
+    assert "relative" in out.lower() and "current directory" in out.lower()
+    unreleased = (
+        (REPO / "CHANGELOG.md")
+        .read_text(encoding="utf-8")
+        .split("## [Unreleased]", 1)[1]
+        .split("## [", 1)[0]
+    )
+    assert "_Nothing yet._" not in unreleased
+    assert "relative `--venv`" in unreleased
+
+
+def test_a34_check_does_not_create_a_relative_venv_parent(tmp_path_factory):
+    """The anchor is on the install path: a --check run with a relative
+    --venv writes nothing (A21/D-4 read-only contract)."""
+    base = tmp_path_factory.mktemp("a34-check-ro")
+    root = base / ".hermes"
+    plugin = root / "plugins" / "reticulum"
+    plugin.mkdir(parents=True)
+    (root / "config.yaml").write_text(
+        "plugins:\n  enabled: [reticulum]\n", encoding="utf-8"
+    )
+    (plugin / "venv_path.txt").write_text(f"{SRC_DIR}\n", encoding="utf-8")
+    box = base / "box"
+    box.mkdir()
+    proc = run_installer(base, "--check", root, "--venv", "nested/nope", cwd=box)
+    assert proc.returncode == 0, out_of(proc)
+    assert not (box / "nested").exists(), "a check created a venv parent"

@@ -113,7 +113,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --help|-h)
             echo "Usage: bash install.sh [--venv DIR] [--global] [--service] [--no-service] [--hermes-home HOME] [--enable-mesh --announce-name NAME] [--enable-tool-gate] [--check [ROOT]]"
-            echo "  --venv DIR    Install into a virtual environment (default: ./venv)"
+            echo "  --venv DIR    Install into a virtual environment (default: \$SCRIPT_DIR/venv; a relative DIR is resolved against the current directory)"
             echo "  --global      Install globally (needs --break-system-packages or pipx)"
             echo "  --service     Accepted, no-op: the standalone bridge unit is archived"
             echo "  --no-service  Accepted, no-op: there is no service step to skip"
@@ -260,7 +260,13 @@ PY
         local bad=0 line
         while IFS= read -r line || [[ -n "$line" ]]; do
             [[ -z "$line" ]] && continue
-            if [[ ! -e "$line" ]]; then
+            if [[ "$line" != /* ]]; then
+                # A34/D2: the gateway resolves a marker root against its own
+                # working directory, so a relative line is drift even when it
+                # happens to exist under the checker's CWD.
+                echo "  ✗ relative marker root in $h/plugins/reticulum/venv_path.txt: $line"
+                bad=1
+            elif [[ ! -e "$line" ]]; then
                 echo "  ✗ stale marker root in $h/plugins/reticulum/venv_path.txt: $line"
                 bad=1
             fi
@@ -368,6 +374,23 @@ done
 if [[ -z "$PYTHON" ]]; then
     echo "✗ Python 3.11+ required but not found"
     exit 1
+fi
+
+# ─── Anchor a relative --venv (A34/D1) ───
+# The parse arm stores --venv verbatim, so a relative argument would reach the
+# marker as a relative root; the gateway resolves those against its own CWD
+# (never the directory this run started in). Resolve it once here, on the
+# install path: --check exits above and is read-only, and --global writes no
+# venv line into the marker, so neither may create a parent directory. The
+# `cd` sits under `set -euo pipefail`, hence the explicit guard.
+if [[ "$INSTALL_MODE" == "venv" && "$VENV_DIR" != /* ]]; then
+    VENV_PARENT="$(dirname "$VENV_DIR")"
+    mkdir -p "$VENV_PARENT"
+    VENV_PARENT="$(cd "$VENV_PARENT" && pwd -P)" || {
+        echo "✗ Cannot resolve the parent directory for --venv: $VENV_DIR"
+        exit 1
+    }
+    VENV_DIR="${VENV_PARENT}/$(basename "$VENV_DIR")"
 fi
 
 # ═══════════════════════════════════════════════════════════════

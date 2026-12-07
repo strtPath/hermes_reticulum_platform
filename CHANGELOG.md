@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+- **A relative `--venv` no longer leaves the marker pointing at the caller's
+  working directory.** `install.sh --venv venv` resolves the path against the
+  directory the installer was run from before writing
+  `plugins/reticulum/venv_path.txt`, so the gateway — which never starts in
+  that directory — imports the adapter and its RNS/LXMF dependencies from the
+  venv the operator actually installed into. `--check` now reports a relative
+  marker root as drift instead of validating it against its own CWD, and
+  `--help` names `$SCRIPT_DIR/venv` as the default.
 
 ## [0.4.0] — 2026-12-04
 
