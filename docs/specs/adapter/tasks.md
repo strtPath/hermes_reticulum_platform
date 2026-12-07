@@ -2997,8 +2997,9 @@ Three pieces:
    `command -v`. In both cases the resolved result must be a regular executable
    file (`-f` and `-x`) whose path contains `/`; canonicalize it with the `cd`
    + `pwd -P` pattern A34 uses (the final symlink component may stay
-   unresolved). Run `--version`, parse one `(major, minor)` pair with a
-   `python(\d+)\.(\d+)` pattern, and require >= 3.11 (a 4.0 passes). Precedence:
+   unresolved). Run `--version`, parse its `Python <major>.<minor>` once (one
+   comparison, not two independent tests), and require >= 3.11 — compare the
+   pair numerically, so a 4.0 passes. Precedence:
    `--python` > `HERMES_RETICULUM_PYTHON` > host attempt > PATH probe; repeated
    `--python` is last-wins; an empty env value is unset. Validate on the install
    path immediately before the relative-`--venv` anchor creates its parent, so
