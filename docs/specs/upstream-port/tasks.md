@@ -8,7 +8,9 @@ Peer ruling 2026-12-08: the archived standalone bridge (branch
 `archive/hermes-reticulum-bridge` @ `f51cf96`, platform repo) is contributed
 back upstream. Upstream maintainer accepts "all your contribution" (issue #1,
 2026-12-04) and requires a real fork — `strtPath/rns_hermes_endpoint` exists,
-its `dev` mirrors upstream `main` (`ccd3beb`). Peer rulings: the mesh tool
+its `main` is synced with upstream `main` (`ccd3beb`; the stray `dev` mirror
+was deleted 2026-12-10 after the maintainer mistook it for an independent
+repo). Peer rulings: the mesh tool
 gate plugin ships upstream too, and the work is split into 4 PRs. The Hermes
 platform adapter (`src/hermes_reticulum/plugin/`, `plugins/reticulum/`) does
 NOT move; it stays the platform repo's own path.
@@ -34,13 +36,20 @@ Cross-cutting gates for every PR:
 - Branch naming on the fork: `step/U<n>-<slug>` off `main`/prior card head.
   PRs open against `apolosan:main` strictly one at a time; the next opens
   when the previous merges (rebase the chain on each merge).
+- PR bodies state mechanisms exactly as the shipped code does them: the
+  bridge's outbound reliability is first-hop delivery tracking (ack vs
+  propagation vs timeout sweep in `downlink.py`) — "path verification"
+  belongs to the platform adapter and must not appear in upstream bodies.
+  Gate scope: `{terminal, write_file, patch, execute_code}` gated, hardline
+  commands blocked outright, `/hold` `/go` are the reply checkpoint, not
+  approval commands.
 
 ## Step index
 
 | Card | Build | Blocked by | Acceptance (headline) | Status |
 |---|---|---|---|---|
-| U1 | Core bridge transplant: `bridge/{bridge,adapter,downlink,hermes_client,context_verify,bridge_liveness,preflight,cli}.py`, `core/{acl,drop_log}`, `utils/`, entrypoint + packaging + `install.sh`/`start.sh`/service units; deletes upstream `core/{bridge,hermes_client,adapter}.py`, `cli.py` | - | bridge boots from the fork tree and answers a Sideband DM; upstream's three deleted files leave no dangling imports; core tests green at the pinned rns/lxmf | open, proposed 2026-12-08 |
-| U2 | Command suite + model discovery: `bridge/{commands,model_command,profiler}.py` — `/status /new /help /usage /pause /resume /retry`, runtime `/model` list+switch, channel detection/auto-sizing profiler folded onto our tree | U1 | every named command answers on the mesh; `/model` lists and switches; oversized answers auto-size to the channel | open, proposed 2026-12-08 |
+| U1 | Core bridge transplant: `bridge/{bridge,adapter,downlink,hermes_client,context_verify,bridge_liveness,preflight,profiler,cli}.py`, `core/{acl,drop_log}`, `utils/`, entrypoint + packaging + `install.sh`/`start.sh`/service units; deletes upstream `core/{bridge,hermes_client,adapter}.py`, `cli.py` | - | bridge boots from the fork tree and answers a Sideband DM; `python -c "import hermes_reticulum.bridge.bridge"` clean at U1 head (senior finding 2026-12-10: `bridge.py:23` imports `profiler`, so it ships here, not in U2); upstream's three deleted files leave no dangling imports; core tests green at the pinned rns/lxmf | open, proposed 2026-12-08 |
+| U2 | Command suite + model discovery: `bridge/{commands,model_command}.py` — `/status /new /help /usage /pause /resume /retry`, runtime `/model` list+switch, channel detection/auto-sizing wired onto the profiler already shipped in U1 | U1 | every named command answers on the mesh; `/model` lists and switches; oversized answers auto-size to the channel | open, proposed 2026-12-08 |
 | U3 | Tool gate end-to-end: `bridge/control_server.py`, `core/tool_emoji.py`, the `mesh-tool-gate` Hermes plugin (plugin.yaml, triage) as shipped upstream; `/approve /deny /steer /hold /go`, 900 s window, per-tool step pushes | U1 (U2 rebase) | unauthorized tool call parks at the gate; approve/deny/steer/hold/go each behave; the plugin installs from the fork docs | open, proposed 2026-12-08 |
 | U4 | CI + docs + suite hardening: CI workflow (stub-mode pytest), README/QUICKSTART rewrite for the ported feature set, remaining transplanted tests wired | U1-U3 | CI green on a clean runner with no Hermes install; docs describe the shipped feature set only | open, proposed 2026-12-08 |
 
@@ -73,7 +82,10 @@ Ruled by peer: the gate plugin ships upstream.
 ## U4 — CI + docs
 
 Docs must not read as review-round logs; keep upstream's README voice, add
-the new feature list plainly.
+the new feature list plainly. Rewrite, never transplant: the archived
+READMEs say the standalone bridge is archived with the gateway plugin as the
+supported path (senior finding 2026-12-10) — upstream is the opposite
+situation, so copying them would contradict the port itself.
 
 ## Ruled decisions
 
