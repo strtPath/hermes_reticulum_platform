@@ -69,9 +69,9 @@ class ReticulumPlatformAdapter:
         Called by the gateway during startup.
         """
         try:
+            from hermes_reticulum.bridge.bridge import LXMFBridge
+            from hermes_reticulum.bridge.hermes_client import HermesClient
             from hermes_reticulum.core.acl import AccessControl
-            from hermes_reticulum.core.bridge import LXMFBridge
-            from hermes_reticulum.core.hermes_client import HermesClient
 
             self._acl = AccessControl()
             self._hermes_client = HermesClient(
@@ -108,10 +108,14 @@ class ReticulumPlatformAdapter:
         self._connected = False
         logger.info("Reticulum adapter disconnected")
 
-    def _on_lxmf_message(self, source_hash: str, content: str) -> str | None:
+    def _on_lxmf_message(self, source_hash: str, content: str, profile=None) -> str | None:
         """
         Callback from the LXMF bridge. Called synchronously for each
         incoming message. Processes it and returns a reply.
+
+        ``profile`` is the bridge's channel profile for this message (see
+        ``bridge/profiler.py``); the reply path applies its own limits, so the
+        adapter only needs the argument to match the bridge callback contract.
         """
         # ACL check
         if self._acl and not self._acl.is_allowed(source_hash):
