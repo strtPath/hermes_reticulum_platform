@@ -167,7 +167,7 @@ class TestHermesClient:
 
 
 class TestBridgeLiveness:
-    """Test the Tier 4.5 bridge liveness proxy (Option 3b)."""
+    """Test the bridge liveness proxy."""
 
     def _lv(self, tmp_path, healthy=True, interval=60.0):
         from hermes_reticulum.bridge import bridge_liveness as bl

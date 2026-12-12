@@ -1,8 +1,7 @@
 """Downlink reliability — outbound pacing, sequence tracking, first-hop acks.
 
-Re-lands the reverted feature from commit 1322e89 with explicit fixes for
-each known regression candidate (see docs/mesh-bridge-findings-2026-09-12-
-reminder-tool-calls-never-arrived.md, "Re-land (v2)" section).
+Re-lands a previously reverted outbound-tracking feature with explicit fixes
+for each known regression candidate (see the comments below).
 """
 
 import logging

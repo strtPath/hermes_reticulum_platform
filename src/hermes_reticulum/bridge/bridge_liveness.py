@@ -1,4 +1,4 @@
-"""Bridge-level liveness proxy (Tier 4.5, Option 3b).
+"""Bridge-level liveness proxy.
 
 Watches the Reticulum daemon from *inside* the bridge process and reports
 liveness two ways:

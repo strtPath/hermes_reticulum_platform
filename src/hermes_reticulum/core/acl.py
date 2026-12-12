@@ -30,13 +30,13 @@ class AccessControl:
     # The one set of truthy values for HERMES_RETICULUM_ALLOW_ALL. Every reader
     # goes through parse_allow_all: the env load here and the adapter's
     # injected profile-scoped reader must agree, so selecting a profile cannot
-    # flip the meaning of the setting (A3 4.1).
+    # flip the meaning of the setting.
     ALLOW_ALL_TRUTHY = ("true", "1", "yes", "on")
 
     def __init__(self, get_env: Callable[[str, str], str] | None = None):
         # The config reader is injected, so this core module never imports the
         # gateway. The adapter passes the gateway's profile-scoped
-        # ``platform_gate_env`` (multiplex-safe, spec.md:99-101); the default is
+        # ``platform_gate_env`` (multiplex-safe); the default is
         # plain ``os.getenv`` for standalone use and tests. Both share the same
         # (name, default) call shape, so a reader can be swapped without the
         # parse logic changing.

@@ -225,12 +225,12 @@ class HermesClient:
         # *next* prompt (next hermes chat invocation), then cleared.
         self._steer_pending: str | None = None
         # Step-through mode ("print the full tool call and output before the
-        # model moves on"). See StepThroughManager in core/bridge.py.
+        # model moves on"). See StepThroughManager in bridge/bridge.py.
         self._step_mode = False
         # Checkpoint gate: while set, chat() blocks before returning the
         # reply until /go (or the hold timeout). Set by /hold.
         self._hold_gate = False
-        # Clarify round-trip (Tier 3): when the step watcher sees a clarify
+        # Clarify round-trip: when the step watcher sees a clarify
         # call in this turn it sets _clarify_pending. The NEXT incoming mesh
         # message is then treated as the answer to that question (not a new
         # turn), stashed in _clarify_answer and injected into the next prompt
@@ -413,7 +413,7 @@ class HermesClient:
     def _clarify_enabled(self) -> bool:
         """Whether the clarify round-trip watcher should run.
 
-        Clarify is a standalone feature (Tier 3) and is NOT gated on
+        Clarify is a standalone feature and is NOT gated on
         step-through mode: the watcher is the only thing that arms the clarify
         gate, so tying it to step mode made the round-trip dead in the default
         configuration. Disable with HERMES_MESH_CLARIFY=0 if ever needed.
@@ -468,7 +468,7 @@ class HermesClient:
     # pushes each tool call + its output as its own 💻 message, exactly
     # like the gateway's progress bubble. No gateway, no hook needed.
 
-    # ── Clarify round-trip (Tier 3) ──────────────────────────────────
+    # ── Clarify round-trip ───────────────────────────────────────────
     #
     # WHY THIS EXISTS: a clarify call from the mesh child blocks the agent
     # until the user answers it. The step watcher sees the clarify TOOL CALL
@@ -940,8 +940,7 @@ class HermesClient:
         turns' tools never bleed in. ``anchor`` is per-call — it is captured
         inside the turn lock and threaded to the recap, NOT stored as shared
         mutable client state, so concurrent bridge turns can never read
-        each other's boundary (see
-        docs/mesh-bridge-findings-2026-09-15-tool-recap-prior-turns.md).
+        each other's boundary.
         If ``anchor`` is None (session not resolvable, or a DB error at
         capture time) or its sid doesn't match the session being recap'd,
         fall back to no filter rather than guessing.
@@ -1128,8 +1127,7 @@ class HermesClient:
         for this turn and thread it into the recap. It is deliberately NOT
         stored as shared client state: chat() may run concurrently from the
         bridge's thread pool, and a shared mutable anchor would let one turn
-        overwrite another's boundary (see
-        docs/mesh-bridge-findings-2026-09-15-tool-recap-prior-turns.md).
+        overwrite another's boundary.
 
         ``sid`` may be None (session not yet resolvable) → returns None, and
         tool_recap() falls back to no filter (the old behavior) rather than

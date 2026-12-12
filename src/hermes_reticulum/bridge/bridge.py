@@ -186,7 +186,7 @@ class LXMFBridge:
 
         self._pool: ThreadPoolExecutor | None = None
 
-        # Bridge-level liveness proxy (Tier 4.5). Started in run_forever()
+        # Bridge-level liveness proxy. Started in run_forever()
         # after start()/announce(); probes RNS and pings systemd's watchdog.
         self.liveness: BridgeLiveness | None = None
 
@@ -321,7 +321,7 @@ class LXMFBridge:
         # registration, ratchet context) change after __init__; capturing it
         # here means /announce and the periodic re-announce always reference
         # the exact destination that was registered (see the 2026-09-15
-        # identity/announce hash-drift findings).
+        # identity/announce hash drift).
         self._delivery_hash = self.destination.hash
 
         self._pool = ThreadPoolExecutor(
@@ -637,7 +637,7 @@ class LXMFBridge:
         self.start()
         self.announce()
 
-        # Liveness proxy (Tier 4.5): probes RNS and pings systemd's
+        # Liveness proxy: probes RNS and pings systemd's
         # watchdog. Started after announce() so the bridge is fully up
         # before the first READY/WATCHDOG.
         self.liveness = BridgeLiveness()

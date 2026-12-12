@@ -1,4 +1,4 @@
-"""Context verification (card A2): compare the resolved Hermes context window
+"""Context verification: compare the resolved Hermes context window
 against the endpoint-reported n_ctx and warn exactly once per mismatch.
 
 Pure module: no rns/lxmf imports, no I/O — the endpoint-reported value arrives

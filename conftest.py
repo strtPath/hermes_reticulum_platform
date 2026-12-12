@@ -253,10 +253,10 @@ else:
             # fresh inbound is claimed before the handler runs. A busy
             # session instead dispatches the event INLINE and returns without
             # claiming it — the inline path sends its own ack through the
-            # platform adapter's ``send()`` and leaves the flag False
-            # (card A12 / findings 2026-11-01). A no-op here made admitted
-            # messages vanish in CI, where this stub replaces the gateway —
-            # green locally against the real base, red in CI.
+            # platform adapter's ``send()`` and leaves the flag False. A no-op
+            # here made admitted messages vanish in CI, where this stub
+            # replaces the gateway — green locally against the real base, red
+            # in CI.
             event._gateway_accepted = False
             handler = getattr(self, "_message_handler", None)
             if getattr(self, "_stub_busy_session", False):
