@@ -43,9 +43,9 @@ dev = [
 hermes-reticulum = "hermes_reticulum.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/strtPath/hermes_reticulum_platform"
-Repository = "https://github.com/strtPath/hermes_reticulum_platform"
-Issues = "https://github.com/strtPath/hermes_reticulum_platform/issues"
+Homepage = "https://github.com/strtPath/rns_hermes_endpoint"
+Repository = "https://github.com/strtPath/rns_hermes_endpoint"
+Issues = "https://github.com/strtPath/rns_hermes_endpoint/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
