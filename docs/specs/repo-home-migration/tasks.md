@@ -32,11 +32,11 @@ repo", D5's CHANGELOG link target, D9 — denotes today's
 above, in D1/D3, and in the Exclusions applies to the 2026-12-13 session and
 is superseded on the name only. The pending platform archive now applies to
 `hermes_reticulum_platform_legacy`. `rns-release` keeps tracking the platform
-repo: its `origin` remote was repointed to the legacy name on 2026-12-16. The
+repo: its `origin` remote was repointed to the legacy name. The
 post-check grep for `hermes_reticulum_platform` in README/QUICKSTART/pyproject
 no longer applies (those files now name the fork itself); the check is
-`strtPath/rns_hermes_endpoint` there, the same reading as the acceptance row
-about "the old URL".
+`strtPath/rns_hermes_endpoint` there, the same reading as the acceptance
+row's old-fork-URL check.
 
 Two lineages share the fork and never merge:
 
