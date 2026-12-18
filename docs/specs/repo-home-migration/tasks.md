@@ -47,8 +47,8 @@ before cuts. On 2026-12-18 the operator directed its `origin` back to
 `strtPath/hermes_reticulum_platform`, and its `dev` was fast-forwarded to
 `6a7c647` (docs-only delta from `43bbded`). The read-only-reference wording in
 step 6's `rns-release` bullet (`leave origin on the platform repo and push
-nothing`) and in D9's last sentence is superseded; the legacy repo on GitHub is
-the platform reference.
+nothing`) and in D9's read-only-reference sentence is superseded; the legacy
+repo on GitHub is the platform reference.
 
 Two lineages share the fork and never merge:
 
@@ -151,8 +151,9 @@ archive. The upstream lane is the only path to apolosan.
    - `rns-release` becomes the read-only platform reference: in
      `~/.hermes/work/rns-release`, `git fetch origin && git switch dev &&
      git merge --ff-only origin/dev`; leave `origin` on the platform repo and
-     push nothing. Its old worktrees stay historical. (Superseded — see the
-     2026-12-18 amendment.)
+     push nothing. (The reference role and the origin instruction are
+     superseded — see the 2026-12-18 amendment.) Its old worktrees stay
+     historical.
    - Archive only after the fork is confirmed and the ports are done; public,
      read-only, reversible; never private.
 
