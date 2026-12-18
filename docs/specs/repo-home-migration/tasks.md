@@ -25,18 +25,30 @@ fork of `apolosan/rns_hermes_endpoint`) and the branch roles are unchanged.
 
 Read every name in the body below as it stood on 2026-12-13: a
 `strtPath/rns_hermes_endpoint` is the fork's former name, and every
-`strtPath/hermes_reticulum_platform` in this card — the intro, step 1's clone
+`strtPath/hermes_reticulum_platform` in the 2026-12-13 body below — the intro, step 1's clone
 URL, step 6's `gh issue transfer -R` source, "leave origin on the platform
 repo", D5's CHANGELOG link target, D9 — denotes today's
 `strtPath/hermes_reticulum_platform_legacy`. The "never renamed" wording
 above, in D1/D3, and in the Exclusions applies to the 2026-12-13 session and
 is superseded on the name only. The pending platform archive now applies to
-`hermes_reticulum_platform_legacy`. `rns-release` keeps tracking the platform
-repo: its `origin` remote was repointed to the legacy name. The
+`hermes_reticulum_platform_legacy`. `rns-release`'s `origin` was briefly
+repointed to the legacy repo for that swap; see the 2026-12-18 amendment —
+`rns-release` is the gateway's runtime checkout and tracks fork `dev`. The
 post-check grep for `hermes_reticulum_platform` in README/QUICKSTART/pyproject
 no longer applies (those files now name the fork itself); the check is
 `strtPath/rns_hermes_endpoint` there, the same reading as the acceptance
 row's old-fork-URL check.
+
+**Amendment 2026-12-18 — `rns-release` tracks fork `dev`.** `rns-release` is
+the gateway's runtime and release checkout: every profile with the reticulum
+plugin has a `venv_path.txt` pointing at rns-release's `venv` and `src`
+(editable-installed to `rns-release/src`), and its `dev` is fast-forwarded
+before cuts. On 2026-12-18 the operator directed its `origin` back to
+`strtPath/hermes_reticulum_platform`, and its `dev` was fast-forwarded to
+`6a7c647` (docs-only delta from `43bbded`). The read-only-reference wording in
+step 6's `rns-release` bullet (`leave origin on the platform repo and push
+nothing`) and in D9's read-only-reference sentence is superseded; the legacy
+repo on GitHub is the platform reference.
 
 Two lineages share the fork and never merge:
 
@@ -139,7 +151,9 @@ archive. The upstream lane is the only path to apolosan.
    - `rns-release` becomes the read-only platform reference: in
      `~/.hermes/work/rns-release`, `git fetch origin && git switch dev &&
      git merge --ff-only origin/dev`; leave `origin` on the platform repo and
-     push nothing. Its old worktrees stay historical.
+     push nothing. (The reference role and the origin instruction are
+     superseded — see the 2026-12-18 amendment.) Its old worktrees stay
+     historical.
    - Archive only after the fork is confirmed and the ports are done; public,
      read-only, reversible; never private.
 
@@ -234,7 +248,8 @@ the docs PR intentionally moves `dev` off the copied tip.
   are built before a release merge to `main`; its `upstream` is the apolosan
   lane. New platform work uses per-task worktrees off `dev`; the U1 lane keeps
   `rns-u1-build`. `~/.hermes/work/rns-release` keeps the platform origin as a
-  read-only reference. Update the standing session note at execution.
+  read-only reference (superseded — see the 2026-12-18 amendment). Update the
+  standing session note at execution.
 
 ### Exclusions
 
