@@ -31,12 +31,22 @@ repo", D5's CHANGELOG link target, D9 — denotes today's
 `strtPath/hermes_reticulum_platform_legacy`. The "never renamed" wording
 above, in D1/D3, and in the Exclusions applies to the 2026-12-13 session and
 is superseded on the name only. The pending platform archive now applies to
-`hermes_reticulum_platform_legacy`. `rns-release` keeps tracking the platform
-repo: its `origin` remote was repointed to the legacy name. The
+`hermes_reticulum_platform_legacy`. `rns-release` briefly took the legacy name
+as its origin for that swap; see the 2026-12-18 amendment — it is the
+gateway's runtime checkout and tracks fork `dev`. The
 post-check grep for `hermes_reticulum_platform` in README/QUICKSTART/pyproject
 no longer applies (those files now name the fork itself); the check is
 `strtPath/rns_hermes_endpoint` there, the same reading as the acceptance
 row's old-fork-URL check.
+
+**Amendment 2026-12-18 — `rns-release` tracks fork `dev`.** `rns-release` is
+the gateway's runtime and release checkout: every profile's `venv_path.txt`
+points at its `venv` and `src` (editable-installed to `rns-release/src`), and
+its `dev` is fast-forwarded before cuts. Its `origin` was pointed back to
+`strtPath/hermes_reticulum_platform` on 2026-12-18 and its `dev`
+fast-forwarded to `6a7c647` (docs-only delta from `43bbded`). The "read-only
+platform reference" wording in step 6 and D9 is superseded; the legacy repo on
+GitHub is the platform reference.
 
 Two lineages share the fork and never merge:
 
