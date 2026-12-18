@@ -8,7 +8,9 @@
 Peer ruling 2026-12-08: the archived standalone bridge (branch
 `archive/hermes-reticulum-bridge` @ `f51cf96`, platform repo) is contributed
 back upstream. Upstream maintainer accepts "all your contribution" (issue #1,
-2026-12-04) and requires a real fork — `strtPath/rns_hermes_endpoint` exists.
+2026-12-04) and requires a real fork — `strtPath/hermes_reticulum_platform`
+(fork of apolosan's repo; named `strtPath/rns_hermes_endpoint` until the
+2026-12-16 rename) exists.
 Since the 2026-12-13 repo-home migration (M1), its `main`/`dev` carry the
 platform line; the `upstream` branch is the apolosan-rooted base (`ccd3beb`)
 the U-cards build on. The platform adapter
