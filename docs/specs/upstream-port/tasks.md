@@ -1,17 +1,22 @@
 <!-- Card bundle for the upstream port. Build work happens in the fork
      checkout (~/.hermes/work/rns-endpoint-fork), NOT in the shared platform
-     checkout. -->
+     checkout. After the M1 repo-home migration the checkout's `main` is the
+     platform line; the U-cards build on `upstream`. -->
 
 # Upstream port: bridge-era work back into apolosan/rns_hermes_endpoint
 
 Peer ruling 2026-12-08: the archived standalone bridge (branch
 `archive/hermes-reticulum-bridge` @ `f51cf96`, platform repo) is contributed
 back upstream. Upstream maintainer accepts "all your contribution" (issue #1,
-2026-12-04) and requires a real fork — `strtPath/rns_hermes_endpoint` exists,
-its `main` is synced with upstream `main` (`ccd3beb`; the stray `dev` mirror
-was deleted 2026-12-10). The Hermes platform adapter
-(`src/hermes_reticulum/plugin/`, `plugins/reticulum/`) does NOT move; the
-fork's own `plugin/adapter.py` is rewired in place (O-5).
+2026-12-04) and requires a real fork — `strtPath/hermes_reticulum_platform`
+(fork of apolosan's repo; named `strtPath/rns_hermes_endpoint` until the
+2026-12-16 rename) exists.
+Since the 2026-12-13 repo-home migration (M1), its `main`/`dev` carry the
+platform line; the `upstream` branch is the apolosan-rooted base (`ccd3beb`)
+the U-cards build on. The platform adapter
+(`src/hermes_reticulum/plugin/`, `plugins/reticulum/`) moved to the fork's
+`main`/`dev` with that migration; the upstream lane rewires upstream's own
+`plugin/adapter.py` in place (O-5) and never carries the platform plugin.
 
 Re-scoped 2026-12-12 after three senior card rounds (rounds 1–2 NO-GO,
 round 3 GO 4/5; 2026-12-12). The order is U1 core →
@@ -47,7 +52,8 @@ Cross-cutting gates for every PR:
 - License: upstream's MIT LICENSE governs in the fork; do not restate the
   platform's RNS terms-disclosure machinery anywhere. `install.sh` stays
   upstream's (O-6).
-- Branch naming on the fork: `step/U<n>-<slug>` off `main`/prior card head.
+- Branch naming on the fork: `step/U<n>-<slug>` off `upstream`/prior card head.
+  The fork's `main` is the platform line; never branch a U-card from it.
   PRs open against `apolosan:main` strictly one at a time; the next opens
   when the previous merges (rebase the chain on each merge).
 - PR bodies state mechanisms exactly as the shipped code does them: outbound

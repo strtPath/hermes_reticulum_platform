@@ -230,6 +230,15 @@ git show bridge-archive-v0.3.1:src/hermes_reticulum/bridge/README.md
 
 The `hermes-reticulum` console script that used to start it stays as a one-sentence shim: it names that branch and tag and exits 2, so a cron job or unit left over from a bridge deployment fails loudly instead of looking healthy.
 
+## Repository layout
+
+This repository carries the gateway platform and the upstream bridge line without merging them:
+
+- `main` is the release line; `dev` is the integration line where work lands first and merges to `main` for a release.
+- `upstream` is the standalone-bridge line rooted at [apolosan/rns_hermes_endpoint](https://github.com/apolosan/rns_hermes_endpoint). Contributions go back there only from branches based on `upstream`; platform code never enters those PRs.
+
+The repository is a GitHub fork of `apolosan/rns_hermes_endpoint`; the fork relationship is what lets those upstream PRs open. Ignore GitHub's "Sync fork" — the two lines are unrelated by design.
+
 ## Development
 
 ```bash
