@@ -16,6 +16,20 @@ fork is the only head-repo type that can open PRs against `apolosan:main`, so
 the relationship is load-bearing. Do not rename, detach, or delete the fork,
 and never use GitHub's "Sync fork".
 
+**Amendment 2026-12-16 — repo names swapped.** After M1 the operator swapped
+the two repository names: the fork `strtPath/rns_hermes_endpoint` is now
+`strtPath/hermes_reticulum_platform`, and the frozen platform repo is now
+`strtPath/hermes_reticulum_platform_legacy`. The fork relationship (still a
+fork of `apolosan/rns_hermes_endpoint`), the branch roles and the checkout
+roles are unchanged. The steps below describe what was executed on 2026-12-13
+under the names then in force; read `strtPath/rns_hermes_endpoint` as the
+fork's former name, and the "never renamed" wording above and in D1/D3 as
+superseded on the name only. The pending platform archive now applies to
+`hermes_reticulum_platform_legacy`. The post-check grep for
+`hermes_reticulum_platform` in README/QUICKSTART/pyproject no longer applies
+(those files now name the fork itself); check
+`strtPath/rns_hermes_endpoint` there instead.
+
 Two lineages share the fork and never merge:
 
 - `main`/`dev` — the platform project, history copied from the platform repo:
