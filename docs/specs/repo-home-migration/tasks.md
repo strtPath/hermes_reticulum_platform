@@ -18,17 +18,25 @@ and never use GitHub's "Sync fork".
 
 **Amendment 2026-12-16 — repo names swapped.** After M1 the operator swapped
 the two repository names: the fork `strtPath/rns_hermes_endpoint` is now
-`strtPath/hermes_reticulum_platform`, and the frozen platform repo is now
+`strtPath/hermes_reticulum_platform`, and the frozen platform repo
+`strtPath/hermes_reticulum_platform` is now
 `strtPath/hermes_reticulum_platform_legacy`. The fork relationship (still a
-fork of `apolosan/rns_hermes_endpoint`), the branch roles and the checkout
-roles are unchanged. The steps below describe what was executed on 2026-12-13
-under the names then in force; read `strtPath/rns_hermes_endpoint` as the
-fork's former name, and the "never renamed" wording above and in D1/D3 as
-superseded on the name only. The pending platform archive now applies to
-`hermes_reticulum_platform_legacy`. The post-check grep for
-`hermes_reticulum_platform` in README/QUICKSTART/pyproject no longer applies
-(those files now name the fork itself); check
-`strtPath/rns_hermes_endpoint` there instead.
+fork of `apolosan/rns_hermes_endpoint`) and the branch roles are unchanged.
+
+Read every name in the body below as it stood on 2026-12-13: a
+`strtPath/rns_hermes_endpoint` is the fork's former name, and every
+`strtPath/hermes_reticulum_platform` in this card — the intro, step 1's clone
+URL, step 6's `gh issue transfer -R` source, "leave origin on the platform
+repo", D5's CHANGELOG link target, D9 — denotes today's
+`strtPath/hermes_reticulum_platform_legacy`. The "never renamed" wording
+above, in D1/D3, and in the Exclusions applies to the 2026-12-13 session and
+is superseded on the name only. The pending platform archive now applies to
+`hermes_reticulum_platform_legacy`. `rns-release` keeps tracking the platform
+repo: its `origin` remote was repointed to the legacy name on 2026-12-16. The
+post-check grep for `hermes_reticulum_platform` in README/QUICKSTART/pyproject
+no longer applies (those files now name the fork itself); the check is
+`strtPath/rns_hermes_endpoint` there, the same reading as the acceptance row
+about "the old URL".
 
 Two lineages share the fork and never merge:
 
@@ -174,7 +182,8 @@ the docs PR intentionally moves `dev` off the copied tip.
 - Given the platform repo, when checked after the copy, then `main`/`dev` SHAs
   are unchanged and no push has landed.
 - Given the fork's `dev` after the docs PR merges, when the
-  README/QUICKSTART/pyproject are grepped for the old URL, then there are zero
+  README/QUICKSTART/pyproject are grepped for `strtPath/rns_hermes_endpoint`
+  (the old fork URL; see the 2026-12-16 amendment), then there are zero
   hits; the U-card text no longer says "off `main`" or "does NOT move".
 - Given the fork's `dev` after M1, when the U-card branch base is read, then it
   is `upstream`.
