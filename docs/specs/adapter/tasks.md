@@ -36,7 +36,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A12 | Stop false `⛔ Access not authorized.` after a busy-session inline command: the base leaves `_gateway_accepted` False on the inline-dispatch paths, so the adapter's D7 deny signal fires for an allowlisted peer | A3 | `/stop`, `/new` and a clarify answer mid-turn get their own ack and no rejection; a genuine gateway deny still logs a desync line and sends the canned reply | merged 2026-11-15 (PR #40, senior review 5/5 round 3); live `/stop` mesh confirmation still open |
 | A13 | Retire the `platform_hint` line forbidding markdown, for a mesh that renders markdown and code blocks | - | the hint no longer forbids markdown; the bandwidth caveat survives | merged 2026-11-10 (PR #37) |
 | A14 | A12 residue: inline paths that handle an event but send nothing (handler yields no text; the base swallows the inline-dispatch exception; queue-mode busy-text debounce parks the follow-up) still read as a D7 deny under A12's evidence rule | A12 | the upstream flag fix lands and the evidence rule retires, or an upstream-safe signal separates handled-but-silent from dropped; until then the documented silent-inline paths are known false-alarm surfaces | open, proposed 2026-11-14 |
-| A15 | Real-base harness double-loads `gateway.platforms.event`, so `MessageType` comparisons inside `base.py` are dead in tests — a green-suite blind spot | - | one event module loaded, conftest identity assert, and the silently-untested base branches re-audited | open, proposed 2026-11-14 |
+| A15 | Real-base harness double-loads `gateway.platforms.event`, so `MessageType` comparisons inside `base.py` are dead in tests — a green-suite blind spot | - | four pinned identities sharing one module per name, real-base identity test node, and a bounded audit of the dead branches in verification.md | open, proposed 2026-11-14; rev 2 2026-12-20 after senior round-1 NO-GO (D1-D4 ruled) |
 | A16 | `scripts/security-sweep.py` silently passes a nonexistent path argument, so `security-sweep.py origin/dev..HEAD` is a false green | - | nonexistent paths exit nonzero and a git-range-looking argument is honored or rejected loudly | code merged into dev 2026-11-21 (PR #2; same-day follow-up teaches the sweep to allow GitHub noreply author addresses) |
 | A17 | One mesh identity per profile: per-profile default storage path and an identity collision refused once with a named error; `rnsd` and interfaces stay shared | two-profile test harness (A11 handoff) | two profiles on one box connect with distinct identities; the platform-default home's address does not change | open, amended 2026-12-07 (recheck: R-1a ownership carve, R-2 widened trigger; harness first) |
 | A18 | `docs/skills/repo-navigation.md` is stale: its code map lists five pre-move paths (`src/hermes_reticulum/{cli,core/*}.py`, now under `bridge/`), says "build cards A1-A10" while tasks.md runs to A17, and still calls `adapter` a live branch (deleted 2026-10-24) | - | every path in the navigation table resolves in-tree; card and branch references match the tree | open, proposed 2026-11-21 (PR #3 review, finding F3) |
@@ -704,43 +704,113 @@ upstream-safe adapter signal settles the shape.
 
 ## Card A15: the real-base harness double-loads `gateway.platforms.event`
 
-**Build:** conftest loads `gateway.platforms.base` before `gateway.platforms.event`
-(conftest.py:104-112); `base.py:441`'s module-level import executes event.py once and conftest
-then re-executes it under the same module name. Two enum classes share a repr but not
-identity, so `base_mod.MessageType is MessageType` is False and every
-`event.message_type == MessageType...` comparison inside base (1562, 1704-1735, 3702, 4076)
-evaluates False in real-base runs — those branches are silently untested. Surfaced while
-repro-ing the A14 queue-mode residue (senior review round 2, 2026-11-14): the repro needed a
-forced `_is_queue_text_debounce_candidate` because the dead comparison routes every text event
-down the else-branch. Same defect class as A12/A14's lesson: a green suite that is not
-exercising what its docstring claims.
-**Spec basis:** none — harness correctness; it undermines the real-base evidence mode every
-adapter card's verification leans on.
+**Build:** conftest's real-base branch loads `gateway.platforms.base`
+(`conftest.py:127-130`) and only then re-loads `gateway.platforms.event`
+under the same module name (`conftest.py:131-135`; `_load` at `:94-99`
+installs the fresh module into `sys.modules` before exec). base's own
+module-level imports reach event first — `base.py:25` via
+`base_media_flags.py:4`, and `base.py:431` via `helpers.py:23` — and
+`base.py:444` binds names from that first module; conftest's second `_load`
+re-executes event.py into a second module object. base holds the first
+`MessageEvent` / `MessageType` / `ProcessingOutcome` class objects; anything
+imported after conftest (the adapter,
+`src/hermes_reticulum/plugin/adapter.py:44`, and the tests) gets the second —
+`base.MessageType is sys.modules["gateway.platforms.event"].MessageType` is
+False in every real-base run. For second-module inbound events and foreign
+`ProcessingOutcome` members, every `event.message_type == MessageType.*`
+comparison and the `ProcessingOutcome` lookup inside base therefore evaluate
+False, and those branches are silently untested (base's own calls that pass
+its own enum still match). The same reload hits
+`gateway.config`: `base.py:429` imports `Platform` from it while conftest
+re-executes it (`conftest.py:137-140`), so base's `Platform` and the adapter's
+are distinct enum classes too.
+
+The fix is confined to conftest.py and tests (no shipping-code change, no
+gateway edit): make `_load` idempotent — when `name` is already in
+`sys.modules`, return that module instead of re-executing it — and load
+`gateway.platforms.event` and `gateway.config` once before
+`gateway.platforms.base` in the real-base branch, so base's own imports and
+conftest share one module object per name. Then pin the identities in
+conftest's real-base branch: `base.MessageEvent is event.MessageEvent`,
+`base.MessageType is event.MessageType`,
+`base.ProcessingOutcome is event.ProcessingOutcome`,
+`base.Platform is config.Platform`.
+
+**Spec basis:** none — harness correctness; it undermines the real-base
+evidence mode every adapter card's verification leans on. Surfaced while
+repro-ing the A14 queue-mode residue (senior review round 2, 2026-11-14).
+Same defect class as A12/A14's lesson: a green suite that is not exercising
+what its docstring claims. Line numbers here were measured on the live gateway
+source at the 2026-12-20 re-cut (`base.py` ~4,571 lines); the symbols are
+authoritative and were re-derived then.
+
 **Acceptance:**
-- Given real-base mode, When conftest finishes loading, Then exactly one
-  `gateway.platforms.event` module object exists and a conftest assert pins
-  `base.MessageType is MessageType`.
-- Given that assert holds, When the real-base suite runs, Then the branches that were dead
-  (photo/queue/merge routing in `_handle_message_while_active` and the sites above) are
-  re-audited and any verification row whose premise leaned on a dead comparison is corrected.
-**Status:** open, proposed 2026-11-14. Test-honesty only; no shipping-code change. A12's
-real-base runs did not depend on the dead comparisons (round-2 review confirmed), but the
-re-audit must land before their evidence rows are quoted as complete.
-**Round-3 review notes (2026-11-15), for the builder:** the blast radius is wider than
-MessageType — the same double-load also kills `ProcessingOutcome` identity at
-`base.py:3434-3435` (the `{...SUCCESS: ...}.get(outcome)` lookup). Foreign members are
-minted by modules that import `ProcessingOutcome` straight from `gateway.platforms.event` —
-`gateway/session_ingress.py:8` and `gateway/session_producer_lifecycle.py:20` — and
-`session_producer_lifecycle.py:59` walks them into
-`_run_processing_hook('on_processing_complete', ...)`; `gateway/run_turn.py:25` imports it
-from base, so that path is safe. Another symptom of the same split. The
-parenthetical site list above also misses two `message_type == MessageType.*` comparisons —
-`base.py:4090` (`merge_text=`) and `base.py:4132` (`MessageType.VOICE`) — add them to the
-re-audit list. And row 1 of the acceptance above hides a trap: the "exactly one module
-object" count clause already passes on the broken state — only one object is live at count
-time, the first being collected once its classes keep the namespace alive — so a count-only
-fix is green on the defect; the identity assert is the load-bearing half. Full verdict:
-`~/.hermes/reviews/pr40-seniordev-round3-verdict.txt` on the dev machine.
+1. Given real-base mode, When conftest finishes loading, Then the identity
+   pins hold: `base.MessageEvent is event.MessageEvent`,
+   `base.MessageType is event.MessageType`,
+   `base.ProcessingOutcome is event.ProcessingOutcome`, and
+   `base.Platform is config.Platform` (against the `gateway.platforms.event` /
+   `gateway.config` objects in `sys.modules`). The assertion is identity, not
+   a module count — a `sys.modules` count is 1 on the broken and the fixed
+   tree alike. It lives inside conftest's `if _GATEWAY_SITE:` real-base
+   branch (the stub branch installs only minimal stand-in modules, with no
+   base `MessageEvent`/`ProcessingOutcome`, and asserts nothing), and a
+   pytest node under `tests/` guarded like `_GATEWAY_BASE_IS_STUB`
+   (`tests/test_reticulum_adapter.py:1891-1893`) pins the same identities so
+   the fix has a test node.
+2. Given the identity fix, When the dead comparisons are re-audited against
+   the current gateway source, Then `docs/specs/adapter/verification.md`
+   records, for each site below (symbol + line), that no test covers or
+   asserts the dead behaviour today (naming any guard reached incidentally
+   through a live path — `coerce_plaintext_gateway_command` via
+   `handle_message`'s call at `base.py:3798-3799`, `sender_may_see_activity`
+   via `_run_processing_hook` at `base.py:3325`) and that no existing
+   verification row leaned on it. The sites:
+   `coerce_plaintext_gateway_command` (`base.py:1514`),
+   `merge_pending_message_event` (`base.py:1655-1680`),
+   `on_processing_complete`'s `ProcessingOutcome` lookup (`base.py:3301`,
+   lookup `:3317-3318`; foreign members minted at
+   `gateway/session_ingress.py:8` and
+   `gateway/session_producer_lifecycle.py:23` and walked in at `:76`; the
+   reverse case is adapter overrides that import `ProcessingOutcome` from
+   event, `gateway/relay/adapter.py:27/:2132-2134` — `run_turn.py:27` is safe
+   for base's own hook only), `_is_queue_text_debounce_candidate`
+   (`base.py:3585`, the A14 queue residue), `_pending_takes_text`
+   (`base.py:3600`), the photo branch (`base.py:3928`), `merge_text=`
+   (`base.py:3942`), `_wants_auto_tts` (`base.py:3967`), and
+   `helpers.py:316`'s `sender_may_see_activity`. Regression tests for these
+   branches are recorded in a gap table in the A15 `verification.md` section
+   (each uncovered branch and its follow-up card/findings-note path), not
+   required in this build; the identity test node is this card's regression
+   test.
+3. Red-first (A24 substitute): Given the committed real-base-only identity
+   test node, When it runs at head in a throwaway worktree with `conftest.py`
+   restored from the base commit (or at the base commit with the head's test
+   file copied in), Then it fails with `base.MessageType is event.MessageType`
+   False; When it runs at head, Then it passes. `scripts/red-check.sh` reports
+   NOT APPLICABLE here (with no `src/` change it exits before the UNCOVERED
+   check, so NOT COVERED is unreachable unless the diff also touches `src/`);
+   the raw before/after node output is pasted in the PR body and recorded in
+   `verification.md`.
+
+**Status:** open, proposed 2026-11-14; rev 2 re-cut 2026-12-20 after senior
+round-1 NO-GO. Rulings 2026-12-20 (operator): D1 pin and fix all four
+identities — MessageEvent, MessageType, ProcessingOutcome, Platform; D2 the
+fix is an idempotent `_load` (reuse `sys.modules[name]`) with event and
+config loaded once before base; D3 the red-first substitute is a committed
+real-base-only identity test node run against the base conftest (red) and at
+head (green), raw output in `verification.md` and the PR body, `red-check.sh`
+left unchanged; D4 row 2's deliverable is the bounded written audit in
+`verification.md` plus the identity node, dead-branch regression tests
+recorded as gap records (not required). Test-honesty only; no shipping-code
+change. A12 remains merged and its real-base test does not depend on the dead
+comparisons: the inline bypass/clarify branches return before base's
+photo/queue/merge/auto-TTS comparisons (`base.py:3861-3892` precedes `:3928`,
+`:3933`, `:3941-3942`), and `coerce_plaintext_gateway_command` — reached
+earlier at `base.py:3798-3799` — is a no-op for /model, /approve, yes in both
+broken and fixed states. No verification row's stated premise leans on one as
+of this re-cut.
+
 
 ## Card A16: security-sweep blesses nonexistent paths
 
