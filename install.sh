@@ -93,6 +93,10 @@ while [[ $# -gt 0 ]]; do
                 echo "✗ --python requires a value: an interpreter path or command name"
                 exit 1
             fi
+            if [[ -z "$2" ]]; then
+                echo "✗ --python requires a non-empty value: an interpreter path or command name"
+                exit 1
+            fi
             PYTHON_FLAG="$2"
             shift 2
             ;;
@@ -468,10 +472,10 @@ _probe_python_version() {
     return 1
 }
 
-# One numeric comparison of the pair, so 4.0 passes (400 >= 311).
+# One numeric comparison of the pair, so 4.0 passes (major > 3).
 _python_version_ok() {
     local major="$1" minor="$2"
-    (( 10#$major * 100 + 10#$minor >= 311 ))
+    (( 10#$major > 3 || (10#$major == 3 && 10#$minor >= 11) ))
 }
 
 # Strict selection for --python / HERMES_RETICULUM_PYTHON: every failure exits

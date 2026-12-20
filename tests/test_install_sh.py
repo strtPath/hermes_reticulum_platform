@@ -1461,7 +1461,11 @@ def test_a38_row1_help_lists_python_in_header_and_option_block():
     proc = run_installer(Path("/tmp"), "--help")
     assert proc.returncode == 0, out_of(proc)
     out = out_of(proc)
-    assert "--python" in out
+    lines = out.splitlines()
+    usage = [ln for ln in lines if ln.startswith("Usage:")]
+    assert usage and "--python VALUE" in usage[0], out
+    assert any(ln.startswith("  --python VALUE") for ln in lines), out
+    assert "HERMES_RETICULUM_PYTHON" in out
     head = "\n".join(INSTALL.read_text(encoding="utf-8").splitlines()[:25])
     assert "--python" in head
 
@@ -1548,6 +1552,102 @@ def test_a38_row2_python_with_global_refused_and_creates_nothing(tmp_path):
     assert not (box / "rel").exists()
     assert not (home / ".hermes").exists()
     assert not (home / ".reticulum").exists()
+
+
+def test_a38_row2_empty_python_value_is_rejected(tmp_path):
+    """Row 2: an explicit empty --python "" is refused with exit 1 before any
+    write, in venv and --global modes alike, and a later empty value is not
+    mistaken for an absent flag (never falling through to default selection,
+    never a global install, and never erasing an earlier valid --python)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    box = tmp_path / "box"
+    box.mkdir()
+    cases = [
+        (
+            "venv mode",
+            ["--no-service", "--venv", home / "nested" / "venv", "--python", ""],
+        ),
+        (
+            "global mode",
+            ["--no-service", "--venv", "rel/venv", "--global", "--python", ""],
+        ),
+        (
+            "last wins empty",
+            [
+                "--no-service",
+                "--venv",
+                home / "venv2",
+                "--python",
+                sys.executable,
+                "--python",
+                "",
+            ],
+        ),
+    ]
+    for label, args in cases:
+        proc = run_installer(home, *args, cwd=box)
+        out = out_of(proc)
+        assert proc.returncode == 1, (label, proc.returncode, out)
+        assert "--python" in out and "empty" in out, (label, out)
+        assert "Unknown option: --python" not in out, (label, out)
+        assert not (home / "nested").exists(), label
+        assert not (home / "venv2").exists(), label
+        assert not (box / "rel").exists(), label
+        assert not (home / ".hermes").exists(), label
+
+
+def test_a38_row2_unreadable_version_is_rejected(tmp_path):
+    """Row 2: an executable --python whose --version is garbage or exits
+    nonzero exits 1 naming the option, the value and what it resolved to,
+    before writing anything."""
+    garbage = _a38_write_script(
+        tmp_path / "garbage" / "python-a38",
+        "#!/bin/sh\necho 'not a python version'\nexit 0\n",
+    )
+    failing = _a38_write_script(
+        tmp_path / "failing" / "python-a38",
+        "#!/bin/sh\nexit 1\n",
+    )
+    for label, interp in (("garbage", garbage), ("nonzero", failing)):
+        home = tmp_path / f"home-{label}"
+        home.mkdir()
+        proc = run_installer(
+            home,
+            "--no-service",
+            "--venv",
+            home / "nested" / "venv",
+            "--python",
+            str(interp),
+        )
+        out = out_of(proc)
+        assert proc.returncode == 1, (label, out)
+        assert "--python" in out and str(interp) in out, (label, out)
+        assert "resolved to" in out and "did not report Python" in out, (label, out)
+        assert not (home / "nested").exists(), label
+        assert not (home / ".hermes").exists(), label
+
+
+def test_a38_check_ignores_python_option_and_env(tmp_path):
+    """Piece 1: --check ignores --python and HERMES_RETICULUM_PYTHON as it
+    ignores --venv — same report and exit code, no interpreter error, and no
+    write even with a bogus value."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / ".hermes"
+    root.mkdir()
+    (root / "config.yaml").write_text("platforms: {}\n", encoding="utf-8")
+    plain = run_installer(home, "--check", root)
+    with_flag = run_installer(home, "--check", root, "--python", "/no/such/a38-python")
+    with_env = run_installer(
+        home,
+        "--check",
+        root,
+        env_extra={"HERMES_RETICULUM_PYTHON": "/no/such/a38-python"},
+    )
+    for label, proc in (("flag", with_flag), ("env", with_env)):
+        assert proc.returncode == plain.returncode, (label, out_of(proc))
+        assert out_of(proc) == out_of(plain), (label, out_of(proc))
 
 
 def test_a38_env_validation_precedence_and_last_wins(tmp_path):
@@ -1715,6 +1815,41 @@ def test_a38_row3_default_selection_probe_and_hermes_shebang(tmp_path):
     line = _a38_selection_run(tmp_path / "oldhost", (old_bin,))
     assert str(expected_probe2) in line and version_probe2 in line, line
     assert str(_a38_canonical(old_bin / "python3.14")) not in line, line
+
+
+def test_a38_row3_accepts_major_four_and_direct_shebang(tmp_path):
+    """Row 3: a stub reporting Python 4.0 is accepted (pair comparison, not
+    two independent >= tests), and a hermes whose shebang names the
+    interpreter by direct path (no /usr/bin/env wrapper) is attempted."""
+    four = _a38_interpreter(
+        tmp_path / "four" / "python-four", version="4.0", without_pip_venv=True
+    )
+    home = tmp_path / "four-home"
+    home.mkdir()
+    box = tmp_path / "four-box"
+    box.mkdir()
+    stubs = tmp_path / "four-stubs"
+    log = tmp_path / "four-pip.log"
+    _make_stub(stubs, "pip", log)
+    proc = run_installer(
+        home,
+        "--no-service",
+        "--venv",
+        home / "venv",
+        "--python",
+        str(four),
+        path_prefix=(stubs,),
+        cwd=box,
+    )
+    out = out_of(proc)
+    assert proc.returncode == 0, out
+    assert f"✓ Found Python 4.0 ({_a38_canonical(four)})" in out, out
+
+    direct_bin = tmp_path / "direct" / "bin"
+    fake_py = _a38_interpreter(direct_bin / "python3.14", version="3.14.2")
+    _a38_write_script(direct_bin / "hermes", f"#!{fake_py}\nexit 0\n")
+    line = _a38_selection_run(tmp_path / "direct", (direct_bin,))
+    assert str(_a38_canonical(fake_py)) in line and "3.14.2" in line, line
 
 
 def test_a38_row5_default_run_matches_today_and_empty_env_is_unset(tmp_path):
