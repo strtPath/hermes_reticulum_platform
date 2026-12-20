@@ -3008,8 +3008,9 @@ Three pieces:
    the value when present, and what it resolved to. `--python` with `--global`
    is refused (no venv exists to build) and the env override is ignored in
    global mode; `--check` ignores `--python` as it ignores `--venv`. The chosen
-   absolute path is printed; keep today's version display string (patch
-   component included) and use the parsed pair only for the comparison. `--help`
+   absolute path is printed; keep today's version display string (major.minor
+   only, per the 2026-12-18 ruling) and use the parsed pair only for the
+   comparison. `--help`
    lists the option in both the usage header and the option block.
 2. Default selection: when `hermes` resolves to a file whose `#!` line names a
    python interpreter, attempt that interpreter; otherwise keep today's PATH
@@ -3083,7 +3084,10 @@ commit: rows 1-4 red, row 5 green.
 and report the chosen absolute path/version; attempt host detection only when
 identifiable. D2 ruled: `--python` takes a path when the value contains `/`,
 else a command name; both canonicalized to an absolute path. D3 ruled: the
-mismatch guard is the shim's one WARNING; `--check` gets no line.
+mismatch guard is the shim's one WARNING; `--check` gets no line. Ruled
+2026-12-18 (operator): row 5's version display stands — the `✓ Found Python`
+line keeps today's major.minor (only the interpreter token becomes the
+chosen absolute path).
 
 ## Branch and PR workflow
 

@@ -38,12 +38,14 @@ from __future__ import annotations
 import glob
 import logging
 import os
+import re
 import sys
 
 logger = logging.getLogger("reticulum-plugin")
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _MARKER = os.path.join(_HERE, "venv_path.txt")
+_MISMATCH_WARNED = False
 
 
 def _roots() -> list[str]:
@@ -74,6 +76,48 @@ def _importable_dirs(root: str):
         os.path.join(root, "lib", "python*", "site-packages"),  # POSIX layout
     ):
         yield from glob.glob(pattern)
+
+
+def _site_packages_minor(candidate: str):
+    """Return ``(major, minor)`` from the ``pythonX.Y`` dir above *candidate*.
+
+    The regex is applied to that directory name, never the whole candidate
+    path, so a marker root whose own name contains ``python3.11`` cannot win
+    the search. ``python3.13t`` (free-threaded) yields ``(3, 13)``; an
+    unparsable name yields ``None`` and is skipped silently.
+    """
+    name = os.path.basename(os.path.dirname(candidate))
+    match = re.match(r"python(\d+)\.(\d+)", name)
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def _warn_on_minor_mismatch(candidate: str) -> None:
+    """Log one mismatch WARNING per process; never refuse or raise."""
+    global _MISMATCH_WARNED
+    if _MISMATCH_WARNED:
+        return
+    found = _site_packages_minor(candidate)
+    if found is None:
+        return
+    running = sys.version_info[:2]
+    if found == running:
+        return
+    _MISMATCH_WARNED = True
+    logger.warning(
+        "reticulum plugin: %s lists a Python %d.%d site-packages (%s), but "
+        "this gateway runs Python %d.%d (minor %d vs minor %d); re-run "
+        "install.sh --python <gateway interpreter> to rebuild the venv",
+        _MARKER,
+        found[0],
+        found[1],
+        candidate,
+        running[0],
+        running[1],
+        found[1],
+        running[1],
+    )
 
 
 def _extend_sys_path() -> None:
@@ -108,6 +152,7 @@ def _extend_sys_path() -> None:
             if candidate.endswith("site-packages") and os.path.isdir(candidate):
                 sys.path.insert(0, candidate)
                 logger.debug("reticulum plugin: added deps path %s to sys.path", candidate)
+                _warn_on_minor_mismatch(candidate)
 
 
 def _noop_register(ctx) -> None:  # pragma: no cover - fallback path

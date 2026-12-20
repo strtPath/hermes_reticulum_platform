@@ -6,6 +6,10 @@
 # Usage:
 #   bash install.sh              # Install with default settings
 #   bash install.sh --venv PATH  # Install into specific venv
+#   bash install.sh --python VALUE  # Build the venv with this interpreter
+#                               #   (a path containing '/' or a command name on
+#                               #   PATH; also HERMES_RETICULUM_PYTHON; refused
+#                               #   with --global)
 #   bash install.sh --global     # Install globally (needs pip --break-system-packages)
 #   bash install.sh --service    # Accepted, no-op: the bridge unit is archived
 #   bash install.sh --no-service # Skip the (retired) service step
@@ -43,6 +47,7 @@ CHECK_ROOT=""
 ENABLE_MESH=""
 ANNOUNCE_NAME=""
 ENABLE_TOOL_GATE=""
+PYTHON_FLAG=""
 
 # Mirror of the Hermes profile-root semantics (hermes_constants): a directory
 # is the Hermes root that holds homes when it is named .hermes, is the default
@@ -82,6 +87,18 @@ while [[ $# -gt 0 ]]; do
         --global)
             INSTALL_MODE="global"
             shift
+            ;;
+        --python)
+            if [[ $# -lt 2 ]]; then
+                echo "✗ --python requires a value: an interpreter path or command name"
+                exit 1
+            fi
+            if [[ -z "$2" ]]; then
+                echo "✗ --python requires a non-empty value: an interpreter path or command name"
+                exit 1
+            fi
+            PYTHON_FLAG="$2"
+            shift 2
             ;;
         --service)
             INSTALL_SERVICE="yes"
@@ -127,8 +144,9 @@ while [[ $# -gt 0 ]]; do
             fi
             ;;
         --help|-h)
-            echo "Usage: bash install.sh [--venv DIR] [--global] [--service] [--no-service] [--hermes-home HOME] [--enable-mesh --announce-name NAME] [--enable-tool-gate] [--check [ROOT]]"
+            echo "Usage: bash install.sh [--venv DIR] [--python VALUE] [--global] [--service] [--no-service] [--hermes-home HOME] [--enable-mesh --announce-name NAME] [--enable-tool-gate] [--check [ROOT]]"
             echo "  --venv DIR    Install into a virtual environment (default: \$SCRIPT_DIR/venv; a relative DIR is resolved against the current directory)"
+            echo "  --python VALUE  Build the venv with this Python interpreter: a path containing '/' or a command name on PATH (default: the interpreter named on hermes's #! line, else python3.13/3.12/3.11/3 on PATH); also HERMES_RETICULUM_PYTHON; refused with --global"
             echo "  --global      Install globally (needs --break-system-packages or pipx)"
             echo "  --service     Accepted, no-op: the standalone bridge unit is archived"
             echo "  --no-service  Accepted, no-op: there is no service step to skip"
@@ -341,6 +359,15 @@ PY
     exit 0
 fi
 
+# ─── A38: --python has no meaning with --global ───
+# Global mode installs into the host environment and creates no venv, so
+# --python is refused by name before any write. --check exited above and
+# ignores --python, as it ignores --venv.
+if [[ -n "$PYTHON_FLAG" && "$INSTALL_MODE" == "global" ]]; then
+    echo "✗ --python cannot be combined with --global: --global creates no venv to build"
+    exit 1
+fi
+
 # ─── Resolve the target Hermes home (A21/D-1) ───
 # Precedence: --hermes-home flag > $HERMES_HOME env > ${HOME}/.hermes. A named
 # (flag/env) home must already exist — a typo must not fabricate a home no
@@ -394,24 +421,145 @@ fi
 echo "═══ Hermes for Reticulum — Installer ═══"
 echo ""
 
-# ─── Check Python version ───
-PYTHON=""
-for candidate in python3.13 python3.12 python3.11 python3; do
-    if command -v "$candidate" &>/dev/null; then
-        # Portable version extraction (BSD/macOS grep has no -P).
-        # `python3 --version` prints e.g. "Python 3.14.7" → take field 2, keep major.minor.
-        version=$("$candidate" --version 2>&1 | awk 'NR==1{print $2}' | cut -d. -f1,2)
-        major=$(echo "$version" | cut -d. -f1)
-        minor=$(echo "$version" | cut -d. -f2)
-        if [[ "$major" -ge 3 && "$minor" -ge 11 ]]; then
-            PYTHON="$candidate"
-            echo "✓ Found Python $version ($candidate)"
-            break
-        fi
+# ─── A38: choose the interpreter that builds the venv ───
+# Precedence: --python > HERMES_RETICULUM_PYTHON > host attempt > PATH probe.
+# A value containing '/' is a path; anything else is a command name resolved
+# with command -v. Either way it must resolve to a regular executable file
+# whose path contains '/', canonicalized the A34 way (cd + pwd -P; the final
+# symlink component may stay unresolved). --global ignores the env override,
+# and --python was refused above for that mode.
+_resolve_python_path() {
+    local value="$1" resolved dir base
+    if [[ "$value" == */* ]]; then
+        resolved="$value"
+    else
+        resolved="$(command -v "$value" 2>/dev/null || true)"
     fi
-done
+    [[ -n "$resolved" && "$resolved" == */* && -f "$resolved" && -x "$resolved" ]] || return 1
+    dir="$(dirname "$resolved")"
+    base="$(basename "$resolved")"
+    dir="$(cd "$dir" && pwd -P)" || return 1
+    printf '%s\n' "${dir%/}/$base"
+}
 
-if [[ -z "$PYTHON" ]]; then
+# Raw resolution (before the executable checks) for failure text.
+_python_resolution_text() {
+    local value="$1" resolved
+    if [[ "$value" == */* ]]; then
+        printf '%s\n' "$value"
+        return 0
+    fi
+    resolved="$(command -v "$value" 2>/dev/null || true)"
+    if [[ -n "$resolved" ]]; then
+        printf '%s\n' "$resolved"
+    else
+        printf '<not found on PATH>\n'
+    fi
+}
+
+# Run --version and parse `Python <major>.<minor>` once; sets _PY_VERSION
+# (today's display string: major.minor only — ruling 2026-12-18) plus
+# _PY_MAJOR/_PY_MINOR for the >= 3.11 comparison.
+_probe_python_version() {
+    local path="$1" out line
+    out="$("$path" --version 2>&1)" || return 1
+    line="${out%%$'\n'*}"
+    if [[ "$line" =~ Python[[:space:]]+([0-9]+)\.([0-9]+) ]]; then
+        _PY_MAJOR="${BASH_REMATCH[1]}"
+        _PY_MINOR="${BASH_REMATCH[2]}"
+        _PY_VERSION="${_PY_MAJOR}.${_PY_MINOR}"
+        return 0
+    fi
+    return 1
+}
+
+# One numeric comparison of the pair, so 4.0 passes (major > 3).
+_python_version_ok() {
+    local major="$1" minor="$2"
+    (( 10#$major > 3 || (10#$major == 3 && 10#$minor >= 11) ))
+}
+
+# Strict selection for --python / HERMES_RETICULUM_PYTHON: every failure exits
+# 1 naming the option (or env var), the value and what it resolved to, before
+# the relative--venv anchor can create a parent directory.
+_select_explicit_python() {
+    local source="$1" value="$2" resolved raw
+    if ! resolved="$(_resolve_python_path "$value")"; then
+        raw="$(_python_resolution_text "$value")"
+        echo "✗ $source '$value': resolved to '$raw', which is not a regular executable file (pass a path containing '/' or a command name on PATH)"
+        exit 1
+    fi
+    if ! _probe_python_version "$resolved"; then
+        echo "✗ $source '$value': resolved to '$resolved', but its --version did not report Python <major>.<minor>"
+        exit 1
+    fi
+    if ! _python_version_ok "$_PY_MAJOR" "$_PY_MINOR"; then
+        echo "✗ $source '$value': resolved to '$resolved' (Python $_PY_VERSION); Python 3.11+ is required"
+        exit 1
+    fi
+    PYTHON="$resolved"
+    echo "✓ Found Python $_PY_VERSION ($PYTHON)"
+}
+
+# D1: when `hermes` resolves to a file whose #! line names a Python
+# interpreter, attempt that interpreter. A shell wrapper, an unreadable file
+# or any failed attempt returns 1 so the caller falls back to the PATH probe;
+# it never exits 1 itself.
+_attempt_host_python() {
+    local hermes first line candidate base resolved i
+    local -a tokens=()
+    hermes="$(command -v hermes 2>/dev/null || true)"
+    [[ -n "$hermes" && "$hermes" == */* && -f "$hermes" && -r "$hermes" ]] || return 1
+    first=""
+    IFS= read -r first < "$hermes" || true
+    [[ "$first" == "#!"* ]] || return 1
+    line="${first#\#!}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -n "$line" ]] || return 1
+    read -r -a tokens <<< "$line"
+    [[ "${#tokens[@]}" -ge 1 ]] || return 1
+    if [[ "$(basename "${tokens[0]}")" == "env" ]]; then
+        i=1
+        while [[ "$i" -lt "${#tokens[@]}" && "${tokens[$i]}" == -* ]]; do
+            i=$((i + 1))
+        done
+        [[ "$i" -lt "${#tokens[@]}" ]] || return 1
+        candidate="${tokens[$i]}"
+    else
+        candidate="${tokens[0]}"
+    fi
+    base="$(basename "$candidate")"
+    [[ "$base" =~ ^python([0-9]+(\.[0-9]+)?[a-z]?)?$ ]] || return 1
+    resolved="$(_resolve_python_path "$candidate")" || return 1
+    _probe_python_version "$resolved" || return 1
+    _python_version_ok "$_PY_MAJOR" "$_PY_MINOR" || return 1
+    PYTHON="$resolved"
+    return 0
+}
+
+# Today's PATH probe kept as the fallback: first candidate reporting >= 3.11.
+_probe_path_python() {
+    local candidate resolved
+    for candidate in python3.13 python3.12 python3.11 python3; do
+        resolved="$(_resolve_python_path "$candidate")" || continue
+        _probe_python_version "$resolved" || continue
+        _python_version_ok "$_PY_MAJOR" "$_PY_MINOR" || continue
+        PYTHON="$resolved"
+        return 0
+    done
+    return 1
+}
+
+PYTHON=""
+if [[ "$INSTALL_MODE" == "venv" && -n "$PYTHON_FLAG" ]]; then
+    _select_explicit_python "--python" "$PYTHON_FLAG"
+elif [[ "$INSTALL_MODE" == "venv" && -n "${HERMES_RETICULUM_PYTHON:-}" ]]; then
+    _select_explicit_python "HERMES_RETICULUM_PYTHON" "$HERMES_RETICULUM_PYTHON"
+elif _attempt_host_python; then
+    echo "✓ Found Python $_PY_VERSION ($PYTHON)"
+elif _probe_path_python; then
+    echo "✓ Found Python $_PY_VERSION ($PYTHON)"
+else
     echo "✗ Python 3.11+ required but not found"
     exit 1
 fi
