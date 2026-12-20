@@ -92,6 +92,9 @@ if _GATEWAY_SITE:
     import importlib.util
 
     def _load(name, path):
+        existing = sys.modules.get(name)
+        if existing is not None:
+            return existing
         spec = importlib.util.spec_from_file_location(name, path)
         mod = importlib.util.module_from_spec(spec)
         sys.modules[name] = mod
@@ -124,20 +127,35 @@ if _GATEWAY_SITE:
         "gateway.platforms._shared",
         os.path.join(_GATEWAY_SITE, "gateway", "platforms", "_shared.py"),
     )
+    # A15: load event and config ONCE before base. base's own module-level
+    # imports reach them first (base.py:25 via base_media_flags.py:4,
+    # base.py:429 imports Platform, base.py:431 via helpers.py:23, and
+    # base.py:444 binds the event names); pre-loading through the idempotent
+    # _load makes those imports reuse one module object per name instead of
+    # conftest re-executing event.py/config.py into a second one.
+    _event = _load(
+        "gateway.platforms.event",
+        os.path.join(_GATEWAY_SITE, "gateway", "platforms", "event.py"),
+    )
+    _platforms_pkg.event = _event
+    _config = _load(
+        "gateway.config",
+        os.path.join(_GATEWAY_SITE, "gateway", "config.py"),
+    )
+    _pkg.config = _config
     _platforms_pkg.base = _load(
         "gateway.platforms.base",
         os.path.join(_GATEWAY_SITE, "gateway", "platforms", "base.py"),
     )
-    if os.path.exists(os.path.join(_GATEWAY_SITE, "gateway", "platforms", "event.py")):
-        _platforms_pkg.event = _load(
-            "gateway.platforms.event",
-            os.path.join(_GATEWAY_SITE, "gateway", "platforms", "event.py"),
-        )
-    if os.path.exists(os.path.join(_GATEWAY_SITE, "gateway", "config.py")):
-        _pkg.config = _load(
-            "gateway.config",
-            os.path.join(_GATEWAY_SITE, "gateway", "config.py"),
-        )
+    # Identity pins (A15 acceptance row 1): base holds the class objects from
+    # the same module objects the adapter and tests import. Not a module
+    # count — a count is 1 on the broken and fixed trees alike.
+    _event = sys.modules["gateway.platforms.event"]
+    _config = sys.modules["gateway.config"]
+    assert _platforms_pkg.base.MessageEvent is _event.MessageEvent
+    assert _platforms_pkg.base.MessageType is _event.MessageType
+    assert _platforms_pkg.base.ProcessingOutcome is _event.ProcessingOutcome
+    assert _platforms_pkg.base.Platform is _config.Platform
     _pkg.platforms = _platforms_pkg
 else:
     # No gateway package available (CI without a Hermes install): stub the
