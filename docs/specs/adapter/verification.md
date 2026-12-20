@@ -685,14 +685,16 @@ line numbers recorded below are the live ones.
 
 | # | Acceptance criterion (from tasks.md) | Evidence (command / test id / file:line) | Result | Gap |
 |---|---|---|---|---|
-| 1 | Real-base mode finishes with the four identities pinned — `base.MessageEvent is event.MessageEvent`, `base.MessageType is event.MessageType`, `base.ProcessingOutcome is event.ProcessingOutcome`, `base.Platform is config.Platform` (against the `sys.modules` objects, not a count) — and a real-base-only pytest node pins the same | `conftest.py:94-102` `_load` returns `sys.modules[name]` when present; `conftest.py:136-149` loads `gateway.platforms.event` then `gateway.config` once before `gateway.platforms.base`; `conftest.py:150-158` asserts the four identities against `sys.modules["gateway.platforms.event"]` / `sys.modules["gateway.config"]`. Stub branch (`conftest.py:160+`) untouched. Node: `tests/test_reticulum_adapter.py::test_a15_real_base_identity_pins_share_one_module_per_name` (`:2774-2794`, skipif `_GATEWAY_BASE_IS_STUB`) -> `1 passed in 0.21s` real-base; real-base suite `597 passed, 2 skipped, 3 deselected` vs base `596 / 2 / 3`; CI-stub suite `594 passed, 5 skipped, 3 deselected` vs base `594 / 4 / 3` (the new node skips, hence +1 skip, same passes) | PASS | - |
+| 1 | Real-base mode finishes with the four identities pinned — `base.MessageEvent is event.MessageEvent`, `base.MessageType is event.MessageType`, `base.ProcessingOutcome is event.ProcessingOutcome`, `base.Platform is config.Platform` (against the `sys.modules` objects, not a count) — and a real-base-only pytest node pins the same | `conftest.py:94-102` `_load` returns `sys.modules[name]` when present; `conftest.py:136-149` loads `gateway.platforms.event` then `gateway.config` once before `gateway.platforms.base`; `conftest.py:153-158` asserts the four identities against `sys.modules["gateway.platforms.event"]` / `sys.modules["gateway.config"]`. Stub branch (`conftest.py:160+`) untouched. Node: `tests/test_reticulum_adapter.py::test_a15_real_base_identity_pins_share_one_module_per_name` (`:2774-2794`, skipif `_GATEWAY_BASE_IS_STUB`) -> `1 passed in 0.07s` real-base; real-base suite `597 passed, 2 skipped, 3 deselected` vs base `596 / 2 / 3`; CI-stub suite `594 passed, 5 skipped, 3 deselected` vs base `594 / 4 / 3` (the new node skips, hence +1 skip, same passes) | PASS | - |
 | 2 | The dead comparisons are re-audited against the current gateway source; `verification.md` records, for each listed site (symbol + line), that no test covers or asserts the dead behaviour today (naming guards reached incidentally through a live generic path) and that no existing verification row's premise leaned on it; uncovered branches are a gap table (regression tests not required in this build) | Bounded audit and gap table below; live-source lines re-read as stated above; no drift | PASS | gap table below; regression tests for the dead branches are recorded as gaps per D4, not written here |
-| 3 | Red-first substitute (A24): the committed real-base-only identity node in a throwaway copy with `conftest.py` restored from the base commit fails with `base.MessageType is event.MessageType` False; at head it passes; `scripts/red-check.sh` reports NOT APPLICABLE; raw before/after output in `verification.md` (and the PR body) | Raw node output and red-check line below; scratch arm `1 failed in 0.26s` (exit 1), head arm `1 passed in 0.21s` (exit 0); `scripts/red-check.sh ... --base e4264a1` -> `NOT APPLICABLE: e4264a1..d492382 changes no path under src/`, exit 3 | PASS | red-check.sh has no `src/` path to revert; the scratch hand-run is the A24 substitute |
+| 3 | Red-first substitute (A24): the committed real-base-only identity node in a throwaway copy with `conftest.py` restored from the base commit fails with `base.MessageType is event.MessageType` False; at head it passes; `scripts/red-check.sh` reports NOT APPLICABLE; raw before/after output in `verification.md` (and the PR body) | Raw node output and red-check line below; scratch arm `1 failed in 0.12s` (exit 1), head arm `1 passed in 0.07s` (exit 0); `scripts/red-check.sh ... --base e4264a1` -> `NOT APPLICABLE: e4264a1..d492382 changes no path under src/`, exit 3 | PASS | red-check.sh has no `src/` path to revert; the scratch hand-run is the A24 substitute |
 
 ### Bounded audit of the dead branches (row 2)
 
-No test covers or ASSERTS any of the dead behaviour below: `grep -rn` across
-`tests/` finds zero hits for every symbol in this table, and the adapter imports
+No test covers or ASSERTS any of the dead behaviour below. The only
+`ProcessingOutcome` references in `tests/` are A15's class-identity pins
+(`tests/test_reticulum_adapter.py:2777`, `:2793`, comment and assertion), which
+never run the lookup; the adapter imports
 `MessageEvent, MessageType` only (`src/hermes_reticulum/plugin/adapter.py:44`) and
 mints only `MessageType.TEXT` (`adapter.py:671-677`), so adapter-built events
 never enter the PHOTO/VOICE branches in the first place. Two guards are
@@ -713,8 +715,8 @@ both the broken and the fixed harness (card D3 note).
 | Site (live symbol + line) | Dead branch in the broken harness | Tests / existing verification premise |
 |---|---|---|
 | `coerce_plaintext_gateway_command` — def `base.py:1509`, comparison `base.py:1514` (`event.message_type != MessageType.TEXT`) | An adapter-built event carries the second module's `MessageType.TEXT`; the comparison against base's enum is True, so the function returns before the DM plaintext restart phrases are rewritten (the `/restart` coercion never happens for adapter events) | No test references `coerce_plaintext_gateway_command` or asserts the rewrite. The guard's call at `base.py:3798-3799` is reached incidentally via `handle_message` (real-base A12 tests drive it), but nothing asserts its result; no verification row's premise leans on the coercion |
-| `merge_pending_message_event` — def `base.py:1647`, comparisons `base.py:1655-1680` (`MessageType.PHOTO`/`TEXT` checks, `both_photo`, `both_text`) | Photo/media/text equality checks are all false for second-module events, so the merge branches (including `merge_text`) are skipped and the new event replaces the pending slot | No test references `merge_pending_message_event` or exercises pending-slot merging; no verification row's premise leans on it |
-| `on_processing_complete` `ProcessingOutcome` lookup — def `base.py:3301`, lookup `base.py:3317-3318` | Base's dict keys are the first module's enum members; foreign members minted after conftest at `gateway/session_ingress.py:8` and `gateway/session_producer_lifecycle.py:23` (walked into the hook from `session_producer_lifecycle.py:76`) fail the lookup and add no reaction. Reverse case: overrides importing `ProcessingOutcome` from event (`gateway/relay/adapter.py:27`, comparisons `:2132-2134`) see base-minted outcomes and never match; `gateway/run_turn.py:27` imports from base, safe for base's own hook calls (`:1694`, `:1697`) only | No test references `ProcessingOutcome` or `on_processing_complete`; the adapter does not override the hook or set reaction emoji; no verification row's premise leans on it |
+| `merge_pending_message_event` — def `base.py:1647`, comparisons `base.py:1655-1680` (`MessageType.PHOTO`/`TEXT` checks, `both_photo`, `both_text`) | For adapter-built text-only events (`adapter.py:671-677` mints no `media_urls`) the photo/text equality checks are false for a second-module event, so the merge branches (including `merge_text`) are skipped and the new event replaces the pending slot. `incoming_has_media = bool(event.media_urls)` (`base.py:1658`) and the media branch at `:1666` are not enum-gated — a second-module event carrying media still takes that branch | No test references `merge_pending_message_event` or exercises pending-slot merging; no verification row's premise leans on it |
+| `on_processing_complete` `ProcessingOutcome` lookup — def `base.py:3301`, lookup `base.py:3317-3318` | Base's dict keys are the first module's enum members; foreign members minted after conftest at `gateway/session_ingress.py:8` and `gateway/session_producer_lifecycle.py:23` (walked into the hook from `session_producer_lifecycle.py:76`) fail the lookup and add no reaction. Reverse case: overrides importing `ProcessingOutcome` from event (`gateway/relay/adapter.py:27`, comparisons `:2132-2134`) see base-minted outcomes and never match; `gateway/run_turn.py:27` imports from base, safe for base's own hook calls (`:1694`, `:1697`) only | No test references `on_processing_complete`; the only `ProcessingOutcome` references in `tests/` are A15's class-identity pins (`tests/test_reticulum_adapter.py:2777`, `:2793`), which do not run the lookup; the adapter does not override the hook or set reaction emoji; no verification row's premise leans on it |
 | `_is_queue_text_debounce_candidate` — def `base.py:3581`, comparison `base.py:3585` (`event.message_type == MessageType.TEXT`) | A second-module `TEXT` event fails equality, so the method returns `False` and queue-mode busy-text debounce is never selected | No test references the method or configures queue mode; `verification.md:227-229` notes the queue-mode path as known residue for A14, not as a premise |
 | `_pending_takes_text` — def `base.py:3596`, comparison `base.py:3600` (`pending.message_type == MessageType.TEXT`) | A second-module pending event loses its `TEXT` acceptance (only `media_urls` keeps it True), so debounced text is not merged into a text slot | No test references the method; part of the same unexercised queue-mode path recorded as A14 residue, not a premise |
 | Photo branch — `base.py:3928` (`if event.message_type == MessageType.PHOTO:`) | A second-module `PHOTO` event never equals base's `MessageType.PHOTO`, so a busy-session photo follow-up skips the photo queue branch and falls through to debounce/merge | No test builds a photo event; the adapter mints only `MessageType.TEXT` (`adapter.py:673`); no verification row's premise leans on it |
@@ -748,30 +750,50 @@ Scratch copy of the head tree at the code+tests commit `d492382`
 `e4264a1` (`git show e4264a1:conftest.py > <scratch>/conftest.py`). Both arms run
 the committed node in real-base mode with the same recipe
 (`PYTHONPATH=$GWPATH $PY -m pytest tests/test_reticulum_adapter.py::test_a15_real_base_identity_pins_share_one_module_per_name -q`).
-The absolute install-root prefix in the pytest `where` lines is redacted to
-`<gateway-root>` per the PII rules; the assertion and summary lines are verbatim.
+The full `-q` output is pasted below with the two absolute prefixes redacted
+per the PII rules — `<pytest-venv>` for the venv that ran pytest and
+`<gateway-root>` for the Hermes gateway checkout; pytest's source-context
+lines, assertion, warning, summary and timing are verbatim.
 
 Before — `conftest.py` from `e4264a1` (exit 1):
 
 ```
+<pytest-venv>/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
 F                                                                        [100%]
 =================================== FAILURES ===================================
 __________ test_a15_real_base_identity_pins_share_one_module_per_name __________
+
+    @pytest.mark.skipif(
+        _GATEWAY_BASE_IS_STUB,
+        reason="identity pins need the real gateway modules; CI-stub mode has no real event/config",
+    )
+    def test_a15_real_base_identity_pins_share_one_module_per_name():
+        base = sys.modules["gateway.platforms.base"]
+        event = sys.modules["gateway.platforms.event"]
+        config = sys.modules["gateway.config"]
 >       assert base.MessageType is event.MessageType
 E       AssertionError: assert <enum 'MessageType'> is <enum 'MessageType'>
 E        +  where <enum 'MessageType'> = <module 'gateway.platforms.base' from '<gateway-root>/gateway/platforms/base.py'>.MessageType
 E        +  and   <enum 'MessageType'> = <module 'gateway.platforms.event' from '<gateway-root>/gateway/platforms/event.py'>.MessageType
+
 tests/test_reticulum_adapter.py:2791: AssertionError
 =========================== short test summary info ============================
 FAILED tests/test_reticulum_adapter.py::test_a15_real_base_identity_pins_share_one_module_per_name
-1 failed in 0.26s
+1 failed in 0.12s
 ```
 
 After — head `conftest.py` from `d492382` (exit 0):
 
 ```
+<pytest-venv>/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
 .                                                                        [100%]
-1 passed in 0.21s
+1 passed in 0.07s
 ```
 
 `scripts/red-check.sh` at the same commit (exit 3):
