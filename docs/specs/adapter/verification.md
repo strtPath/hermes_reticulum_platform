@@ -808,16 +808,33 @@ unchanged at the final head.)
 
 ### Suite modes at the head
 
-Real-base, verbatim (`PYTHONPATH=$GWPATH $PY -m pytest tests/ -q`, exit 0):
+The code+tests tree is byte-identical at `d492382`, `757c1d9` and the final
+head (the later commits are docs-only). The runs below were made on that tree
+before the docs commits, and an independent re-run at `757c1d9` reproduced the
+same counts and exits.
+
+Real-base (`PYTHONPATH=$GWPATH $PY -m pytest tests/ -q`, exit 0), verbatim:
 
 ```
 597 passed, 2 skipped, 3 deselected in 394.39s (0:06:34)
 ```
 
-CI-stub, verbatim (`env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent HERMES_VENV_PATH=/nonexistent $PY -m pytest tests/ -q`, exit 0):
+Independent re-run at `757c1d9`, verbatim:
+
+```
+597 passed, 2 skipped, 3 deselected in 415.38s (0:06:55)
+```
+
+CI-stub (`env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent HERMES_VENV_PATH=/nonexistent $PY -m pytest tests/ -q`, exit 0), verbatim:
 
 ```
 594 passed, 5 skipped, 3 deselected in 399.98s (0:06:39)
+```
+
+Independent re-run at `757c1d9`, verbatim:
+
+```
+594 passed, 5 skipped, 3 deselected in 416.59s (0:06:56)
 ```
 
 Collected: `599/602 tests collected (3 deselected)` — base 601 plus the one new
