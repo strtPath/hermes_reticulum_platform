@@ -458,15 +458,16 @@ _python_resolution_text() {
 }
 
 # Run --version and parse `Python <major>.<minor>` once; sets _PY_VERSION
-# (the display string, patch component included) plus _PY_MAJOR/_PY_MINOR.
+# (today's display string: major.minor only — ruling 2026-12-18) plus
+# _PY_MAJOR/_PY_MINOR for the >= 3.11 comparison.
 _probe_python_version() {
     local path="$1" out line
     out="$("$path" --version 2>&1)" || return 1
     line="${out%%$'\n'*}"
-    if [[ "$line" =~ Python[[:space:]]+([0-9]+)\.([0-9]+)([^[:space:]]*) ]]; then
+    if [[ "$line" =~ Python[[:space:]]+([0-9]+)\.([0-9]+) ]]; then
         _PY_MAJOR="${BASH_REMATCH[1]}"
         _PY_MINOR="${BASH_REMATCH[2]}"
-        _PY_VERSION="${_PY_MAJOR}.${_PY_MINOR}${BASH_REMATCH[3]}"
+        _PY_VERSION="${_PY_MAJOR}.${_PY_MINOR}"
         return 0
     fi
     return 1

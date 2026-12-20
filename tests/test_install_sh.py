@@ -1748,8 +1748,8 @@ def _a38_probe_expected(prefix_dirs):
         if not match:
             continue
         major, minor = int(match.group(1)), int(match.group(2))
-        if major * 100 + minor >= 311:
-            return _a38_canonical(Path(found)), f"{major}.{minor}"
+        if major > 3 or (major == 3 and minor >= 11):
+            return _a38_canonical(Path(found)), f"{major}.{minor}", cand
     raise AssertionError("no probe candidate on the test PATH")
 
 
@@ -1781,7 +1781,7 @@ def test_a38_row3_default_selection_probe_and_hermes_shebang(tmp_path):
     # 3.9 python3.13 stub earlier on PATH is skipped by the probe.
     fake_old = tmp_path / "skip" / "bin"
     _a38_interpreter(fake_old / "python3.13", version="3.9.18")
-    expected, version = _a38_probe_expected((fake_old,))
+    expected, version, _cand = _a38_probe_expected((fake_old,))
     line = _a38_selection_run(tmp_path / "skip", (fake_old,))
     assert str(expected) in line and version in line, line
     assert str(_a38_canonical(fake_old / "python3.13")) not in line, line
@@ -1794,12 +1794,12 @@ def test_a38_row3_default_selection_probe_and_hermes_shebang(tmp_path):
     )
     line = _a38_selection_run(tmp_path / "host", (hermes_bin,))
     expected_host = _a38_canonical(fake_py)
-    assert str(expected_host) in line and "3.14.2" in line, line
+    assert line == f"✓ Found Python 3.14 ({expected_host})", line
 
     # A shell-wrapper hermes identifies nothing: probe fallback, no error.
     sh_bin = tmp_path / "shellwrap" / "bin"
     _a38_write_script(sh_bin / "hermes", "#!/bin/sh\nexit 0\n")
-    expected_probe, version_probe = _a38_probe_expected((sh_bin,))
+    expected_probe, version_probe, _cand = _a38_probe_expected((sh_bin,))
     line = _a38_selection_run(tmp_path / "shellwrap", (sh_bin,))
     assert str(expected_probe) in line and version_probe in line, line
     assert str(_a38_canonical(sh_bin / "hermes")) not in line, line
@@ -1811,7 +1811,7 @@ def test_a38_row3_default_selection_probe_and_hermes_shebang(tmp_path):
     _a38_write_script(
         old_bin / "hermes", "#!/usr/bin/env python3.14\nexit 0\n"
     )
-    expected_probe2, version_probe2 = _a38_probe_expected((old_bin,))
+    expected_probe2, version_probe2, _cand = _a38_probe_expected((old_bin,))
     line = _a38_selection_run(tmp_path / "oldhost", (old_bin,))
     assert str(expected_probe2) in line and version_probe2 in line, line
     assert str(_a38_canonical(old_bin / "python3.14")) not in line, line
@@ -1849,12 +1849,15 @@ def test_a38_row3_accepts_major_four_and_direct_shebang(tmp_path):
     fake_py = _a38_interpreter(direct_bin / "python3.14", version="3.14.2")
     _a38_write_script(direct_bin / "hermes", f"#!{fake_py}\nexit 0\n")
     line = _a38_selection_run(tmp_path / "direct", (direct_bin,))
-    assert str(_a38_canonical(fake_py)) in line and "3.14.2" in line, line
+    assert line == f"✓ Found Python 3.14 ({_a38_canonical(fake_py)})", line
 
 
 def test_a38_row5_default_run_matches_today_and_empty_env_is_unset(tmp_path):
-    """Row 5: with no --python and a matching interpreter the marker and the
-    venv shape match today; empty HERMES_RETICULUM_PYTHON is unset."""
+    """Row 5 (ruling 2026-12-18: today's display stands): a default run with
+    no --python prints `✓ Found Python <major>.<minor> (<absolute path>)` —
+    the only stdout change is the interpreter token — and leaves the marker
+    and the venv's pyvenv.cfg as today's script would at one venv path; an
+    empty HERMES_RETICULUM_PYTHON is unset."""
     home = tmp_path / "home"
     home.mkdir()
     box = tmp_path / "box"
@@ -1875,26 +1878,33 @@ def test_a38_row5_default_run_matches_today_and_empty_env_is_unset(tmp_path):
         str(venv),
         str(SRC_DIR),
     ]
-    assert (venv / "bin" / "python").exists()
-    assert (venv / "pyvenv.cfg").is_file()
-    venv_version = subprocess.run(
-        [str(venv / "bin" / "python"), "-V"], text=True, capture_output=True
-    )
-    match = re.search(
-        r"Python (\d+)\.(\d+)", venv_version.stdout + venv_version.stderr
-    )
-    assert match, venv_version.stderr
+    expected_path, version, candidate = _a38_probe_expected(())
     found_lines = [ln for ln in out.splitlines() if ln.startswith("✓ Found Python ")]
     assert len(found_lines) == 1, out
-    line = found_lines[0]
-    # Today's version display is printed, with today's bare command name or
-    # the chosen absolute path (the only intended stdout change).
-    assert re.fullmatch(
-        r"✓ Found Python "
-        + re.escape(f"{match.group(1)}.{match.group(2)}")
-        + r"(?:\.\d+)? \((?:python3(?:\.\d+)?|/[^)]+)\)",
-        line,
-    ), line
+    # Today's script prints the bare probe candidate; this card's one stdout
+    # change is the canonical absolute path in place of it (row 5).
+    assert found_lines[0] in (
+        f"✓ Found Python {version} ({candidate})",
+        f"✓ Found Python {version} ({expected_path})",
+    ), out
+
+    # Today's script calls the bare probe candidate with `-m venv`; that
+    # records the same interpreter command as the absolute path. Build
+    # today's venv directly and compare pyvenv.cfg at one venv path.
+    reference = tmp_path / "reference-venv"
+    today = subprocess.run(
+        [expected_path, "-m", "venv", str(reference)],
+        env=installer_env(home),
+        text=True,
+        capture_output=True,
+    )
+    assert today.returncode == 0, today.stderr
+    assert (venv / "bin" / "python").exists()
+    assert (venv / "pyvenv.cfg").read_text(encoding="utf-8").replace(
+        str(venv), "<VENV>"
+    ) == (reference / "pyvenv.cfg").read_text(encoding="utf-8").replace(
+        str(reference), "<VENV>"
+    )
 
 
 # ─── Card A38 row 4: shim mismatch guard ───
