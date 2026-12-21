@@ -36,7 +36,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A12 | Stop false `⛔ Access not authorized.` after a busy-session inline command: the base leaves `_gateway_accepted` False on the inline-dispatch paths, so the adapter's D7 deny signal fires for an allowlisted peer | A3 | `/stop`, `/new` and a clarify answer mid-turn get their own ack and no rejection; a genuine gateway deny still logs a desync line and sends the canned reply | merged 2026-11-15 (PR #40, senior review 5/5 round 3); live `/stop` mesh confirmation still open |
 | A13 | Retire the `platform_hint` line forbidding markdown, for a mesh that renders markdown and code blocks | - | the hint no longer forbids markdown; the bandwidth caveat survives | merged 2026-11-10 (PR #37) |
 | A14 | A12 residue: inline paths that handle an event but send nothing (handler yields no text; the base swallows the inline-dispatch exception; queue-mode busy-text debounce parks the follow-up) still read as a D7 deny under A12's evidence rule | A12 | the upstream flag fix lands and the evidence rule retires, or an upstream-safe signal separates handled-but-silent from dropped; until then the documented silent-inline paths are known false-alarm surfaces | open, proposed 2026-11-14 |
-| A15 | Real-base harness double-loads `gateway.platforms.event`, so `MessageType` comparisons inside `base.py` are dead in tests — a green-suite blind spot | - | four pinned identities sharing one module per name, real-base identity test node, and a bounded audit of the dead branches in verification.md | open, proposed 2026-11-14; rev 2 2026-12-20 after senior round-1 NO-GO (D1-D4 ruled) |
+| A15 | Real-base harness double-loads `gateway.platforms.event`, so `MessageType` comparisons inside `base.py` are dead in tests — a green-suite blind spot | - | four pinned identities sharing one module per name, real-base identity test node, and a bounded audit of the dead branches in verification.md | merged 2026-12-21 (PR #11, squash `ec06333`): built on `step/A15-event-single-load` off `dev@e4264a1`; 1 new test node; real-base 597/2/3, CI-stub 594/5/3; senior code GO 5/5 round 2; card rev 2 (D1-D4 ruled 2026-12-20) |
 | A16 | `scripts/security-sweep.py` silently passes a nonexistent path argument, so `security-sweep.py origin/dev..HEAD` is a false green | - | nonexistent paths exit nonzero and a git-range-looking argument is honored or rejected loudly | code merged into dev 2026-11-21 (PR #2; same-day follow-up teaches the sweep to allow GitHub noreply author addresses) |
 | A17 | One mesh identity per profile: per-profile default storage path and an identity collision refused once with a named error; `rnsd` and interfaces stay shared | two-profile test harness (A11 handoff) | two profiles on one box connect with distinct identities; the platform-default home's address does not change | open, amended 2026-12-07 (recheck: R-1a ownership carve, R-2 widened trigger; harness first) |
 | A18 | `docs/skills/repo-navigation.md` is stale: its code map lists five pre-move paths (`src/hermes_reticulum/{cli,core/*}.py`, now under `bridge/`), says "build cards A1-A10" while tasks.md runs to A17, and still calls `adapter` a live branch (deleted 2026-10-24) | - | every path in the navigation table resolves in-tree; card and branch references match the tree | open, proposed 2026-11-21 (PR #3 review, finding F3) |
@@ -793,8 +793,11 @@ authoritative and were re-derived then.
    the raw before/after node output is pasted in the PR body and recorded in
    `verification.md`.
 
-**Status:** open, proposed 2026-11-14; rev 2 re-cut 2026-12-20 after senior
-round-1 NO-GO. Rulings 2026-12-20 (operator): D1 pin and fix all four
+**Status:** merged 2026-12-21 (PR #11, squash `ec06333`); built on
+`step/A15-event-single-load` off `dev@e4264a1`; 1 new test node; real-base 597
+passed / 2 skipped / 3 deselected, CI-stub 594 / 5 / 3; senior code GO 5/5
+round 2 (round 1 GO 4/5, four prose nits folded) after card rev 2 GO 4/5.
+Rulings 2026-12-20 (operator): D1 pin and fix all four
 identities — MessageEvent, MessageType, ProcessingOutcome, Platform; D2 the
 fix is an idempotent `_load` (reuse `sys.modules[name]`) with event and
 config loaded once before base; D3 the red-first substitute is a committed
