@@ -44,11 +44,45 @@ import LXMF
 import RNS
 from gateway.platforms._shared import get_scoped_secret as _get_scoped_secret
 
+from hermes_reticulum.core import paths as _core_paths
 from hermes_reticulum.core.drop_log import DropLogger
-from hermes_reticulum.plugin import delivery
+from hermes_reticulum.plugin import delivery, identity_guard
+from hermes_reticulum.plugin.identity_guard import (  # noqa: F401
+    IdentityInUse,
+    RnsInstanceConflict,
+)
 from hermes_reticulum.utils import expand_path
 
 logger = logging.getLogger("hermes_reticulum.transport")
+
+
+def current_hermes_home() -> str:
+    """Resolve the profile home at call time: override -> HERMES_HOME -> default.
+
+    ``hermes_constants`` ships with Hermes, not with this package; import it
+    lazily so a bare checkout or CI-stub run does not fail at import.  Callers
+    invoke this at adapter/transport construction, never at module import: a
+    module-level constant would freeze the first profile's home for every later
+    adapter in the process.
+    """
+    try:
+        from hermes_constants import get_hermes_home
+    except ImportError:
+        env_home = os.environ.get("HERMES_HOME", "").strip()
+        if env_home:
+            return expand_path(env_home)
+        return str(os.path.join(os.path.expanduser("~"), ".hermes"))
+    return str(get_hermes_home())
+
+
+def _norm_storage_path(path: str) -> str:
+    return os.path.realpath(os.path.abspath(os.path.expanduser(str(path))))
+
+
+def reset_process_guard_state_for_tests() -> None:
+    """Clear the process-wide identity/instance guard state (tests only)."""
+    identity_guard.reset_process_state_for_tests()
+
 
 # One WARNING per source per minute for dropped inbound messages: the volume
 # is attacker-controlled and these lines are written on the RNS thread.
@@ -251,14 +285,17 @@ class ReticulumTransport:
         rns_config_path: str | None = None,
         require_shared_instance: bool | None = None,
         extra: dict | None = None,
+        hermes_home: str | None = None,
+        owner_profile: str | None = None,
     ):
         """Build the transport. For the YAML-bridged keys settings come
         from the scoped env reader first (the gateway contract, see
         below), then ``extra`` (the adapter's PlatformConfig.extra),
         then the named argument, then defaults; ``storage_path`` keeps
         its own chain (``extra``, then its named argument, then the env
-        reader). Raises ValueError on an invalid announce
-        interval (fail loudly at startup).
+        reader, then the per-profile default from ``core.paths``).
+        Raises ValueError on an invalid announce interval (fail loudly at
+        startup).
 
         Precedence for the YAML-bridged keys is the gateway contract
         (spec section 17.5, card A7 ruling), not a free choice: the
@@ -269,6 +306,18 @@ class ReticulumTransport:
         contract a lie. Chain: scoped env reader > extra > named
         argument > default."""
         extra = dict(extra or {})
+        # Resolve the profile home at construction, never at import.  The
+        # adapter hands in the home it captured when it was constructed; a
+        # directly-built transport resolves it now.  Either way a second
+        # profile in the same process cannot inherit the first one's home.
+        self._hermes_home = (
+            str(hermes_home) if hermes_home else current_hermes_home()
+        )
+        self.owner_profile = (
+            owner_profile
+            if owner_profile not in (None, "", "default")
+            else None
+        )
         self._name_lock = threading.Lock()
         with self._name_lock:
             raw_display = _get_scoped_secret("RETICULUM_DISPLAY_NAME")
@@ -304,12 +353,22 @@ class ReticulumTransport:
             raw_interval, interval_source
         )
 
-        self.storage_path = expand_path(
-            extra.get("storage_path")
-            or storage_path
-            or _get_scoped_secret("RETICULUM_STORAGE_PATH")
-            or "~/.hermes/.reticulum-gateway/storage"
-        )
+        extra_storage = extra.get("storage_path")
+        env_storage = _get_scoped_secret("RETICULUM_STORAGE_PATH")
+        raw_storage = extra_storage or storage_path or env_storage
+        self._using_home_default = False
+        if raw_storage:
+            self.storage_path = expand_path(raw_storage)
+        else:
+            self.storage_path = expand_path(
+                _core_paths.resolve_storage_path(self._hermes_home)
+            )
+            self._using_home_default = (
+                _norm_storage_path(self.storage_path)
+                == _norm_storage_path(
+                    _core_paths.default_storage_path(self._hermes_home)
+                )
+            )
         raw_rns_config = (
             extra.get("rns_config_path")
             or rns_config_path
@@ -365,6 +424,13 @@ class ReticulumTransport:
         self._inbound_cb: Callable | None = None
         self._outbound_cb: Callable | None = None
         self._failed_cb: Callable | None = None
+
+        # A17: the held flock fd and the effective RNS instance settings this
+        # start logged/checked against.  None until start().
+        self._identity_lock_fd: int | None = None
+        self._instance_configdir: str | None = None
+        self._instance_shared: bool | None = None
+        self._instance_owner: str = self._profile_label()
 
     # ── Display name ───────────────────────────────────────────────────
 
@@ -432,7 +498,81 @@ class ReticulumTransport:
     def is_running(self) -> bool:
         return self._started
 
+    def _profile_label(self) -> str:
+        return identity_guard.profile_label(self.owner_profile)
+
+    def _effective_rns_settings(self) -> tuple[str, bool]:
+        """Return ``(config_dir, require_shared_instance)`` this adapter resolves.
+
+        Mirrors RNS's own default when no ``rns_config_path`` is configured:
+        ``/etc/reticulum`` if it holds a config, else the user config dir, else
+        ``~/.reticulum``.  The value is what the single live instance is
+        compared against (D2) and what the INFO line names.
+        """
+        if self.rns_config_path:
+            configdir = os.path.abspath(
+                os.path.expanduser(str(self.rns_config_path))
+            )
+        else:
+            userdir = os.path.expanduser("~")
+            etc_dir = "/etc/reticulum"
+            xdg_dir = os.path.join(userdir, ".config", "reticulum")
+            if os.path.isdir(etc_dir) and os.path.isfile(
+                os.path.join(etc_dir, "config")
+            ):
+                configdir = etc_dir
+            elif os.path.isdir(xdg_dir) and os.path.isfile(
+                os.path.join(xdg_dir, "config")
+            ):
+                configdir = xdg_dir
+            else:
+                configdir = os.path.join(userdir, ".reticulum")
+        return configdir, bool(self.require_shared_instance)
+
+    def _release_identity_lock(self) -> None:
+        fd = getattr(self, "_identity_lock_fd", None)
+        if fd is not None:
+            identity_guard.release_identity_lock(self.storage_path, fd)
+            self._identity_lock_fd = None
+
     def start(self) -> None:
+        """Start the transport, claiming this profile's identity path first.
+
+        A17: the profile home is resolved by the transport (from the home the
+        adapter captured at construction), the single RNS instance's effective
+        settings are checked against the live one (D2), and the storage path is
+        claimed with an exclusive flock before the identity is created or
+        loaded.  The claim is released on any failure and in ``stop()``.
+        """
+        if getattr(RNS.Transport, "_should_run", True) is False:
+            # Let the stack method raise the same restart-gate error it always
+            # has, ahead of any claim or directory work.
+            self._start_stack()
+            return
+        if self._started:
+            self._start_stack()
+            return
+
+        configdir, require_shared = self._effective_rns_settings()
+        identity_guard.check_instance_conflict(
+            live_instance=RNS.Reticulum.get_instance(),
+            config_path=configdir,
+            require_shared=require_shared,
+            owner=self._profile_label(),
+            requester=self._profile_label(),
+        )
+        os.makedirs(self.storage_path, exist_ok=True)
+        owner = self._profile_label()
+        self._identity_lock_fd = identity_guard.acquire_identity_lock(
+            self.storage_path, owner=owner, requester=owner
+        )
+        try:
+            self._start_stack()
+        except BaseException:
+            self._release_identity_lock()
+            raise
+
+    def _start_stack(self) -> None:
         """Start the RNS instance, the LXMF router, and our delivery
         identity. Idempotent while up; a start after ``stop()`` re-initialises
         the LXMF layer (teardown dropped the router and identity) and reuses
@@ -489,6 +629,7 @@ class ReticulumTransport:
             )
         else:
             self.reticulum = RNS.Reticulum(**reticulum_kwargs)
+        self._record_instance_settings()
         self._log_instance_state()
 
         # No identity argument: RNS 1.5.4's Reticulum exposes no identity to
@@ -502,9 +643,10 @@ class ReticulumTransport:
         )
         self._apply_propagation_policy()
 
-        self.identity = self._load_or_create_identity(
-            f"{self.storage_path}/gateway_identity"
-        )
+        identity_path = f"{self.storage_path}/gateway_identity"
+        identity_existed = os.path.exists(identity_path)
+        self.identity = self._load_or_create_identity(identity_path)
+        self._maybe_warn_storage_migration(created=not identity_existed)
 
         # RNS refuses to register a second destination with the same hash
         # (Transport.register_destination raises KeyError for any duplicate
@@ -677,9 +819,10 @@ class ReticulumTransport:
 
     def _log_instance_state(self) -> None:
         """Log which kind of RNS instance we landed on, with the RNS
-        version in the same line. A shared instance couples versions by
-        start order with no warning (spec section 11), so this line must
-        answer 'which RNS am I talking to'."""
+        version, the instance's effective settings, and its owner profile in
+        the same line. A shared instance couples versions by start order with
+        no warning (spec section 11), so this line must answer 'which RNS am I
+        talking to' and which profile's settings it carries (A17)."""
         r = self.reticulum
         if r.is_shared_instance:
             kind = "shared instance (created this rnsd)"
@@ -689,7 +832,134 @@ class ReticulumTransport:
             kind = "standalone instance"
         else:
             kind = "unknown instance state"
-        logger.info("Reticulum instance: %s (RNS %s)", kind, RNS.__version__)
+        configdir = getattr(self, "_instance_configdir", None)
+        shared = getattr(self, "_instance_shared", None)
+        owner = getattr(self, "_instance_owner", None)
+        if configdir is None or shared is None:
+            configdir, shared = self._effective_rns_settings()
+        if not owner:
+            owner = self._profile_label()
+        logger.info(
+            "Reticulum instance: %s (RNS %s); config %s, shared=%s, owner=%s",
+            kind,
+            RNS.__version__,
+            configdir,
+            shared,
+            owner,
+        )
+
+    def _record_instance_settings(self) -> None:
+        """Record/read the live RNS instance's effective settings and owner."""
+        configdir, require_shared = self._effective_rns_settings()
+        record = identity_guard.record_instance_settings(
+            instance=self.reticulum,
+            config_path=configdir,
+            require_shared=require_shared,
+            owner=self._profile_label(),
+        )
+        self._instance_configdir = record.config_path
+        self._instance_shared = record.require_shared
+        self._instance_owner = record.owner
+
+    def _old_literal_is_platform_default(self, old_path: str) -> bool:
+        """True when the old literal is the platform-default home's resolved path.
+
+        The platform-default home is ``~/.hermes`` when ``HERMES_HOME`` is
+        unset (or when it names that same directory), never the adapter's own
+        profile home: a profile's migration must not claim the default
+        profile's identity as its own.
+        """
+        platform_default_home = os.path.join(
+            os.path.expanduser("~"), ".hermes"
+        )
+        platform_default_storage = os.path.join(
+            platform_default_home, ".reticulum-gateway", "storage"
+        )
+        if _norm_storage_path(old_path) != _norm_storage_path(
+            platform_default_storage
+        ):
+            return False
+        env_home = os.environ.get("HERMES_HOME", "").strip()
+        if not env_home:
+            return True
+        try:
+            return _norm_storage_path(expand_path(env_home)) == _norm_storage_path(
+                platform_default_home
+            )
+        except Exception:
+            return False
+
+    def _maybe_warn_storage_migration(self, *, created: bool) -> None:
+        """One WARNING when a default path moves off the pre-A17 literal (row 9).
+
+        Fires after identity creation (the adapter has already written the
+        new identity before an operator could act) and only when this start
+        created the new identity from the home's default path, so the message
+        appears on the first start after the upgrade.  Nothing is ever moved or
+        deleted on the home's behalf.
+        """
+        if not created or not getattr(self, "_using_home_default", False):
+            return
+        old_path = os.path.join(
+            os.path.expanduser("~"),
+            ".hermes",
+            ".reticulum-gateway",
+            "storage",
+        )
+        new_path = self.storage_path
+        if _norm_storage_path(old_path) == _norm_storage_path(new_path):
+            return
+        if not os.path.exists(os.path.join(old_path, "gateway_identity")):
+            return
+
+        live_owner = identity_guard.held_identity_owner(old_path)
+        if live_owner is not None:
+            logger.warning(
+                "Reticulum storage path changed: old storage path %s still "
+                "holds an identity and is held by live profile %s in this "
+                "process; this home's new storage directory is %s. Take a "
+                "fresh identity for this profile — do not copy the old "
+                "directory.",
+                old_path,
+                live_owner,
+                new_path,
+            )
+            return
+        if identity_guard.lock_held_by_another_process(old_path):
+            logger.warning(
+                "Reticulum storage path changed: old storage path %s still "
+                "holds an identity and is in use by another process "
+                "(gateway_identity.lock is held); this home's new storage "
+                "directory is %s. Take a fresh identity for this profile — do "
+                "not copy the old directory.",
+                old_path,
+                new_path,
+            )
+            return
+        if self._old_literal_is_platform_default(old_path):
+            logger.warning(
+                "Reticulum storage path changed: old storage path %s is the "
+                "platform-default home's resolved path (profile default) and "
+                "still holds an identity; this home's new storage directory "
+                "is %s. Take a fresh identity for this profile — do not copy "
+                "the old directory.",
+                old_path,
+                new_path,
+            )
+            return
+        logger.warning(
+            "Reticulum storage path changed: old storage path %s still holds "
+            "an identity and no live owner was detected; this home's new "
+            "storage directory is %s. If this home ran on the old path before "
+            "the upgrade, stop the gateway, copy the whole old directory over "
+            "%s and restart to keep the address (copy the whole directory, not "
+            "just gateway_identity: LXMF ratchets are named per destination "
+            "hash); otherwise take a fresh identity. Nothing was moved or "
+            "deleted.",
+            old_path,
+            new_path,
+            new_path,
+        )
 
     def _load_or_create_identity(self, identity_path: str):
         if os.path.exists(identity_path):
@@ -789,6 +1059,7 @@ class ReticulumTransport:
         registration.
         """
         self._probe_stop.set()
+        self._release_identity_lock()
         if not self._started and self.reticulum is None:
             return
         self._stop_announce_timer()
