@@ -38,8 +38,8 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A14 | A12 residue: inline paths that handle an event but send nothing (handler yields no text; the base swallows the inline-dispatch exception; queue-mode busy-text debounce parks the follow-up) still read as a D7 deny under A12's evidence rule | A12 | the upstream flag fix lands and the evidence rule retires, or an upstream-safe signal separates handled-but-silent from dropped; until then the documented silent-inline paths are known false-alarm surfaces | open, proposed 2026-11-14 |
 | A15 | Real-base harness double-loads `gateway.platforms.event`, so `MessageType` comparisons inside `base.py` are dead in tests — a green-suite blind spot | - | four pinned identities sharing one module per name, real-base identity test node, and a bounded audit of the dead branches in verification.md | merged 2026-12-21 (PR #11, squash `ec06333`): built on `step/A15-event-single-load` off `dev@e4264a1`; 1 new test node; real-base 597/2/3, CI-stub 594/5/3; senior code GO 5/5 round 2; card rev 2 (D1-D4 ruled 2026-12-20) |
 | A16 | `scripts/security-sweep.py` silently passes a nonexistent path argument, so `security-sweep.py origin/dev..HEAD` is a false green | - | nonexistent paths exit nonzero and a git-range-looking argument is honored or rejected loudly | code merged into dev 2026-11-21 (PR #2; same-day follow-up teaches the sweep to allow GitHub noreply author addresses) |
-| A17 | One mesh identity per profile: per-profile default storage path and an identity collision refused once with a named error; `rnsd` and interfaces stay shared | two-profile test harness (A11 handoff) | two profiles on one box connect with distinct identities; the platform-default home's address does not change | open, amended 2026-12-07 (recheck: R-1a ownership carve, R-2 widened trigger; harness first) |
-| A18 | `docs/skills/repo-navigation.md` is stale: its code map lists five pre-move paths (`src/hermes_reticulum/{cli,core/*}.py`, now under `bridge/`), says "build cards A1-A10" while tasks.md runs to A17, and still calls `adapter` a live branch (deleted 2026-10-24) | - | every path in the navigation table resolves in-tree; card and branch references match the tree | open, proposed 2026-11-21 (PR #3 review, finding F3) |
+| A17 | One mesh identity per profile: per-profile default storage path and an identity collision refused once with a named error; `rnsd` and interfaces stay shared | - | two profiles on one box connect with distinct identities; the platform-default home's address does not change | merged 2026-12-22 (PR #13, squash `bef978d`; amended 2026-12-07: R-1a ownership carve, R-2 widened trigger; two-profile harness + verification in the PR) |
+| A18 | `docs/skills/repo-navigation.md` is stale: its bundle line says "build cards A1-A10" while tasks.md has 31 index rows (through A38), its Branch model still calls `adapter` a live integration branch (deleted 2026-10-24), and its stale text still reads present-tense (`:24` "build cards A1-A10", `:33` "kept for the planned step pusher", `:51-53` the bridge answer, `:67-69` the `adapter` branch) | - | every path in the navigation table resolves in-tree; card and branch references match the tree | open, proposed 2026-11-21 (PR #3 review, finding F3) |
 | A19 | License close-out per ADR-0002: pyproject still declares ranges (`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`) where the ADR decided exact pins, and the Reticulum License's field-of-use terms appear nowhere a user actually meets them — README's License section says only "MIT", install.sh never shows them, and the PyPI wheels carry no terms text. Vendoring audit 2026-11-21: zero RNS/LXMF source blobs across every committed path and object — re-runnable as `git log --remotes --name-only --pretty=format:` (paths only) or `git rev-list --objects --remotes`, each piped to the vendoring names grep spelled out in the acceptance list below → 0 — and across every local ref; keep it that way. | - | pins match uv.lock under `uv lock --check` plus a test; suite at the pinned pair with only the two named known reds; README and install.sh state the terms verbatim, test-grepped; both vendoring nets in the acceptance list below (content grep and names grep) stay empty | merged 2026-11-23 (PR #5, squash e75e6b0; senior GO 4/5 round 2, greptile 5/5; card landed 2026-11-21 in PR #4): pins applied as rns==1.6.1 / lxmf==1.3.1 (superseded in 0.4.0 by rns==1.6.2 / lxmf==1.3.2), terms in README + install.sh, both vendoring nets empty |
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
 | A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | merged 2026-11-28 (PR #18, squash `d2a807b`); card landed 2026-11-27 (senior GO 4/5 fifth pass); named-home install, config writes and read-only `--check` shipped |
@@ -79,8 +79,9 @@ See the A5 card record.
 ## Un-carded by peer decision
 
 Parked, not forgotten: cron-over-RNS delivery vehicle (community LXMF bot note, §21.3 item 8
-in `plan.md`), `standalone_sender_fn` design question, P-2 map,
-P-3 media, P-4 NomadNet channel, P-9 gateway watchdog. (The RNS version pin,
+in `plan.md`), `standalone_sender_fn` design question, P-2 `/steps`, P-3
+`/hold`/`/go`, P-4 `/pause`/`/resume`, P-9 gateway watchdog, P-14 media
+(inbound image support below). (The RNS version pin,
 long parked here as "§14", is carded now — A19; the §14 pointer was a
 misreference, the licensing section is §11.)
 
@@ -96,15 +97,20 @@ so peers surface as raw 32-hex hashes only. Spec either an `.env` seed
 humanly distinguishable (each identity is already its own `chat_id`/session —
 only the names are missing).
 
-## Bridge archival (2026-10-28)
+## Bridge archival (2026-10-28) — superseded by A30 retirement
 
-The standalone bridge moved to `src/hermes_reticulum/bridge/` and is archived:
-kept for existing deployments, no new features. `core/` now holds only the shared
-`acl.py` and `tool_emoji.py`; the adapter imports `acl.py` from there. The bridge
-CLI entry point moved to `hermes_reticulum.bridge.cli:main`, and
-`scripts/check_imports.py` excludes the new paths. The plugin in `plugin/` is the
-direction of travel. The repository `.env` belongs to the bridge; the plugin reads
-the Hermes profile's `.env`/`config.yaml`. See `src/hermes_reticulum/bridge/README.md`.
+History. The 2026-10-28 note moved the standalone bridge to
+`src/hermes_reticulum/bridge/` and kept it for existing deployments with no new
+features; the plugin in `plugin/` was the direction of travel. **A30 has since
+retired that package:** merged 2026-11-30 (PR #24, squash `b1b9aee`), it removed
+`src/hermes_reticulum/bridge/` (13 modules plus its README) and the eleven
+bridge test files from `dev`, left `hermes-reticulum` as a one-sentence shim
+that exits 2, and preserved the last 0.3.x tree on branch
+`archive/hermes-reticulum-bridge` with annotated tag `bridge-archive-v0.3.1`.
+There is no `src/hermes_reticulum/bridge/` in this tree
+(`git ls-tree -r --name-only HEAD -- src/hermes_reticulum/bridge` prints
+nothing); `plugin/` is the only supported path. See README.md "The retired
+standalone bridge" and AGENTS.md Layout for the fetch line.
 
 ## Card A1: Docs foundation
 
@@ -153,6 +159,8 @@ Rules, all enforced *before writing*, not during the push sweep:
    logs are clean by construction. This touches the logging story and awaits the peer's
    ruling before it becomes a card.
 
+**Status:** done (index); git history: `4f762ab` (A1 docs foundation, upstream #13).
+
 ## Card A2: Automatic context discovery + step-POST noise
 
 **Build:** Leave `model.context_length` unset; the gateway's automatic discovery chain
@@ -182,6 +190,8 @@ against the serving endpoint — verification, not a number, is the adapter's jo
 - Given the adapter model running (no bridge control server), When a guarded turn executes,
   Then zero `Connection refused` lines appear from step pushes.
 
+**Status:** closed (index: merged upstream PR #14, 2026-10-12; squash `9d986e9`).
+
 ## Card A3: Automated ACL rejection
 
 **Build:** Inbound from a peer outside the allowlist gets the canned automated rejection
@@ -200,6 +210,8 @@ model-visible log lane. Supersedes the silent-drop behaviour documented in §17.
 - Open sub-question for the peer (carried from §15): the rejection is a liveness oracle by
   design (a stranger learns a destination exists). Peer ruling accepts this trade for UX
   clarity; recorded, not re-litigated.
+
+**Status:** closed (index: merged upstream PR #16, 2026-10-24; squash `f879ff7`).
 
 ## Card A4: Command feedback + send truth
 
@@ -289,6 +301,8 @@ snippet), with the DELIVERED path pinned below WARNING. Shipped on branch
 `verification.md`); rows 1-3 remain a phone exercise, no adapter code. The 2026-11-18 phone
 attempt is parked with its evidence in the A4 live-run note in `verification.md` (suspected
 client-side slash-command interception masking the gateway dispatch; peer deferred the follow-up).
+
+**Status:** code in `dev` (index: merged PR #1, 2026-11-21; post-merge senior follow-ups same day; merge commit `ea17cd2`); rows 1-3 phone exercise open.
 
 ## Card A5: `/new` ack with session id + title — DROPPED 2026-11-04
 
@@ -442,6 +456,8 @@ registry Telegram/CLI use". Under gateway rendering the emoji come from the gate
 layer, so the requirement collapses into the parity check already in the tree
 (`tests/test_tool_emoji.py:139`), not into adapter-side lookup code.
 
+**Status:** open (index: amended 2026-11-04).
+
 ## Card A7: YAML config hook
 
 **Build:** Register `apply_yaml_config_fn` on the platform entry; `display_name` and
@@ -467,6 +483,8 @@ at the gateway's 300s default).
 **Blocked by:** A1.
 **Acceptance:** Given an approval prompt on a multi-hop LoRa path, When the peer answers within
 900s, Then the approval is honoured.
+
+**Status:** done (index).
 
 ## Card A9: P-13 command audit — DROPPED 2026-11-04
 
@@ -525,6 +543,8 @@ The answer-interception side is the same one the confirm cycle uses
 text, and record the result in `verification.md`. If the live run contradicts this source read,
 the contradiction is a findings doc and a new card — not an adapter callback written on a guess.
 
+**Status:** open (index: amended 2026-11-04).
+
 ## Card A11: Per-profile mesh identity + ACL profile-scoping
 
 **Build:** (owner amendment 2026-10-24; full text in the main checkout at
@@ -580,13 +600,7 @@ TCP; co-resident multi-profile bridges are the target topology, so a process-glo
   an unpushed Jev-doc commit (`c46d1d4`, move to dev pending). One card = one PR into `dev`,
   squash-merged (see #13-17). PII-scan every staged diff before commit; author `strtPath`.
 
-**Status:** in-review. Guard shipped merged PR #21 (2026-10-24): regression test
-`test_acl_knob_names_are_spelled_reticulum` pins canonical `RETICULUM` knob names and
-asserts the misspelled `RETICUM` variant is never consulted (live-outage class guard).
-Harness profile `mesh-test` exists on-device with a synthetic allowlist; no-leak and
-parser/reader criteria covered by the suite. Remaining for close: ruling the transport-knob
-question (keep on `_get_scoped_secret` vs fold into `platform_gate_env`), and a live
-two-profile multiplex broker run.
+**Status:** closed (guard PR #21, merged 2026-10-25; isolation proven live 2026-10-28: `build_profile_secret_scope` on both homes returns distinct trust lists, both fail-closed — see `docs/mesh-bridge-findings-2026-10-28-a11-profile-isolation.md`). Guard shipped merged PR #21: regression test `test_acl_knob_names_are_spelled_reticulum` pins canonical `RETICULUM` knob names and asserts the misspelled `RETICUM` variant is never consulted (live-outage class guard). Harness profile `mesh-test` exists on-device with a synthetic allowlist; `test_build_access_control_reads_profile_scoped_env` covers the injected profile-scoped reader in CI. The transport-knob question named in the Handoff stays open; both knobs still resolve through `_get_scoped_secret`.
 
 **Delivery context (2026-10-26):** live single-profile adapter round-trip now confirmed
 end-to-end after a per-platform display fix (`display.platforms.reticulum.tool_progress:
@@ -959,7 +973,7 @@ refuses a conflicting RNS instance setting.
    this home ran on the old path before the upgrade; otherwise take a fresh
    identity. Nothing is moved or deleted either way.
 
-**Status:** open, proposed 2026-11-19, rulings landed same day. D1: keep the
+**Status:** merged 2026-12-22 (PR #13, squash `bef978d`). Proposed 2026-11-19, rulings landed same day. D1: keep the
 `RETICULUM_DISPLAY_NAME` enablement gate (a new mesh profile opts in with one
 line). D2: refuse a conflicting RNS instance setting with `RnsInstanceConflict`
 and an INFO line naming the owner; a profile that needs its own RNS instance
@@ -969,7 +983,8 @@ Amended 2026-12-07 after a recheck against the post-A31/A32 tree: row 9 now
 carves the migration remedy by identity ownership (R-1a) and triggers on any
 home whose resolved path moves, not only non-default profiles (R-2); citations
 and runtime mechanisms refreshed; A32 D7 settles the config-enablement gate
-question. Ready to build once the two-profile harness exists.
+question. PR #13 carries the two-profile harness and the nine acceptance rows'
+verification (`verification.md` § Card A17).
 
 2026-11-30, live-box evidence: with #20 merged the collision is no longer loud.
 A second profile that resolves the shared default path now re-registers the
@@ -990,6 +1005,20 @@ so it now runs silent. D1 intends a deliberate one-line opt-in; that path
 bypasses it. That question is settled: A32's D7 (Card A32, this file) keeps the
 env gate and lets the silent-runtime guard cover config-enablement; no A17 row
 changes.
+
+## Card A18: stale `repo-navigation` references
+
+Card text is the step index row; no separate spec exists.
+
+**Build:** `docs/skills/repo-navigation.md` is stale: its bundle line says "build cards
+A1-A10" while tasks.md has 31 index rows (through A38), its Branch model still calls
+`adapter` a live integration branch (deleted 2026-10-24), and its stale text still
+reads present-tense (`:24` "build cards A1-A10", `:33` "kept for the planned step
+pusher", `:51-53` the bridge answer, `:67-69` the `adapter` branch).
+**Blocked by:** nothing.
+**Acceptance:** every path in the navigation table resolves in-tree; card and branch
+references match the tree.
+**Status:** open, proposed 2026-11-21 (PR #3 review, finding F3).
 
 ## Card A31: Per-profile mesh bring-up — installer prompts and operator docs
 
