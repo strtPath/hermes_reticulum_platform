@@ -844,7 +844,12 @@ new node passes in real-base and skips in CI-stub (+1 skip, passes unchanged).
 ## Card A17: one mesh identity per profile
 
 Built on `step/A17-identity-per-profile` off `origin/dev` @ `ec06333`
-(2026-12-21). The two-profile in-process harness lives in
+(2026-12-21); round-2 fold `7c2fc47`. The fold pins row 8's expected
+config/shared values and a second adapter's line (owner stays p1),
+realpaths both sides of row 3's path check, drops the unused `owner`
+argument from `check_instance_conflict`, and releases the identity lock at
+the end of `stop()`; the red-first record and suite tails below are from
+that code+tests commit. The two-profile in-process harness lives in
 `tests/two_profile_harness.py` (`TwoProfileBox` at :289, `FakeMeshStack` at
 :163): two profile homes under one temp Hermes root, each bound with the
 gateway's context-local home override, two real `ReticulumPlatformAdapter` /
@@ -878,9 +883,9 @@ are unchanged/added as above; sharing `rnsd`/interfaces is asserted in row 1
 (one singleton). `src/hermes_reticulum/plugin/registration.py` is untouched and
 `tests/test_reticulum_registration_env.py` stays green.
 
-Red-first (A24), raw verdicts at the code+tests commit `3668e0b` with `src/`
-reverted to `ec06333` (`PYTHON=$PY PYTHONPATH=$GWPATH scripts/red-check.sh
-<node> --base ec06333`, venv path elided):
+Red-first (A24), raw verdicts at the code+tests commit `7c2fc47` with
+`src/` reverted to `ec06333` (`PYTHON=$PY PYTHONPATH=$GWPATH
+scripts/red-check.sh <node> --base ec06333`, venv path elided):
 
 ```
 tests/test_a17_identity_per_profile.py::test_a17_row01_two_profiles_get_distinct_identities_and_both_connect
@@ -915,18 +920,18 @@ tests/test_a17_identity_per_profile.py::test_a17_row09_no_warning_when_old_ident
 GREEN WITHOUT THE FIX: the test passes with src/ at ec06333
 ```
 
-Suite modes at `3668e0b` (code+tests tree; this verification section is the
+Suite modes at `7c2fc47` (code+tests tree; this verification section is the
 only later docs change), collected `614/617 tests collected (3 deselected)` in
 both modes:
 
 Real-base (`PYTHONPATH=$GWPATH $PY -m pytest tests/ -q`, exit 0), verbatim:
 
 ```
-612 passed, 2 skipped, 3 deselected in 395.27s (0:06:35)
+612 passed, 2 skipped, 3 deselected in 403.65s (0:06:43)
 ```
 
 CI-stub (`env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent HERMES_VENV_PATH=/nonexistent $PY -m pytest tests/ -q`, exit 0), verbatim:
 
 ```
-609 passed, 5 skipped, 3 deselected in 394.03s (0:06:34)
+609 passed, 5 skipped, 3 deselected in 407.30s (0:06:47)
 ```
