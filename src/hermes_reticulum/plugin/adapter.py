@@ -51,7 +51,10 @@ from hermes_reticulum.plugin.identity import (
 )
 from hermes_reticulum.plugin.transport import (
     DEFAULT_ANNOUNCE_INTERVAL_MIN,
+    IdentityInUse,
     ReticulumTransport,
+    RnsInstanceConflict,
+    current_hermes_home,
     validate_announce_interval,
     validate_display_name,
 )
@@ -292,6 +295,11 @@ class ReticulumPlatformAdapter(BasePlatformAdapter):
             platform = Platform.LOCAL
         super().__init__(config=config, platform=platform)
         extra = getattr(config, "extra", {}) or {}
+        # A17: resolve this profile's home when the adapter is CONSTRUCTED, not
+        # at module import.  A multiplexed gateway builds each profile's adapter
+        # under its own context-local home override; freezing the first one at
+        # import would hand every later profile the same identity directory.
+        self._hermes_home = current_hermes_home()
 
         # Display name (spec section 12) — env is read through the scoped
         # reader, never os.getenv, per spec section 2. Env first (the
@@ -465,7 +473,21 @@ class ReticulumPlatformAdapter(BasePlatformAdapter):
                 self._queue.put_nowait, ("failed", payload, reason)
             )
         )
-        transport.start()
+        try:
+            transport.start()
+        except (IdentityInUse, RnsInstanceConflict) as exc:
+            # A17 rows 3/7: permanent misconfiguration.  Publish a non-retryable
+            # configuration conflict so the gateway's recovery layer parks this
+            # profile instead of scheduling a reconnect loop that looks like a
+            # dead antenna.  connect() returns False (the gateway treats an
+            # escaping exception as transient/retryable).
+            code = getattr(exc, "code", "identity_in_use")
+            logger.error("Reticulum configuration conflict (%s): %s", code, exc)
+            with contextlib.suppress(Exception):
+                transport.stop()
+            self._set_fatal_error(code, str(exc), retryable=False)
+            self._queue = None
+            return False
         self._transport = transport
         self._drain_task = asyncio.create_task(self._drain_loop())
         # A3 4.2: dedicated cooldown-cleanup task — prunes expired rejection
@@ -516,11 +538,34 @@ class ReticulumPlatformAdapter(BasePlatformAdapter):
         no arguments is still supported.
         """
         extra = getattr(self.config, "extra", {}) or {}
+        kwargs = {"extra": extra}
         try:
-            return self._transport_factory(extra=extra)
+            params = inspect.signature(self._transport_factory).parameters
+            accepts_var_kw = any(
+                p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+            )
+            if "hermes_home" in params or accepts_var_kw:
+                kwargs["hermes_home"] = self._hermes_home
+            if "owner_profile" in params or accepts_var_kw:
+                kwargs["owner_profile"] = self._owner_profile_label()
+        except (TypeError, ValueError):
+            pass
+        try:
+            return self._transport_factory(**kwargs)
         except TypeError:
             # Injectable fakes (tests) take no arguments.
             return self._transport_factory()
+
+    def _owner_profile_label(self) -> str:
+        """The profile name the gateway stamped via ``set_owner_profile``.
+
+        Base stores ``None`` for the default profile and the name otherwise;
+        report ``None`` as ``default`` (A17).
+        """
+        owner = getattr(self, "_owner_profile", None)
+        if isinstance(owner, str) and owner.strip() and owner.strip() != "default":
+            return owner.strip()
+        return "default"
 
     async def disconnect(self) -> None:
         """Stop the drain task and the transport. Safe to call before connect."""
