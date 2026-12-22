@@ -270,7 +270,6 @@ def check_instance_conflict(
     live_instance: object | None,
     config_path: str,
     require_shared: bool,
-    owner: str | None,
     requester: str | None = None,
 ) -> None:
     """Raise :class:`RnsInstanceConflict` if the live instance has other settings."""

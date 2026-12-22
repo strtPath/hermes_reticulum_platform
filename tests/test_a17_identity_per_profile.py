@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -127,9 +128,10 @@ async def test_a17_row03_same_path_second_adapter_raises_once_and_publishes_fata
             second.start()
         exc = excinfo.value
         message = str(exc)
+        shared_key = os.path.realpath(str(shared_path))
         assert exc.code == "identity_in_use"
         assert "p1" in message and "p2" in message
-        assert str(shared_path) in message
+        assert shared_key in message
         assert "own storage path" in message
         assert "Reticulum platform off" in message
 
@@ -139,7 +141,7 @@ async def test_a17_row03_same_path_second_adapter_raises_once_and_publishes_fata
         assert p2.fatal_error_code == "identity_in_use"
         assert p2.fatal_error_retryable is False
         assert "p1" in p2.fatal_error_message and "p2" in p2.fatal_error_message
-        assert str(shared_path) in p2.fatal_error_message
+        assert shared_key in p2.fatal_error_message
         assert "own storage path" in p2.fatal_error_message
         assert "Reticulum platform off" in p2.fatal_error_message
 
@@ -330,24 +332,33 @@ async def test_a17_row07_rns_instance_conflict_is_refused_with_code_and_status(
 
 @pytest.mark.asyncio
 async def test_a17_row08_single_instance_info_line_names_config_shared_owner(
-    box, caplog
+    box, caplog, tmp_path
 ):
-    adapter = box.adapter("p1", extra={"display_name": "Mesh One"})
+    cfg = tmp_path / "rns-row8"
+    extra = {
+        "display_name": "Mesh One",
+        "rns_config_path": str(cfg),
+        "require_shared_instance": True,
+    }
+    box.adapter("p1", extra=extra)
+    box.adapter("p2", extra={**extra, "display_name": "Mesh Two"})
     try:
         with caplog.at_level(logging.INFO):
             assert await box.connect("p1") is True
+            assert await box.connect("p2") is True
         lines = [
             record.getMessage()
             for record in caplog.records
             if record.getMessage().startswith("Reticulum instance:")
         ]
-        assert len(lines) == 1, lines
-        line = lines[0]
-        t = adapter._transport
-        assert "(RNS " in line
-        assert f"; config {t._instance_configdir}, " in line
-        assert f"shared={t._instance_shared}," in line
-        assert "owner=p1" in line
+        # One extended line per start, each carrying the explicitly configured
+        # config/shared values and the first profile as the instance owner.
+        assert len(lines) == 2, lines
+        for line in lines:
+            assert "(RNS " in line
+            assert f"; config {cfg}, " in line
+            assert "shared=True," in line
+            assert "owner=p1" in line
     finally:
         await box.disconnect_all()
 

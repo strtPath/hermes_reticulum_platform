@@ -558,7 +558,6 @@ class ReticulumTransport:
             live_instance=RNS.Reticulum.get_instance(),
             config_path=configdir,
             require_shared=require_shared,
-            owner=self._profile_label(),
             requester=self._profile_label(),
         )
         os.makedirs(self.storage_path, exist_ok=True)
@@ -1059,8 +1058,8 @@ class ReticulumTransport:
         registration.
         """
         self._probe_stop.set()
-        self._release_identity_lock()
         if not self._started and self.reticulum is None:
+            self._release_identity_lock()
             return
         self._stop_announce_timer()
         destination = self.destination
@@ -1075,6 +1074,9 @@ class ReticulumTransport:
         self.destination = None
         self.identity = None
         self._started = False
+        # Release the identity claim only after the destination is gone, so a
+        # concurrent start on the same path cannot grab the lock mid-teardown.
+        self._release_identity_lock()
         logger.info("LXMF transport stopped")
 
     # ── Periodic re-announce ──────────────────────────────────────────
