@@ -130,14 +130,18 @@ delta, feature by feature, as of 2026-09-30, with what must be re-homed into the
 | Bridge feature | Adapter home | Evidence |
 |---|---|---|
 | Session continuity (1.1) | Gateway session store, key `agent:main:reticulum:dm:<hash>` | §18.2; no adoption heuristics needed |
-| Announce + display name (1.x) | Adapter announce path, `/announce` cadence | §12 |
+| Announce + display name (1.x) | Adapter announce path and display name; cadence comes from config only (`/announce <minutes>` does **not** carry over, spec §12) | §12 |
 | RNS-restart resilience (1.x) | Shared-instance attach; adapter re-attaches, never reinitialises | §13 |
 | Chunk budget + `[tag i/N]` tagging (1.7) | `delivery.chunk_for_send` | §7 |
 | Downlink ack tracking (1.7) | Propagation-delivery tracker (adapter-owned pending set) | §6 |
-| Pre-execution approval gate + Jev triage (4.7) | `mesh-tool-gate` `pre_tool_call` plugin (in-process, gateway session key) | plugin `__init__.py` |
+| Pre-execution approval gate (4.7) | Hermes gateway approval path (`/approve`, `/deny`, plain-text fallback; `approvals.timeout: 900`). Jev triage is **not** ported; `mesh-tool-gate` is bridge-scoped and inert on native gateway sessions (`_is_mesh_session()` requires a `mesh-` title) | §7, §16; card A8; `mesh-tool-gate/__init__.py` |
 | `/approve`, `/deny`, `/steer`, `/model`, `/new`, `/help` | Gateway slash-command dispatch via `deliver_inbound` | §17.10 |
 
 ### 19.2 Dropped by §7 with no replacement (parity gap; each needs a decision)
+
+> **SUPERSEDED 2026-11-04 by §19.2a (amended 2026-12-22):** rows **P-1, P-5, P-6, P-7, P-8
+> and P-13** below are superseded. Read §19.2a before acting on them; the table is kept as
+> written for history.
 
 | # | Bridge feature (roadmap ref) | What it did | Adapter status | Proposed disposition |
 |---|---|---|---|---|
@@ -192,6 +196,10 @@ a peer actually uses them.
 a gateway-side nicety, not adapter work.
 
 ### 19.4 Parity decision requested
+
+> **SUPERSEDED 2026-11-04 by §19.2a (amended 2026-12-22):** this build order predates §19.2a.
+> P-1, P-5, P-6, P-7, P-8 and P-13 are superseded there; the remaining gaps follow the card
+> index in `tasks.md`.
 
 > **Ruled 2026-09-30 (peer).** The order below stands, with P-1/P-7 confirmed as decided
 > builds (§19.2 rows, §21.3) and **cron-over-RNS added as its own parity item**, noted in
@@ -304,6 +312,13 @@ menus.
 
 ### 20.3 Plain-text rendering for mesh-facing interactive commands
 
+> **Amended 2026-11-04 (noted 2026-12-22): O-8 is decided and this deliverable is superseded.**
+> The peer ruled the mesh keeps the **Hermes default confirm/clarify text**; `mesh_terse()` was
+> dropped and never built (the adapter receives the gateway's finished locale string and cannot
+> re-render it without parsing a translated block; Reticulum clients mostly render markdown).
+> The `send()` failure-return + delivery-tracker WARNING half shipped on card A4; see the A4
+> amendment in `tasks.md` and the Card A4 rows in `verification.md`.
+
 The gateway hands the adapter two interactive surfaces (confirm + clarify), both of which have
 working plain-text fallbacks that the Reticulum adapter inherits by not overriding them. The
 rest is making those surfaces read like CLI output, not API menus. Rules:
@@ -334,11 +349,12 @@ rest is making those surfaces read like CLI output, not API menus. Rules:
   `destructive_slash_confirm`. Both are anti-goals (the former has no transport primitive, the
   latter removes protection with no benefit once the text path is confirmed working).
 
-**Status:** DRAFT decision O-8 (below). The mechanism is now verified end to end from source
-(`/new` → plain-text confirm → natural-language reply → resolution → result send). The
-deliverable is `mesh_terse()` (adapter-side text transform for confirm/clarify bodies), the
-`send()` failure-return + delivery-tracker WARNING for ack visibility, and a phone-exercise
-check that `/resume`, `/status`, and the `/new` confirm→`yes` cycle each return visible text.
+**Status:** superseded 2026-11-04 — O-8 decided (Hermes default text kept; `mesh_terse()` not
+built). The mechanism was verified end to end from source (`/new` → plain-text confirm →
+natural-language reply → resolution → result send); the live code change that shipped is the
+`send()` failure-return + delivery-tracker WARNING for ack visibility (card A4). The
+phone-exercise check of `/resume`, `/status`, and the `/new` confirm→`yes` cycle remains open
+in Card A4 rows 1–3.
 
 ## 21. Session management and Telegram parity (peer rulings, 2026-09-30)
 
