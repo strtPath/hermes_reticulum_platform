@@ -44,10 +44,10 @@ driving a CLI. History: `docs/spec-rns-hermes-endpoint.md`, section 5.
 | If you are... | Read this |
 |---|---|
 | new to the repo, need the system shape | `docs/specs/adapter/spec.md` (current design: parts, turn shape, invariants); `docs/spec-rns-hermes-endpoint.md` is the bridge-era history |
-| chasing an end-to-end behaviour that "should work" | `docs/spec-hermes-cli-interaction-contract.md` first |
-| working on one message's path | `docs/spec-turn-lifecycle.md` |
+| chasing an end-to-end behaviour that "should work" (bridge-era; on the adapter path read `docs/specs/adapter/spec.md` first) | `docs/spec-hermes-cli-interaction-contract.md` |
+| working on one message's path (bridge-era) | `docs/spec-turn-lifecycle.md` |
 | touching the approve/deny gate or step push (bridge-era) | `docs/spec-approval-and-steppush.md` |
-| touching Reticulum/LXMF transport or the send queue | `docs/spec-transport-downlink.md` |
+| touching Reticulum/LXMF transport or the send queue (bridge-era) | `docs/spec-transport-downlink.md` |
 | building the platform adapter | `docs/specs/adapter/spec.md` (design), `plan.md` (decisions), `tasks.md` (cards) |
 | picking up a build task | `docs/specs/adapter/tasks.md` (cards A1+, each one PR — that file is the live card index) |
 | about to commit or push | `docs/PII-RULES.md` (mandatory) |

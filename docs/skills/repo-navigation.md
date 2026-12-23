@@ -8,7 +8,9 @@ adapter work and the recurring questions.
 
 **Specs** (`docs/spec-*.md`) describe behaviour and record decisions. The historical main
 spec is `spec-rns-hermes-endpoint.md` (bridge-era; the current design is
-`docs/specs/adapter/spec.md`); everything else is a sub-spec. Convention: a sub-spec
+`docs/specs/adapter/spec.md`); everything else is a sub-spec. The `docs/spec-*.md`
+sub-specs under `docs/` are bridge-era history too — for the adapter path read
+`docs/specs/adapter/spec.md` and `plan.md`. Convention: a sub-spec
 describes behaviour, the main spec records decisions. Change a behaviour and you update the
 sub-spec in the same commit. Settle a decision and it moves out of the main spec's open list
 into its decisions section.

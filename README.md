@@ -65,8 +65,8 @@ bash install.sh          # venv + both plugin dirs; reticulum enabled
 ```
 
 If more than one Python is installed, choose the interpreter that builds the venv with
-`--python <value>` — a path containing `/` or a command name on `PATH`, resolved to a
-canonical absolute path — or set `HERMES_RETICULUM_PYTHON` (`--python` wins). It must be
+`--python <value>` — a path containing `/` or a command name on `PATH`, resolved to an
+absolute path (the parent directory is canonicalized) — or set `HERMES_RETICULUM_PYTHON` (`--python` wins). It must be
 Python 3.11+; `--python` is refused with `--global`, and the env var is ignored there.
 Without either, `install.sh` tries the interpreter on `hermes`'s `#!` line, then
 `python3.13`/`3.12`/`3.11`/`3` on `PATH`. When the gateway loads the plugin, the shim logs
@@ -171,12 +171,17 @@ platforms:
     announce_interval: 30        # minutes; 0 disables
 ```
 
-Precedence is the gateway's rule, not a plugin-local one: a value you put in
-`.env` or a secret source wins over the YAML key. Everything else in the table
-stays env-only — those are secrets and deployment plumbing, not behaviour —
-except the storage path: `platforms.reticulum.storage_path` in `config.yaml`
-is read by the resolver when `RETICULUM_STORAGE_PATH` is unset (an `.env` value
-still wins).
+Precedence is the gateway's rule, not a plugin-local one: for `display_name` and
+`announce_interval`, a value you put in `.env` or a secret source wins over the
+YAML key. Everything else in the table stays env-only — those are secrets and
+deployment plumbing, not behaviour — except the storage path:
+`platforms.reticulum.storage_path` in `config.yaml` is honoured. The gateway
+promotes that YAML key into the platform's `extra`, and the transport resolves
+storage as `extra` > constructor argument > `RETICULUM_STORAGE_PATH` >
+`core.paths.resolve_storage_path` (`config.yaml` > `RETICULUM_STORAGE_PATH` >
+legacy `RETICULUM_STORAGE` > the per-profile default). For an env-enabled home
+the gateway's `.env` seed lands in `extra`, so the env value is what the
+transport sees.
 
 Each client has a 32-character hex LXMF identity hash. The agent's own address is derived from the identity file under `RETICULUM_STORAGE_PATH`; read it off Sideband or the RNode display once the node announces. (The `hermes-reticulum address` command went with the archived bridge — the shim prints a pointer and exits 2.)
 

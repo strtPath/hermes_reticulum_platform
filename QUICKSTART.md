@@ -39,11 +39,11 @@ cd hermes_reticulum_platform
 bash install.sh
 ```
 
-`install.sh` creates the venv (RNS/LXMF live there), prepares `~/.lxmf/storage`, copies `config/reticulum.conf` to `~/.reticulum/config` when it does not exist yet, installs both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` — the **default home** — and adds `reticulum` to `plugins.enabled` in that home's `config.yaml`. The `mesh-tool-gate` is copied but left off by default; pass `--enable-tool-gate` to opt in. Installing into a different Hermes home is covered under "Installing into a profile" below.
+`install.sh` creates the venv (RNS/LXMF live there), prepares `~/.lxmf/storage` (an empty directory the adapter does not use), copies `config/reticulum.conf` to `~/.reticulum/config` when it does not exist yet, installs both Hermes plugins (`reticulum`, `mesh-tool-gate`) into `~/.hermes/plugins/` — the **default home** — and adds `reticulum` to `plugins.enabled` in that home's `config.yaml`. The `mesh-tool-gate` is copied but left off by default; pass `--enable-tool-gate` to opt in. Installing into a different Hermes home is covered under "Installing into a profile" below.
 
 Hermes directory plugins are opt-in: a copied plugin only loads when its name is listed under `plugins.enabled`, so this step is not optional — and the gateway must be **restarted** afterwards before anything takes effect.
 
-If several Pythons are installed, `install.sh` selects the venv interpreter from `hermes`'s `#!` line, else `python3.13`/`3.12`/`3.11`/`3` on `PATH`; pass `--python <value>` (a path containing `/` or a command name on `PATH`, resolved to a canonical absolute path) or set `HERMES_RETICULUM_PYTHON` to choose another (`--python` wins; refused with `--global`, where the env var is ignored). It must be Python 3.11+. When the gateway loads the plugin, the shim logs one WARNING per process if the venv's Python minor differs from the gateway's.
+If several Pythons are installed, `install.sh` selects the venv interpreter from `hermes`'s `#!` line, else `python3.13`/`3.12`/`3.11`/`3` on `PATH`; pass `--python <value>` (a path containing `/` or a command name on `PATH`, resolved to an absolute path — parent directory canonicalized) or set `HERMES_RETICULUM_PYTHON` to choose another (`--python` wins; refused with `--global`, where the env var is ignored). It must be Python 3.11+. When the gateway loads the plugin, the shim logs one WARNING per process if the venv's Python minor differs from the gateway's.
 
 ### Installing into a profile
 
