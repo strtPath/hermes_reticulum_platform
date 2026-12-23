@@ -139,7 +139,7 @@ delta, feature by feature, as of 2026-09-30, with what must be re-homed into the
 
 ### 19.2 Dropped by §7 with no replacement (parity gap; each needs a decision)
 
-> **SUPERSEDED 2026-11-04 by §19.2a (amended 2026-12-22):** rows **P-1, P-5, P-6, P-7, P-8
+> **SUPERSEDED 2026-11-04 by §19.2a (notice added 2026-12-22):** rows **P-1, P-5, P-6, P-7, P-8
 > and P-13** below are superseded. Read §19.2a before acting on them; the table is kept as
 > written for history.
 
@@ -197,7 +197,7 @@ a gateway-side nicety, not adapter work.
 
 ### 19.4 Parity decision requested
 
-> **SUPERSEDED 2026-11-04 by §19.2a (amended 2026-12-22):** this build order predates §19.2a.
+> **SUPERSEDED 2026-11-04 by §19.2a (notice added 2026-12-22):** this build order predates §19.2a.
 > P-1, P-5, P-6, P-7, P-8 and P-13 are superseded there; the remaining gaps follow the card
 > index in `tasks.md`.
 

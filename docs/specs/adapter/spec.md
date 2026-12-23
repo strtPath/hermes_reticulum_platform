@@ -710,7 +710,9 @@ The storage path is the exception: `core.paths.resolve_storage_path` reads
 `platforms.reticulum.storage_path` from `<home>/config.yaml` as precedence 1 (A31/D5), and A17
 uses that resolver for the per-profile default (the transport checks its `extra` / argument /
 scoped-env chain first). The remaining `RETICULUM_*` names (config path, allowlists, home
-channel) stay env-only; no ruling widens them into YAML.
+channel) stay env-only; no documented YAML key or ruling widens them, though the
+gateway's generic `extra` promotion still lets `rns_config_path` /
+`require_shared_instance` reach the transport from `config.yaml`.
 
 ### 17.6 `approvals.timeout=900` gap — CLOSED
 
@@ -799,8 +801,9 @@ are against gateway `bfc3c81`, 2026-12-22):
 
 1. Inbound RNS packet → `InboundQueue.run` → `PlatformBase.handle_message` (base.py:3784) →
    `deliver_inbound` (adapter.py:750) → ACL check → `_message_handler(event, source)`.
-2. `_message_handler` is the gateway's `_handle_message` (`run_inbound.py:1366`, set as
-   `_primary_message_handler` at `run_adapters.py:1783-1788`). This handler:
+2. `_message_handler` is the gateway's `_handle_message` (`run_inbound.py:1366`, set via
+   `adapter.set_message_handler(message_handler or self._primary_message_handler())` at
+   `run_adapters.py:1491`; `_primary_message_handler` at `:1783-1789`). This handler:
    a. Checks `event.is_command()` (event.py:372: `allow_gateway_control and text.startswith("/")`).
    b. Calls `_hm_admit_event(event)` (run_inbound.py:153) — auth gate:
       `_is_user_authorized_for_source(source)` (`gateway/run.py:3497`, called at

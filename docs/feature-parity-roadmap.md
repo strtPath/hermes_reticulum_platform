@@ -241,7 +241,7 @@ platform (Telegram *and* the mesh) unless it is marked `cli_only=True`. So the
    reusing the same RNS-Resource transfer code, then a shared spike on the
    inbound path for voice-in (5.2) and image-in (5.5). See the transport
    constraints below before committing to the inbound side.
-7. ~~**Then cut the upstream PR from the clean branch (after Tier 4).**~~ Tier 4 is done, so the upstream PR is unblocked. The private fork's own PR (#11, CI) landed first — the upstream PR to the public repo is still to be cut. *(Amended 2026-12-22: the bridge port is now carded as U1-U4 in `docs/specs/upstream-port/tasks.md`; U1 is open as PR #47.)*
+7. ~~**Then cut the upstream PR from the clean branch (after Tier 4).**~~ Tier 4 is done, so the upstream PR is unblocked. The private fork's own PR (#11, CI) landed first — the upstream PR to the public repo is still to be cut. *(Amended 2026-12-22: the bridge port is carded as U1-U4 in `docs/specs/upstream-port/tasks.md`; the cards are open and no implementation PR is open yet — the merged carding PR was #47.)*
 
 ---
 
