@@ -1,8 +1,10 @@
 # A17 spec: one mesh identity per Hermes profile
 
-Status: proposal, 2026-11-19. Both rulings landed the same day: D1 keeps the
-display-name gate, D2 refuses a conflicting RNS instance setting (option A).
-Nothing here is built yet. Card: `tasks.md`, "Card A17".
+Status: merged 2026-12-22 (PR #13, squash `bef978d`). Both rulings landed
+2026-11-19: D1 keeps the display-name gate, D2 refuses a conflicting RNS
+instance setting (option A). This spec is kept as the design record; the
+two-profile harness and the nine-row verification landed with the PR. Card:
+`tasks.md`, "Card A17".
 
 ## The problem, as observed
 
@@ -61,7 +63,7 @@ doc or default says so.
   without interfering. The peer ruled 2026-11-19 that sharing `rnsd` and the
   interfaces is fine: only the identities are per profile.
 
-## Proposal
+## Design
 
 ### 1. Resolve the storage path per profile
 

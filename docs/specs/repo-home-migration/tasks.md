@@ -69,7 +69,7 @@ proceed silently on a different tip.
 
 | Card | Build | Blocked by | Acceptance (headline) | Status |
 |---|---|---|---|---|
-| M1 | Copy platform `main`/`dev`/archive/tags to the fork, keep the upstream lane, update self-references, re-scope the U-cards, freeze the platform repo | - | fork `main`/`dev` match the platform tips at copy time; `upstream` and `step/U1-core` survive; U1 PR diff is only the U1 file set; platform `main`/`dev` unchanged | done 2026-12-13 (copy + ports; docs PRs #1/#2 open; platform archive pending) |
+| M1 | Copy platform `main`/`dev`/archive/tags to the fork, keep the upstream lane, update self-references, re-scope the U-cards, freeze the platform repo | - | fork `main`/`dev` match the platform tips at copy time; `upstream` and `step/U1-core` survive; U1 PR diff is only the U1 file set; platform `main`/`dev` unchanged | done 2026-12-13 (copy + ports; docs PRs #1/#2 merged; platform archive pending — see the 2026-12-16 amendment) |
 
 ## M1 — Mirror and cut over
 
