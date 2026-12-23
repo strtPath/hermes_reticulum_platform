@@ -13,7 +13,7 @@ LXMF from an authorised peer, drives a Hermes agent turn, and the answer goes ba
 mesh. The link may be a radio link: slow, lossy, and operated by someone not at a terminal.
 Every design decision follows from that.
 
-There are two architectures in the tree at once, and knowing which one you are touching is
+There are two architectures in this project's history, and knowing which one you are touching is
 the first thing to settle:
 
 - **The platform adapter** (`src/hermes_reticulum/plugin/`, loaded into the Hermes gateway
@@ -43,11 +43,11 @@ driving a CLI. History: `docs/spec-rns-hermes-endpoint.md`, section 5.
 
 | If you are... | Read this |
 |---|---|
-| new to the repo, need the system shape | `docs/spec-rns-hermes-endpoint.md` (main spec: parts, turn shape, decisions, invariants) |
-| chasing an end-to-end behaviour that "should work" | `docs/spec-hermes-cli-interaction-contract.md` first |
-| working on one message's path | `docs/spec-turn-lifecycle.md` |
-| touching the approve/deny gate or step push | `docs/spec-approval-and-steppush.md` |
-| touching Reticulum/LXMF transport or the send queue | `docs/spec-transport-downlink.md` |
+| new to the repo, need the system shape | `docs/specs/adapter/spec.md` (current design: parts, turn shape, invariants); `docs/spec-rns-hermes-endpoint.md` is the bridge-era history |
+| chasing an end-to-end behaviour that "should work" (bridge-era; on the adapter path read `docs/specs/adapter/spec.md` first) | `docs/spec-hermes-cli-interaction-contract.md` |
+| working on one message's path (bridge-era) | `docs/spec-turn-lifecycle.md` |
+| touching the approve/deny gate or step push (bridge-era) | `docs/spec-approval-and-steppush.md` |
+| touching Reticulum/LXMF transport or the send queue (bridge-era) | `docs/spec-transport-downlink.md` |
 | building the platform adapter | `docs/specs/adapter/spec.md` (design), `plan.md` (decisions), `tasks.md` (cards) |
 | picking up a build task | `docs/specs/adapter/tasks.md` (cards A1+, each one PR — that file is the live card index) |
 | about to commit or push | `docs/PII-RULES.md` (mandatory) |
@@ -61,7 +61,7 @@ citations. Read them when a spec assertion needs its source, not first.
 read them when debugging a problem that has happened before.
 
 `docs/feature-parity-roadmap.md` is bridge-era history only. The current adapter gap list is
-in the adapter spec's parity section.
+`docs/specs/adapter/plan.md` §19 (§19.2a supersedes the rows).
 
 ## Rules that are not optional
 
@@ -124,8 +124,10 @@ is not something the helper can see.
   `archive/hermes-reticulum-bridge` at tag `bridge-archive-v0.3.1`; the fetch line above pulls
   it. Nothing in `dev` imports it.
 - `src/hermes_reticulum/core/` — shared modules: `acl.py` (access control, called from the
-  adapter); `tool_emoji.py` (the tool-name → emoji table, kept for the step pusher `plan.md`
-  P-1 ports, with no production importer today).
+  adapter); `paths.py` (per-profile storage-path resolver, used by `install.sh` and the
+  adapter); `drop_log.py` (bounded drop logger); `tool_emoji.py` (parity reference for
+  `tests/test_tool_emoji.py`, no production importer today — the P-1 adapter step pusher was
+  dropped, `plan.md` §19.2a).
 - `src/hermes_reticulum/plugin/` — the adapter (the supported path). `registration.py` (the
   `ctx.register_platform` declaration), `adapter.py` (the adapter), `transport.py` (the real
   LXMF transport), `delivery.py` (chunking, send accounting, receipt mapping), `identity.py`
