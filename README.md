@@ -64,6 +64,14 @@ cd hermes_reticulum_platform
 bash install.sh          # venv + both plugin dirs; reticulum enabled
 ```
 
+If more than one Python is installed, choose the interpreter that builds the venv with
+`--python <value>` — a path containing `/` or a command name on `PATH`, resolved to a
+canonical absolute path — or set `HERMES_RETICULUM_PYTHON` (`--python` wins). It must be
+Python 3.11+; `--python` is refused with `--global`, and the env var is ignored there.
+Without either, `install.sh` tries the interpreter on `hermes`'s `#!` line, then
+`python3.13`/`3.12`/`3.11`/`3` on `PATH`. When the gateway loads the plugin, the shim logs
+one WARNING per process if the venv's Python minor differs from the gateway's.
+
 To install without cloning, download all the assets from the matching GitHub release into one directory and run `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`), then extract `hermes-reticulum-<version>.tar.gz` and run `bash install.sh` inside it.
 
 Then configure the **Hermes profile** — the plugin never reads this repository's `.env`. In `~/.hermes/.env`:
@@ -148,7 +156,7 @@ The adapter runs **inside the Hermes gateway** and reads the Hermes profile's `.
 | `HERMES_RETICULUM_BLOCKED_USERS` | *(empty)* | LXMF hash blocklist |
 | `HERMES_RETICULUM_ALLOW_ALL` | `false` | Allow any sender — set only if you mean it |
 | `RETICULUM_ANNOUNCE_INTERVAL` | `60` | Periodic re-announce cadence in minutes (0 disables; floor 1) |
-| `RETICULUM_STORAGE_PATH` | `~/.hermes/.reticulum-gateway/storage` | Identity/LXMF storage directory (`RETICULUM_STORAGE` is accepted as the legacy spelling) |
+| `RETICULUM_STORAGE_PATH` | `<home>/.reticulum-gateway/storage` | Identity/LXMF storage directory; `<home>` is the Hermes profile home (default home: `~/.hermes/.reticulum-gateway/storage`). `RETICULUM_STORAGE` is accepted as the legacy spelling |
 | `RETICULUM_RNS_CONFIG_PATH` | `~/.reticulum` | Reticulum config directory |
 | `RETICULUM_REQUIRE_SHARED_INSTANCE` | `false` | Require attaching to a running rnsd instead of starting an instance |
 | `RETICULUM_HOME_CHANNEL` | *(none)* | Home channel for scheduled/cron delivery to the mesh |
@@ -165,7 +173,10 @@ platforms:
 
 Precedence is the gateway's rule, not a plugin-local one: a value you put in
 `.env` or a secret source wins over the YAML key. Everything else in the table
-stays env-only — those are secrets and deployment plumbing, not behaviour.
+stays env-only — those are secrets and deployment plumbing, not behaviour —
+except the storage path: `platforms.reticulum.storage_path` in `config.yaml`
+is read by the resolver when `RETICULUM_STORAGE_PATH` is unset (an `.env` value
+still wins).
 
 Each client has a 32-character hex LXMF identity hash. The agent's own address is derived from the identity file under `RETICULUM_STORAGE_PATH`; read it off Sideband or the RNode display once the node announces. (The `hermes-reticulum address` command went with the archived bridge — the shim prints a pointer and exits 2.)
 

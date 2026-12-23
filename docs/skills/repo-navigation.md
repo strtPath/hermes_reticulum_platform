@@ -6,8 +6,9 @@ adapter work and the recurring questions.
 
 ## The document set
 
-**Specs** (`docs/spec-*.md`) describe behaviour and record decisions. The main spec is
-`spec-rns-hermes-endpoint.md`; everything else is a sub-spec. Convention: a sub-spec
+**Specs** (`docs/spec-*.md`) describe behaviour and record decisions. The historical main
+spec is `spec-rns-hermes-endpoint.md` (bridge-era; the current design is
+`docs/specs/adapter/spec.md`); everything else is a sub-spec. Convention: a sub-spec
 describes behaviour, the main spec records decisions. Change a behaviour and you update the
 sub-spec in the same commit. Settle a decision and it moves out of the main spec's open list
 into its decisions section.
@@ -21,16 +22,17 @@ assertion needs its source.
 
 **The adapter feature bundle** (`docs/specs/adapter/`) carries the design and build units:
 `spec.md` (the design, §1-17), `plan.md` (working decisions, old spec §18-21 with numbering
-kept), `tasks.md` (build cards A1-A10, each sized to one PR, with blocking edges and
-deliverables), and `verification.md` (acceptance criteria to evidence). Pick your card in
-`tasks.md`; record its proof in `verification.md`.
+kept), `tasks.md` (build cards A1-A38 — 31 index rows, with A22/A25-A29/A37 uncarded — each
+sized to one PR, with blocking edges and deliverables), and `verification.md` (acceptance
+criteria to evidence). Pick your card in `tasks.md`; record its proof in `verification.md`.
 
 ## Where code lives
 
 | Area | Path |
 |---|---|
 | access control (the adapter's shared gate) | `src/hermes_reticulum/core/acl.py` |
-| tool-emoji table (kept for the planned step pusher) | `src/hermes_reticulum/core/tool_emoji.py` |
+| per-profile storage-path resolver (stdlib-only; used by `install.sh` and the adapter) | `src/hermes_reticulum/core/paths.py` |
+| tool-emoji table (parity reference for `tests/test_tool_emoji.py`; no production importer today) | `src/hermes_reticulum/core/tool_emoji.py` |
 | bounded drop logger | `src/hermes_reticulum/core/drop_log.py` |
 | retired-console-script shim | `src/hermes_reticulum/cli.py` |
 | adapter declaration | `src/hermes_reticulum/plugin/registration.py` |
@@ -48,9 +50,12 @@ do not "fix" a path that grep finds only in an old findings doc.
 
 ## The recurring questions and where their answers live
 
-- **"Why doesn't feature X work end to end?"** The bridge drives Hermes' one-shot path while
-  expecting interactive behaviour. Read the CLI interaction contract first, then the main
-  spec section 5.
+- **"Why doesn't feature X work end to end?"** On the supported adapter path, read
+  `docs/specs/adapter/spec.md` first; §17.10 covers gateway command dispatch and the
+  implementation-delta sections list known wiring traps (`plan.md` holds the working
+  decisions). The old bridge answer is history: the bridge drove Hermes' one-shot CLI path
+  while expecting interactive behaviour (CLI interaction contract, main spec §5); its tree is
+  on `archive/hermes-reticulum-bridge` at tag `bridge-archive-v0.3.1`.
 - **"The agent replied but nothing came over the mesh."** Outbound delivery layer. There is a
   procedure covering the send path, the capabilities flag, and the config half.
 - **"Messages are not reaching the agent."** Inbound. Check the allowlist boundary and the
@@ -64,9 +69,9 @@ do not "fix" a path that grep finds only in an old findings doc.
 
 ## Branch and commit model
 
-- `main` is release, `dev` is integration, `adapter` is the platform-adapter integration
-  branch.
-- One build card is one branch is one PR against `adapter`.
+- `main` is release; `dev` is integration — the single integration branch for the whole tree
+  including the adapter. The legacy `adapter` branch was deleted 2026-10-24.
+- One build card is one branch is one PR against `dev`.
 - Feature branches here run far ahead of `dev`. Before branching, check the base with
   `git log --oneline dev..HEAD` (what would come along) and `git log --oneline HEAD..dev`
   (what you would miss). When the current branch is ahead of `dev`, ask which base rather

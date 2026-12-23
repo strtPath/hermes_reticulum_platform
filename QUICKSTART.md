@@ -43,6 +43,8 @@ bash install.sh
 
 Hermes directory plugins are opt-in: a copied plugin only loads when its name is listed under `plugins.enabled`, so this step is not optional — and the gateway must be **restarted** afterwards before anything takes effect.
 
+If several Pythons are installed, `install.sh` selects the venv interpreter from `hermes`'s `#!` line, else `python3.13`/`3.12`/`3.11`/`3` on `PATH`; pass `--python <value>` (a path containing `/` or a command name on `PATH`, resolved to a canonical absolute path) or set `HERMES_RETICULUM_PYTHON` to choose another (`--python` wins; refused with `--global`, where the env var is ignored). It must be Python 3.11+. When the gateway loads the plugin, the shim logs one WARNING per process if the venv's Python minor differs from the gateway's.
+
 ### Installing into a profile
 
 The steps above target the default Hermes home. To install into a named profile's home instead:
@@ -195,7 +197,7 @@ If nothing announces, check in order: is `reticulum` in `plugins.enabled`? Is `R
 | Allowlisted client rejected; log says `unverified signature` | The peer's key is not in this node's store, so the signature cannot be checked | Have the client announce on a path the gateway can hear. Keys live in `~/.reticulum/storage/known_destinations.db` while a path exists (about 7 days after its last announce), then RNS culls them; a peer that only reaches you through a propagation node has no path here and will keep being dropped |
 | Client won't connect | No Reticulum path or blocked port | Check mesh peers, IP, port 37428, firewall, LoRa links |
 | Mesh floods with tiny status messages | Global `display.tool_progress` streaming onto a one-shot link | Set the per-platform overrides in step 3 |
-| LXMF identity error | Corrupted local identity store | Delete `~/.lxmf/storage` **only** if you can regenerate contacts |
+| LXMF identity error | Corrupted local identity file | Stop the gateway, then delete `<RETICULUM_STORAGE_PATH>/gateway_identity` (and `gateway_identity.lock` if present) — default `<home>/.reticulum-gateway/storage`, not `~/.lxmf/storage` — **only** if you can regenerate contacts; a new identity changes the node's LXMF address |
 | Replies stop after a code update | Gateway imports the adapter live from this checkout; imports bind at start | `git pull` here, then `hermes gateway restart` (see [docs/skills/updating-the-adapter.md](docs/skills/updating-the-adapter.md)) |
 | `No module named 'LXMF'` at gateway start | The plugin's venv is missing or `venv_path.txt` was hand-pointed at a checkout without deps | Re-run `install.sh` for that Hermes home (it builds the venv and rewrites `venv_path.txt`); `install.sh --check` reports drift between homes |
 | Gateway runs an older adapter than the checkout | `venv_path.txt` points at a stale or deleted directory (an old scratch venv keeps working silently) | `install.sh --check`, re-run `install.sh` for the affected home, restart the gateway |
