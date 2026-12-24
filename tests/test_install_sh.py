@@ -947,14 +947,14 @@ def test_a34_row_f_help_and_changelog():
     assert "./venv" not in out
     assert "$SCRIPT_DIR/venv" in out
     assert "relative" in out.lower() and "current directory" in out.lower()
-    unreleased = (
+    released = (
         (REPO / "CHANGELOG.md")
         .read_text(encoding="utf-8")
-        .split("## [Unreleased]", 1)[1]
+        .split("## [0.5.0]", 1)[1]
         .split("## [", 1)[0]
     )
-    assert "_Nothing yet._" not in unreleased
-    assert "relative `--venv`" in unreleased
+    assert "_Nothing yet._" not in released
+    assert "relative `--venv`" in released
 
 
 def test_a34_check_does_not_create_a_relative_venv_parent(tmp_path_factory):
@@ -1285,17 +1285,17 @@ def test_a35_row7_docs_name_create_and_the_finish_delete_recovery():
 
 
 def test_a35_row8_changelog_unreleased_entry():
-    """Acceptance 8: CHANGELOG's Unreleased section records the exit-code and
-    install-refusal change."""
-    unreleased = (
+    """Acceptance 8: the changelog entry records the exit-code and
+    install-refusal change; the A34/A35 entries shipped in 0.5.0."""
+    released = (
         (REPO / "CHANGELOG.md")
         .read_text(encoding="utf-8")
-        .split("## [Unreleased]", 1)[1]
+        .split("## [0.5.0]", 1)[1]
         .split("## [", 1)[0]
     )
-    assert "deleted profile (tombstoned)" in unreleased, unreleased
-    assert "deleted profile (not offered)" in unreleased, unreleased
-    assert "finish-delete/rename" in unreleased, unreleased
+    assert "deleted profile (tombstoned)" in released, released
+    assert "deleted profile (not offered)" in released, released
+    assert "finish-delete/rename" in released, released
 
 
 # ─── Card A38: venv interpreter selection and shim mismatch guard ───
