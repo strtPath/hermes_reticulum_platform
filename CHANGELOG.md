@@ -5,7 +5,34 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] — 2026-12-24
+
+### Added
+- **`install.sh` can pick the interpreter that owns the venv (A38).** Pass
+  `--python <value>` — a path containing `/` or a command name on `PATH`,
+  resolved to an absolute path (the parent directory is canonicalized) — or
+  set `HERMES_RETICULUM_PYTHON`; it must be Python 3.11+. `--python` is
+  refused with `--global`, where the env var is ignored. Without either the
+  installer still tries the interpreter on `hermes`'s `#!` line, then
+  `python3.13`/`3.12`/`3.11`/`3` on `PATH`. The plugin shim logs one WARNING
+  per process when the venv's Python minor differs from the gateway's.
+
+### Changed
+- **One mesh identity per profile (A17).** The default storage path is now
+  per-profile, `<home>/.reticulum-gateway/storage` (the platform-default home
+  keeps `~/.hermes/.reticulum-gateway/storage`), with the home resolved at
+  adapter construction; an explicit `RETICULUM_STORAGE_PATH` (or the
+  constructor argument / `extra` / `platforms.reticulum.storage_path` in
+  `config.yaml`) still wins. A second adapter that resolves a path already
+  held in this process is refused once with `IdentityInUse` naming both
+  profiles and the remedies, published as the non-retryable `identity_in_use`
+  status conflict; an adapter asking for different `rns_config_path` /
+  `require_shared_instance` settings than the live instance is refused with
+  `RnsInstanceConflict` (`rns_instance_conflict`). A home whose resolved
+  default moves off the pre-A17 literal gets one migration WARNING naming the
+  old path, the new directory and any live owner; nothing is moved or
+  deleted. `rnsd` and its interfaces stay shared — a profile that needs its
+  own RNS instance runs its own gateway process.
 
 ### Fixed
 - **A deleted profile's leftover home is no longer installable or reported
