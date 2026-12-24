@@ -5,6 +5,10 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+_Nothing yet._
+
 ## [0.5.0] — 2026-12-24
 
 ### Added
@@ -26,12 +30,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `config.yaml`) still wins. A second adapter that resolves a path already
   held in this process is refused once with `IdentityInUse` naming both
   profiles and the remedies, published as the non-retryable `identity_in_use`
-  status conflict; an adapter asking for different `rns_config_path` /
-  `require_shared_instance` settings than the live instance is refused with
-  `RnsInstanceConflict` (`rns_instance_conflict`). A home whose resolved
-  default moves off the pre-A17 literal gets one migration WARNING naming the
-  old path, the new directory and any live owner; nothing is moved or
-  deleted. `rnsd` and its interfaces stay shared — a profile that needs its
+  status conflict; a path locked by another process is refused the same way,
+  naming the path in use with no owner; an adapter asking for different
+  `rns_config_path` / `require_shared_instance` settings than the live
+  instance is refused with `RnsInstanceConflict` (`rns_instance_conflict`). A
+  home whose resolved default moves off the pre-A17 literal gets one migration
+  WARNING naming the old path, the new directory and any live owner; nothing
+  is moved or deleted. `rnsd` and its interfaces stay shared — a profile that needs its
   own RNS instance runs its own gateway process.
 
 ### Fixed
