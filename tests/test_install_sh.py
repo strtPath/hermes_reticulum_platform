@@ -361,8 +361,9 @@ def test_row02_named_home_config_yaml_enabled_and_timeout(profile_install):
 
 def test_row03_user_config_values_survive_at_value_level(tmp_path_factory):
     """Row 3: an existing approvals.timeout and an unrelated plugin survive
-    (value level); no duplicate top-level key; exit 0. Asserted with the
-    system python3, not the fixture venv's PyYAML (foreign-ABI risk)."""
+    (value level); no duplicate top-level key; exit 0. Asserted with a system
+    python3 that carries PyYAML, falling back to the fixture venv the
+    installer just built on hosts that have neither."""
     home = tmp_path_factory.mktemp("row3-home")
     target = home / ".hermes" / "profiles" / "p9"
     target.mkdir(parents=True)

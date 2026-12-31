@@ -77,9 +77,10 @@ asyncio_mode = "auto"
 # table with what the gateway registers.
 # The installer tests build real venvs under pytest's tmp root, which sits in
 # /tmp by default — on hosts with a tmpfs-capped /tmp that aborts the run with
-# Errno 122 partway through. Keep the scratch inside the checkout (on-disk,
-# wiped at each session start; one pytest session at a time). A CLI --basetemp
-# still overrides this.
+# Errno 122 partway through. Keep the scratch inside the checkout (resolved
+# against the invocation cwd, so run pytest from the repo root; on-disk, wiped
+# at each session start; one pytest session at a time). A CLI --basetemp still
+# overrides this.
 addopts = "--strict-markers -m \"not ambient\" --basetemp=.pytest-tmp"
 markers = [
     "ambient: needs the operator's installed Hermes gateway; run with -m ambient",
