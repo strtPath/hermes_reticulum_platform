@@ -375,13 +375,25 @@ def test_row03_user_config_values_survive_at_value_level(tmp_path_factory):
     parse_code = "import json,sys,yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1]))))"
     parsed = None
     for cand in ("/usr/bin/python3", "/usr/local/bin/python3"):
+        if not Path(cand).exists():
+            continue
         r = subprocess.run(
             [cand, "-c", parse_code, str(cfg_path)], text=True, capture_output=True
         )
         if r.returncode == 0:
             parsed = json.loads(r.stdout)
             break
-    assert parsed is not None, "no system python3 with PyYAML to assert against"
+    if parsed is None:
+        # A minimal host (bare Arch) can have system python3 without PyYAML
+        # and no /usr/local/bin/python3 at all. Fall back to the fixture
+        # venv the installer just built; the value-level assertions stand.
+        r = subprocess.run(
+            [home / "venv" / "bin" / "python", "-c", parse_code, str(cfg_path)],
+            text=True,
+            capture_output=True,
+        )
+        assert r.returncode == 0, f"no interpreter with PyYAML to assert against: {r.stderr}"
+        parsed = json.loads(r.stdout)
     assert parsed["approvals"]["timeout"] == 300
     assert set(parsed["plugins"]["enabled"]) == {
         "unrelated-plugin",
