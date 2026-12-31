@@ -1284,7 +1284,7 @@ def test_a35_row7_docs_name_create_and_the_finish_delete_recovery():
     assert "hermes profile rename <name> <new-name>" in readme
 
 
-def test_a35_row8_changelog_unreleased_entry():
+def test_a35_row8_changelog_released_entry():
     """Acceptance 8: the changelog entry records the exit-code and
     install-refusal change; the A34/A35 entries shipped in 0.5.0."""
     released = (

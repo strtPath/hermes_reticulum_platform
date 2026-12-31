@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 _Nothing yet._
 
-## [0.5.0] — 2026-12-24
+## [0.5.0] — 2026-12-31
 
 ### Added
 - **`install.sh` can pick the interpreter that owns the venv (A38).** Pass
