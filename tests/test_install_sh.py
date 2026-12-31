@@ -361,8 +361,9 @@ def test_row02_named_home_config_yaml_enabled_and_timeout(profile_install):
 
 def test_row03_user_config_values_survive_at_value_level(tmp_path_factory):
     """Row 3: an existing approvals.timeout and an unrelated plugin survive
-    (value level); no duplicate top-level key; exit 0. Asserted with the
-    system python3, not the fixture venv's PyYAML (foreign-ABI risk)."""
+    (value level); no duplicate top-level key; exit 0. Asserted with a system
+    python3 that carries PyYAML, falling back to the fixture venv the
+    installer just built on hosts that have neither."""
     home = tmp_path_factory.mktemp("row3-home")
     target = home / ".hermes" / "profiles" / "p9"
     target.mkdir(parents=True)
@@ -375,13 +376,25 @@ def test_row03_user_config_values_survive_at_value_level(tmp_path_factory):
     parse_code = "import json,sys,yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1]))))"
     parsed = None
     for cand in ("/usr/bin/python3", "/usr/local/bin/python3"):
+        if not Path(cand).exists():
+            continue
         r = subprocess.run(
             [cand, "-c", parse_code, str(cfg_path)], text=True, capture_output=True
         )
         if r.returncode == 0:
             parsed = json.loads(r.stdout)
             break
-    assert parsed is not None, "no system python3 with PyYAML to assert against"
+    if parsed is None:
+        # A minimal host (bare Arch) can have system python3 without PyYAML
+        # and no /usr/local/bin/python3 at all. Fall back to the fixture
+        # venv the installer just built; the value-level assertions stand.
+        r = subprocess.run(
+            [home / "venv" / "bin" / "python", "-c", parse_code, str(cfg_path)],
+            text=True,
+            capture_output=True,
+        )
+        assert r.returncode == 0, f"no interpreter with PyYAML to assert against: {r.stderr}"
+        parsed = json.loads(r.stdout)
     assert parsed["approvals"]["timeout"] == 300
     assert set(parsed["plugins"]["enabled"]) == {
         "unrelated-plugin",
