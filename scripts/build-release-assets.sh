@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the GitHub release asset set for a tag.
 #
-# Usage: scripts/build-release-assets.sh v0.4.0 [OUT_DIR]
+# Usage: scripts/build-release-assets.sh v0.5.0 [OUT_DIR]
 #
 # Everything is read from the tag, not the working tree, so a dirty checkout
 # cannot leak into a release. The output directory holds the source tarball,
