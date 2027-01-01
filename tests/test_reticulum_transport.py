@@ -1487,9 +1487,11 @@ class TestLifecycle:
         stale = t.destination
         assert stale in fake_rns.Transport.destinations
 
-        # Simulate the crashed attempt: the registration survives, the
-        # adapter layer does not. A fresh transport on the same storage
-        # rebuilds the same identity, hence the same delivery hash.
+        # Simulate the crashed attempt: its lock/claim is gone with the dead
+        # process, but the registered destination survives on the live RNS
+        # singleton. A fresh transport on the same storage must then reacquire
+        # the path, sweep the stale destination, and rebuild the same identity.
+        t._release_identity_lock()
         rebuilt = self._make(tmp_path)
         rebuilt.start()
         assert stale not in fake_rns.Transport.destinations
@@ -1569,6 +1571,9 @@ class TestLifecycle:
         # attributed to a profile.
         first = self._make(tmp_path)
         first.start()
+        # A crashed adapter's lock is gone; release the claim the way process
+        # death would, leaving the stale destination registered for the sweep.
+        first._release_identity_lock()
         rebuilt = self._make(tmp_path)
         with caplog.at_level(logging.WARNING):
             rebuilt.start()

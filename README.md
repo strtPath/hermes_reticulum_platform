@@ -64,6 +64,14 @@ cd hermes_reticulum_platform
 bash install.sh          # venv + both plugin dirs; reticulum enabled
 ```
 
+If more than one Python is installed, choose the interpreter that builds the venv with
+`--python <value>` — a path containing `/` or a command name on `PATH`, resolved to an
+absolute path (the parent directory is canonicalized) — or set `HERMES_RETICULUM_PYTHON` (`--python` wins). It must be
+Python 3.11+; `--python` is refused with `--global`, and the env var is ignored there.
+Without either, `install.sh` tries the interpreter on `hermes`'s `#!` line, then
+`python3.13`/`3.12`/`3.11`/`3` on `PATH`. When the gateway loads the plugin, the shim logs
+one WARNING per process if the venv's Python minor differs from the gateway's.
+
 To install without cloning, download all the assets from the matching GitHub release into one directory and run `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`), then extract `hermes-reticulum-<version>.tar.gz` and run `bash install.sh` inside it.
 
 Then configure the **Hermes profile** — the plugin never reads this repository's `.env`. In `~/.hermes/.env`:
@@ -84,15 +92,16 @@ hermes gateway status    # reticulum should appear as an enabled platform
 
 ### Installing into a profile
 
-`~/.hermes` is only the default. To install the adapter into another Hermes home — a named profile's plugin dir and `config.yaml` — name that home:
+`~/.hermes` is only the default. To install the adapter into another Hermes home — a named profile's plugin dir and `config.yaml` — create the profile first, then name its home:
 
 ```bash
+hermes profile create p2
 bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
 ```
 
 Precedence is `--hermes-home` flag > `HERMES_HOME` env > default home. The checkout's `venv/` and `src/` are shared across homes; each install writes that home's plugin shims, `venv_path.txt`, the `mesh-tool-gate` copy and the `reticulum` entry in `plugins.enabled` (add `--enable-tool-gate` for the gate entry). A named home that does not exist is refused by name (a typo'd home would bless a green install no gateway ever reads); the default home is still created when missing.
 
-`bash install.sh --check [ROOT]` is a read-only drift report: it lists every installed home under a root (default `$HERMES_HOME` if set, else `$HOME/.hermes`, including its `profiles/`) and flags markers whose roots no longer exist or are empty. Each home's line reads `<home>: <resolved storage path> [enabled|not enabled]`; an enabled-but-not-installed home is informational at exit 0, and the report says where two homes resolve one path. It never writes; run it after every install to confirm which homes point at this checkout.
+`bash install.sh --check [ROOT]` is a read-only drift report: it lists every installed home under a root (default `$HERMES_HOME` if set, else `$HOME/.hermes`, including its `profiles/`) and flags markers whose roots are relative, no longer exist, or are empty. A relative marker root is drift even when it resolves under the checker's working directory: the gateway resolves marker roots against its own CWD, not the caller's. Each home's line reads `<home>: <resolved storage path> [enabled|not enabled]`; an enabled-but-not-installed home is informational at exit 0, and the report says where two homes resolve one path. It never writes; run it after every install to confirm which homes point at this checkout.
 
 ### More than one profile on one machine
 
@@ -108,11 +117,14 @@ A worked two-profile example, with placeholders where the hashes go:
 # default home: accept the sweep's offer, type a name when asked
 bash install.sh
 
-# second profile: same install, its own home
+# second profile: create it, then install into its home
+hermes profile create p2
 bash install.sh --hermes-home "$HOME/.hermes/profiles/p2"
 ```
 
-On a TTY, `install.sh` enumerates the sweep root — the target home, or the root above `profiles/` when the target is a profile — plus its `profiles/*`. It classifies each home by three separate facts: the plugin directory (`plugins/reticulum/` with a non-empty `venv_path.txt`), the `plugins.enabled`/`plugins.disabled` listing (a name in `disabled` wins), and the storage path the D5 resolver returns. Homes that need work are offered once: all, choose each, or none. An accepted home gets the plugin directory, a `# Reticulum` block in its own `.env` with its resolved path, and the `reticulum` plugin added to `plugins.enabled` and removed from `plugins.disabled`; the gate is copied but left off unless `--enable-tool-gate` is passed. A declined or disabled home gets none of it and is named in the summary. `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` is the way back onto the mesh for a home that was copied, parked or switched off.
+On a TTY, `install.sh` enumerates the sweep root — the target home, or the root above `profiles/` when the target is a profile — plus its `profiles/*`. It classifies each home by four separate facts: whether it is tombstoned as a deleted profile (an entry at `profiles/.deleted/<name>` — file or directory — means Hermes will not serve it), the plugin directory (`plugins/reticulum/` with a non-empty `venv_path.txt`), the `plugins.enabled`/`plugins.disabled` listing (a name in `disabled` wins), and the storage path the D5 resolver returns. A tombstoned home is never offered: it is named `deleted profile (not offered)` in the summary. Homes that need work are offered once: all, choose each, or none. An accepted home gets the plugin directory, a `# Reticulum` block in its own `.env` with its resolved path, and the `reticulum` plugin added to `plugins.enabled` and removed from `plugins.disabled`; the gate is copied but left off unless `--enable-tool-gate` is passed. A declined or disabled home gets none of it and is named in the summary. `install.sh --hermes-home <home> --enable-mesh --announce-name "<name>"` is the way back onto the mesh for a home that was copied, parked or switched off.
+
+A deleted profile's leftover directory is not a home: finish the delete (`hermes profile delete <name>`) or keep the files under a new name (`hermes profile rename <name> <new-name>`); `hermes profile create` refuses until the directory is gone.
 
 ```bash
 # in each home's .env, after accepting the offer
@@ -144,7 +156,7 @@ The adapter runs **inside the Hermes gateway** and reads the Hermes profile's `.
 | `HERMES_RETICULUM_BLOCKED_USERS` | *(empty)* | LXMF hash blocklist |
 | `HERMES_RETICULUM_ALLOW_ALL` | `false` | Allow any sender — set only if you mean it |
 | `RETICULUM_ANNOUNCE_INTERVAL` | `60` | Periodic re-announce cadence in minutes (0 disables; floor 1) |
-| `RETICULUM_STORAGE_PATH` | `~/.hermes/.reticulum-gateway/storage` | Identity/LXMF storage directory (`RETICULUM_STORAGE` is accepted as the legacy spelling) |
+| `RETICULUM_STORAGE_PATH` | `<home>/.reticulum-gateway/storage` | Identity/LXMF storage directory; `<home>` is the Hermes profile home (default home: `~/.hermes/.reticulum-gateway/storage`). `RETICULUM_STORAGE` is accepted as the legacy spelling |
 | `RETICULUM_RNS_CONFIG_PATH` | `~/.reticulum` | Reticulum config directory |
 | `RETICULUM_REQUIRE_SHARED_INSTANCE` | `false` | Require attaching to a running rnsd instead of starting an instance |
 | `RETICULUM_HOME_CHANNEL` | *(none)* | Home channel for scheduled/cron delivery to the mesh |
@@ -159,9 +171,17 @@ platforms:
     announce_interval: 30        # minutes; 0 disables
 ```
 
-Precedence is the gateway's rule, not a plugin-local one: a value you put in
-`.env` or a secret source wins over the YAML key. Everything else in the table
-stays env-only — those are secrets and deployment plumbing, not behaviour.
+Precedence is the gateway's rule, not a plugin-local one: for `display_name` and
+`announce_interval`, a value you put in `.env` or a secret source wins over the
+YAML key. Everything else in the table stays env-only — those are secrets and
+deployment plumbing, not behaviour — except the storage path:
+`platforms.reticulum.storage_path` in `config.yaml` is honoured. The gateway
+promotes that YAML key into the platform's `extra`, and the transport resolves
+storage as `extra` > constructor argument > `RETICULUM_STORAGE_PATH` >
+`core.paths.resolve_storage_path` (`config.yaml` > `RETICULUM_STORAGE_PATH` >
+legacy `RETICULUM_STORAGE` > the per-profile default). For an env-enabled home
+the gateway's `.env` seed lands in `extra`, so the env value is what the
+transport sees.
 
 Each client has a 32-character hex LXMF identity hash. The agent's own address is derived from the identity file under `RETICULUM_STORAGE_PATH`; read it off Sideband or the RNode display once the node announces. (The `hermes-reticulum address` command went with the archived bridge — the shim prints a pointer and exits 2.)
 
@@ -225,6 +245,15 @@ git show bridge-archive-v0.3.1:src/hermes_reticulum/bridge/README.md
 ```
 
 The `hermes-reticulum` console script that used to start it stays as a one-sentence shim: it names that branch and tag and exits 2, so a cron job or unit left over from a bridge deployment fails loudly instead of looking healthy.
+
+## Repository layout
+
+This repository carries the gateway platform and the upstream bridge line without merging them:
+
+- `main` is the release line; `dev` is the integration line where work lands first and merges to `main` for a release.
+- `upstream` is the standalone-bridge line rooted at [apolosan/rns_hermes_endpoint](https://github.com/apolosan/rns_hermes_endpoint). Contributions go back there only from branches based on `upstream`; platform code never enters those PRs.
+
+The repository is a GitHub fork of `apolosan/rns_hermes_endpoint`; the fork relationship is what lets those upstream PRs open. Ignore GitHub's "Sync fork" — the two lines are unrelated by design.
 
 ## Development
 

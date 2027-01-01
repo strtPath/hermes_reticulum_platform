@@ -9,6 +9,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 _Nothing yet._
 
+## [0.5.0] — 2026-12-31
+
+### Added
+- **`install.sh` can pick the interpreter that owns the venv (A38).** Pass
+  `--python <value>` — a path containing `/` or a command name on `PATH`,
+  resolved to an absolute path (the parent directory is canonicalized) — or
+  set `HERMES_RETICULUM_PYTHON`; it must be Python 3.11+. `--python` is
+  refused with `--global`, where the env var is ignored. Without either the
+  installer still tries the interpreter on `hermes`'s `#!` line, then
+  `python3.13`/`3.12`/`3.11`/`3` on `PATH`. The plugin shim logs one WARNING
+  per process when the venv's Python minor differs from the gateway's.
+
+### Changed
+- **One mesh identity per profile (A17).** The default storage path is now
+  per-profile, `<home>/.reticulum-gateway/storage` (the platform-default home
+  keeps `~/.hermes/.reticulum-gateway/storage`), with the home resolved at
+  adapter construction; an explicit `RETICULUM_STORAGE_PATH` (or the
+  constructor argument / `extra` / `platforms.reticulum.storage_path` in
+  `config.yaml`) still wins. A second adapter that resolves a path already
+  held in this process is refused once with `IdentityInUse` naming both
+  profiles and the remedies, published as the non-retryable `identity_in_use`
+  status conflict; a path locked by another process is refused the same way,
+  naming the path in use with no owner; an adapter asking for different
+  `rns_config_path` / `require_shared_instance` settings than the live
+  instance is refused with `RnsInstanceConflict` (`rns_instance_conflict`). A
+  home whose resolved default moves off the pre-A17 literal gets one migration
+  WARNING naming the old path, the new directory and any live owner; nothing
+  is moved or deleted. `rnsd` and its interfaces stay shared — a profile that needs its
+  own RNS instance runs its own gateway process.
+
+### Fixed
+- **A deleted profile's leftover home is no longer installable or reported
+  live.** `install.sh` now reads Hermes' `profiles/.deleted/<name>` tombstone:
+  `--check` prints `deleted profile (tombstoned)` and exits nonzero when that
+  home's listing says enabled (informational at exit 0 otherwise); the sweep
+  names a tombstoned home `deleted profile (not offered)` instead of offering
+  it or calling it already set up; an explicit `--hermes-home`, including
+  `--enable-mesh --announce-name`, refuses before writing and names the
+  finish-delete/rename commands. The detection is shared by all three
+  surfaces, and a marker-less directory with no tombstone keeps its previous
+  classification.
+- **A relative `--venv` no longer leaves the marker pointing at the caller's
+  working directory.** `install.sh --venv venv` resolves the path against the
+  directory the installer was run from before writing
+  `plugins/reticulum/venv_path.txt`, so the gateway — which never starts in
+  that directory — imports the adapter and its RNS/LXMF dependencies from the
+  venv the operator actually installed into. `--check` now reports a relative
+  marker root as drift instead of validating it against its own CWD, and
+  `--help` names `$SCRIPT_DIR/venv` as the default.
+
 ## [0.4.0] — 2026-12-04
 
 ### Removed

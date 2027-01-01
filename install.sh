@@ -6,6 +6,10 @@
 # Usage:
 #   bash install.sh              # Install with default settings
 #   bash install.sh --venv PATH  # Install into specific venv
+#   bash install.sh --python VALUE  # Build the venv with this interpreter
+#                               #   (a path containing '/' or a command name on
+#                               #   PATH; also HERMES_RETICULUM_PYTHON; refused
+#                               #   with --global)
 #   bash install.sh --global     # Install globally (needs pip --break-system-packages)
 #   bash install.sh --service    # Accepted, no-op: the bridge unit is archived
 #   bash install.sh --no-service # Skip the (retired) service step
@@ -43,6 +47,7 @@ CHECK_ROOT=""
 ENABLE_MESH=""
 ANNOUNCE_NAME=""
 ENABLE_TOOL_GATE=""
+PYTHON_FLAG=""
 
 # Mirror of the Hermes profile-root semantics (hermes_constants): a directory
 # is the Hermes root that holds homes when it is named .hermes, is the default
@@ -53,7 +58,22 @@ _is_hermes_root() {
     [[ "$root" == "${HOME}/.hermes" || "$(basename "$root")" == ".hermes" ]] && return 0
     [[ -f "$root/config.yaml" || -f "$root/.env" || -f "$root/state.db" ]] && return 0
     [[ -d "$root/profiles/.deleted" ]] && return 0
+    _tombstoned_home "$root" && return 0
     return 1
+}
+
+# Mirror of Hermes' profile liveness (hermes_constants.py:400-405, :446-451):
+# a named home is tombstoned when its parent directory is named `profiles`
+# and `<parent>/.deleted/<basename>` exists (Hermes tests presence, file or
+# directory). Hermes records the delete's state in that file
+# (hermes_constants.py:454-467); the bytes are its bookkeeping and are not
+# parsed here. A tombstoned home is dead: the gateway never serves it,
+# whatever its config listing says.
+_tombstoned_home() {
+    local home="${1%/}" parent
+    parent="$(dirname "$home")"
+    [[ "$(basename "$parent")" == "profiles" ]] || return 1
+    [[ -e "$parent/.deleted/$(basename "$home")" ]]
 }
 
 # Parse args
@@ -67,6 +87,18 @@ while [[ $# -gt 0 ]]; do
         --global)
             INSTALL_MODE="global"
             shift
+            ;;
+        --python)
+            if [[ $# -lt 2 ]]; then
+                echo "✗ --python requires a value: an interpreter path or command name"
+                exit 1
+            fi
+            if [[ -z "$2" ]]; then
+                echo "✗ --python requires a non-empty value: an interpreter path or command name"
+                exit 1
+            fi
+            PYTHON_FLAG="$2"
+            shift 2
             ;;
         --service)
             INSTALL_SERVICE="yes"
@@ -112,8 +144,9 @@ while [[ $# -gt 0 ]]; do
             fi
             ;;
         --help|-h)
-            echo "Usage: bash install.sh [--venv DIR] [--global] [--service] [--no-service] [--hermes-home HOME] [--enable-mesh --announce-name NAME] [--enable-tool-gate] [--check [ROOT]]"
-            echo "  --venv DIR    Install into a virtual environment (default: ./venv)"
+            echo "Usage: bash install.sh [--venv DIR] [--python VALUE] [--global] [--service] [--no-service] [--hermes-home HOME] [--enable-mesh --announce-name NAME] [--enable-tool-gate] [--check [ROOT]]"
+            echo "  --venv DIR    Install into a virtual environment (default: \$SCRIPT_DIR/venv; a relative DIR is resolved against the current directory)"
+            echo "  --python VALUE  Build the venv with this Python interpreter: a path containing '/' or a command name on PATH (default: the interpreter named on hermes's #! line, else python3.13/3.12/3.11/3 on PATH); also HERMES_RETICULUM_PYTHON; refused with --global"
             echo "  --global      Install globally (needs --break-system-packages or pipx)"
             echo "  --service     Accepted, no-op: the standalone bridge unit is archived"
             echo "  --no-service  Accepted, no-op: there is no service step to skip"
@@ -221,6 +254,23 @@ PY
         if [[ -f "$h/config.yaml" ]]; then
             listing="$(_check_listing "$h")"
         fi
+        if _tombstoned_home "$h"; then
+            # A35: liveness first — before the path line and the marker loop,
+            # so a tombstoned home with a relative root prints this line only.
+            # An enabled tombstone is an error (a green report over a dead
+            # profile is the trap); a non-enabled one is informational, so an
+            # exit-0 run shows no error glyph.
+            local glyph="○"
+            if [[ "$listing" == "enabled" ]]; then
+                glyph="✗"
+            fi
+            echo "  $glyph deleted profile (tombstoned): $h"
+            echo "    finish it with 'hermes profile delete $(basename "$h")', or keep it with 'hermes profile rename $(basename "$h") <new-name>'"
+            if [[ "$listing" == "enabled" ]]; then
+                return 1
+            fi
+            return 0
+        fi
         _print_check_path() {
             local home="$1"
             resolved="$(_check_resolve "$home")"
@@ -260,7 +310,13 @@ PY
         local bad=0 line
         while IFS= read -r line || [[ -n "$line" ]]; do
             [[ -z "$line" ]] && continue
-            if [[ ! -e "$line" ]]; then
+            if [[ "$line" != /* ]]; then
+                # A34/D2: the gateway resolves a marker root against its own
+                # working directory, so a relative line is drift even when it
+                # happens to exist under the checker's CWD.
+                echo "  ✗ relative marker root in $h/plugins/reticulum/venv_path.txt: $line"
+                bad=1
+            elif [[ ! -e "$line" ]]; then
                 echo "  ✗ stale marker root in $h/plugins/reticulum/venv_path.txt: $line"
                 bad=1
             fi
@@ -303,6 +359,15 @@ PY
     exit 0
 fi
 
+# ─── A38: --python has no meaning with --global ───
+# Global mode installs into the host environment and creates no venv, so
+# --python is refused by name before any write. --check exited above and
+# ignores --python, as it ignores --venv.
+if [[ -n "$PYTHON_FLAG" && "$INSTALL_MODE" == "global" ]]; then
+    echo "✗ --python cannot be combined with --global: --global creates no venv to build"
+    exit 1
+fi
+
 # ─── Resolve the target Hermes home (A21/D-1) ───
 # Precedence: --hermes-home flag > $HERMES_HOME env > ${HOME}/.hermes. A named
 # (flag/env) home must already exist — a typo must not fabricate a home no
@@ -331,6 +396,14 @@ else
     HERMES_HOME_TARGET="$HERMES_HOME_DEFAULT"
     HERMES_HOME_NAMED="no"
 fi
+# A35/D2: a tombstoned home is dead even when the operator names it. Refuse
+# here, in shared resolution, so the single-target install and --enable-mesh
+# both stop before any write (D3: no remove/recreate offer).
+if _tombstoned_home "$HERMES_HOME_TARGET"; then
+    TOMBSTONE_NAME="$(basename "$HERMES_HOME_TARGET")"
+    echo "✗ Refusing: Hermes home \"$HERMES_HOME_TARGET\" is a deleted profile (tombstoned): Hermes will not serve it. finish it with 'hermes profile delete $TOMBSTONE_NAME', or keep it with 'hermes profile rename $TOMBSTONE_NAME <new-name>'."
+    exit 1
+fi
 if [[ "$HERMES_HOME_TARGET" != "$HERMES_HOME_DEFAULT" ]]; then
     if [[ "$(basename "${HERMES_HOME_TARGET%/}")" == "profiles" ]] && _is_hermes_root "$(dirname "${HERMES_HOME_TARGET%/}")"; then
         echo "✗ Refusing --hermes-home: \"$HERMES_HOME_TARGET\" is a Hermes profiles container, not a profile home. Name the profile home itself (<root>/profiles/<name>)."
@@ -348,26 +421,164 @@ fi
 echo "═══ Hermes for Reticulum — Installer ═══"
 echo ""
 
-# ─── Check Python version ───
-PYTHON=""
-for candidate in python3.13 python3.12 python3.11 python3; do
-    if command -v "$candidate" &>/dev/null; then
-        # Portable version extraction (BSD/macOS grep has no -P).
-        # `python3 --version` prints e.g. "Python 3.14.7" → take field 2, keep major.minor.
-        version=$("$candidate" --version 2>&1 | awk 'NR==1{print $2}' | cut -d. -f1,2)
-        major=$(echo "$version" | cut -d. -f1)
-        minor=$(echo "$version" | cut -d. -f2)
-        if [[ "$major" -ge 3 && "$minor" -ge 11 ]]; then
-            PYTHON="$candidate"
-            echo "✓ Found Python $version ($candidate)"
-            break
-        fi
+# ─── A38: choose the interpreter that builds the venv ───
+# Precedence: --python > HERMES_RETICULUM_PYTHON > host attempt > PATH probe.
+# A value containing '/' is a path; anything else is a command name resolved
+# with command -v. Either way it must resolve to a regular executable file
+# whose path contains '/', canonicalized the A34 way (cd + pwd -P; the final
+# symlink component may stay unresolved). --global ignores the env override,
+# and --python was refused above for that mode.
+_resolve_python_path() {
+    local value="$1" resolved dir base
+    if [[ "$value" == */* ]]; then
+        resolved="$value"
+    else
+        resolved="$(command -v "$value" 2>/dev/null || true)"
     fi
-done
+    [[ -n "$resolved" && "$resolved" == */* && -f "$resolved" && -x "$resolved" ]] || return 1
+    dir="$(dirname "$resolved")"
+    base="$(basename "$resolved")"
+    dir="$(cd "$dir" && pwd -P)" || return 1
+    printf '%s\n' "${dir%/}/$base"
+}
 
-if [[ -z "$PYTHON" ]]; then
+# Raw resolution (before the executable checks) for failure text.
+_python_resolution_text() {
+    local value="$1" resolved
+    if [[ "$value" == */* ]]; then
+        printf '%s\n' "$value"
+        return 0
+    fi
+    resolved="$(command -v "$value" 2>/dev/null || true)"
+    if [[ -n "$resolved" ]]; then
+        printf '%s\n' "$resolved"
+    else
+        printf '<not found on PATH>\n'
+    fi
+}
+
+# Run --version and parse `Python <major>.<minor>` once; sets _PY_VERSION
+# (today's display string: major.minor only — ruling 2026-12-18) plus
+# _PY_MAJOR/_PY_MINOR for the >= 3.11 comparison.
+_probe_python_version() {
+    local path="$1" out line
+    out="$("$path" --version 2>&1)" || return 1
+    line="${out%%$'\n'*}"
+    if [[ "$line" =~ Python[[:space:]]+([0-9]+)\.([0-9]+) ]]; then
+        _PY_MAJOR="${BASH_REMATCH[1]}"
+        _PY_MINOR="${BASH_REMATCH[2]}"
+        _PY_VERSION="${_PY_MAJOR}.${_PY_MINOR}"
+        return 0
+    fi
+    return 1
+}
+
+# One numeric comparison of the pair, so 4.0 passes (major > 3).
+_python_version_ok() {
+    local major="$1" minor="$2"
+    (( 10#$major > 3 || (10#$major == 3 && 10#$minor >= 11) ))
+}
+
+# Strict selection for --python / HERMES_RETICULUM_PYTHON: every failure exits
+# 1 naming the option (or env var), the value and what it resolved to, before
+# the relative--venv anchor can create a parent directory.
+_select_explicit_python() {
+    local source="$1" value="$2" resolved raw
+    if ! resolved="$(_resolve_python_path "$value")"; then
+        raw="$(_python_resolution_text "$value")"
+        echo "✗ $source '$value': resolved to '$raw', which is not a regular executable file (pass a path containing '/' or a command name on PATH)"
+        exit 1
+    fi
+    if ! _probe_python_version "$resolved"; then
+        echo "✗ $source '$value': resolved to '$resolved', but its --version did not report Python <major>.<minor>"
+        exit 1
+    fi
+    if ! _python_version_ok "$_PY_MAJOR" "$_PY_MINOR"; then
+        echo "✗ $source '$value': resolved to '$resolved' (Python $_PY_VERSION); Python 3.11+ is required"
+        exit 1
+    fi
+    PYTHON="$resolved"
+    echo "✓ Found Python $_PY_VERSION ($PYTHON)"
+}
+
+# D1: when `hermes` resolves to a file whose #! line names a Python
+# interpreter, attempt that interpreter. A shell wrapper, an unreadable file
+# or any failed attempt returns 1 so the caller falls back to the PATH probe;
+# it never exits 1 itself.
+_attempt_host_python() {
+    local hermes first line candidate base resolved i
+    local -a tokens=()
+    hermes="$(command -v hermes 2>/dev/null || true)"
+    [[ -n "$hermes" && "$hermes" == */* && -f "$hermes" && -r "$hermes" ]] || return 1
+    first=""
+    IFS= read -r first < "$hermes" || true
+    [[ "$first" == "#!"* ]] || return 1
+    line="${first#\#!}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -n "$line" ]] || return 1
+    read -r -a tokens <<< "$line"
+    [[ "${#tokens[@]}" -ge 1 ]] || return 1
+    if [[ "$(basename "${tokens[0]}")" == "env" ]]; then
+        i=1
+        while [[ "$i" -lt "${#tokens[@]}" && "${tokens[$i]}" == -* ]]; do
+            i=$((i + 1))
+        done
+        [[ "$i" -lt "${#tokens[@]}" ]] || return 1
+        candidate="${tokens[$i]}"
+    else
+        candidate="${tokens[0]}"
+    fi
+    base="$(basename "$candidate")"
+    [[ "$base" =~ ^python([0-9]+(\.[0-9]+)?[a-z]?)?$ ]] || return 1
+    resolved="$(_resolve_python_path "$candidate")" || return 1
+    _probe_python_version "$resolved" || return 1
+    _python_version_ok "$_PY_MAJOR" "$_PY_MINOR" || return 1
+    PYTHON="$resolved"
+    return 0
+}
+
+# Today's PATH probe kept as the fallback: first candidate reporting >= 3.11.
+_probe_path_python() {
+    local candidate resolved
+    for candidate in python3.13 python3.12 python3.11 python3; do
+        resolved="$(_resolve_python_path "$candidate")" || continue
+        _probe_python_version "$resolved" || continue
+        _python_version_ok "$_PY_MAJOR" "$_PY_MINOR" || continue
+        PYTHON="$resolved"
+        return 0
+    done
+    return 1
+}
+
+PYTHON=""
+if [[ "$INSTALL_MODE" == "venv" && -n "$PYTHON_FLAG" ]]; then
+    _select_explicit_python "--python" "$PYTHON_FLAG"
+elif [[ "$INSTALL_MODE" == "venv" && -n "${HERMES_RETICULUM_PYTHON:-}" ]]; then
+    _select_explicit_python "HERMES_RETICULUM_PYTHON" "$HERMES_RETICULUM_PYTHON"
+elif _attempt_host_python; then
+    echo "✓ Found Python $_PY_VERSION ($PYTHON)"
+elif _probe_path_python; then
+    echo "✓ Found Python $_PY_VERSION ($PYTHON)"
+else
     echo "✗ Python 3.11+ required but not found"
     exit 1
+fi
+
+# ─── Anchor a relative --venv (A34/D1) ───
+# The parse arm stores --venv verbatim, so a relative argument would reach the
+# marker as a relative root; the gateway resolves those against its own CWD
+# (never the directory this run started in). Resolve it once here, on the
+# install path: --check exits above and is read-only, and --global writes no
+# venv line into the marker, so neither may create a parent directory. The
+# `cd` sits under `set -euo pipefail`, hence the explicit guard.
+if [[ "$INSTALL_MODE" == "venv" && "$VENV_DIR" != /* ]]; then
+    VENV_PARENT="$(dirname "$VENV_DIR")"
+    mkdir -p "$VENV_PARENT"
+    VENV_PARENT="$(cd "$VENV_PARENT" && pwd -P)" || {
+        echo "✗ Cannot resolve the parent directory for --venv: $VENV_DIR"
+        exit 1
+    }
+    VENV_DIR="${VENV_PARENT}/$(basename "$VENV_DIR")"
 fi
 
 # ═══════════════════════════════════════════════════════════════
@@ -376,7 +587,8 @@ fi
 # One home's facts, one home's writes, and the interactive sweep. Every
 # classification is made from three orthogonal facts (D8) and printed as one
 # outcome in the card's order: disabled, collision, broken, absent,
-# installed-but-not-enabled, name-only, already set up.
+# installed-but-not-enabled, name-only, already set up. A35 puts liveness
+# ahead of all of them: a tombstoned home is reported, never offered.
 
 _resolve_path() {
     PYTHONPATH="${SCRIPT_DIR}/src${PYTHONPATH:+:$PYTHONPATH}" \
@@ -455,6 +667,21 @@ def _has_explicit_key(home, cfg):
     )
 
 
+def _tombstoned(home):
+    """Hermes' liveness tombstone (hermes_constants.py:400-405, :446-451).
+
+    A named home is dead when its parent is `profiles` and the sibling
+    `.deleted/<name>` exists (Hermes tests presence, file or directory).
+    The record's bytes are Hermes' bookkeeping (hermes_constants.py:454-467);
+    presence is the whole fact.
+    """
+    parent = os.path.dirname(home)
+    return (
+        os.path.basename(parent) == "profiles"
+        and os.path.exists(os.path.join(parent, ".deleted", os.path.basename(home)))
+    )
+
+
 default_home = sys.argv[1]
 homes = sys.argv[2:]
 configs = {home: load_config(home) for home in homes}
@@ -463,8 +690,8 @@ paths = {home: resolve_storage_path(home) for home in homes}
 # the root being swept or the target's neighbor set. It is resolved here but
 # never printed as a row: it is the identity every other home is checked
 # against, not a home this run may offer or write.
-group_paths = dict(paths)
-if default_home and default_home not in group_paths:
+group_paths = {home: path for home, path in paths.items() if not _tombstoned(home)}
+if default_home and default_home not in group_paths and not _tombstoned(default_home):
     group_paths[default_home] = resolve_storage_path(default_home)
 groups = {}
 for home, path in group_paths.items():
@@ -473,22 +700,33 @@ for home, path in group_paths.items():
 for home in homes:
     cfg = configs[home]
     path = paths[home]
-    group = groups[path]
-    keeper = ""
-    if len(group) > 1:
-        for other in group:
-            if default_storage_path(other) == path:
-                keeper = other
-                break
-        if not keeper and default_home in group:
-            keeper = default_home
-        if not keeper:
-            keeper = group[0]
-    collides = "yes" if len(group) > 1 and home != keeper else "no"
+    if _tombstoned(home):
+        # A35: a dead home does not vote in the storage-path graph; otherwise
+        # it could demote a live sibling to `identity collision` and hand it
+        # the dead home's remediation. It is never offered or written.
+        keeper = ""
+        collides = "no"
+    else:
+        group = groups.get(path, [home])
+        keeper = ""
+        if len(group) > 1:
+            for other in group:
+                if default_storage_path(other) == path:
+                    keeper = other
+                    break
+            if not keeper and default_home in group:
+                keeper = default_home
+            if not keeper:
+                keeper = group[0]
+        collides = "yes" if len(group) > 1 and home != keeper else "no"
     state = _listing(cfg)
     marker = os.path.join(home, "plugins", "reticulum", "venv_path.txt")
     reason = ""
-    if state == "disabled":
+    if _tombstoned(home):
+        # A35: liveness outranks the shape facts. A tombstoned home is never
+        # offered and never reported "already set up", whatever its listing.
+        kind = "tombstoned"
+    elif state == "disabled":
         kind = "disabled"
     elif collides == "yes":
         kind = "collision"
@@ -918,13 +1156,17 @@ _run_sweep() {
 
     echo ""
     echo "Mesh identity check under $root:"
-    local -a offered=() offered_kind=() already=() parked=()
+    local -a offered=() offered_kind=() already=() parked=() tombstoned=()
     local -a collision_homes=()
     local i=0
     while [[ "$i" -lt "${#hs[@]}" ]]; do
         kind="${kinds[$i]}"
         home="${hs[$i]}"
         case "$kind" in
+            tombstoned)
+                echo "  $home: deleted profile (not offered)"
+                tombstoned+=("$home")
+                ;;
             disabled)
                 echo "  $home: ${paths[$i]} [not enabled]"
                 echo "    disabled in plugins.disabled; nothing to do in a sweep. Route back: install.sh --hermes-home $home --enable-mesh --announce-name <name>"
@@ -968,7 +1210,7 @@ _run_sweep() {
 
     if [[ "${#offered[@]}" -eq 0 ]]; then
         echo "  No home needs an offer."
-        _sweep_summary "${already[*]}" "${parked[*]}" "" "${collision_homes[*]}"
+        _sweep_summary "${already[*]}" "${parked[*]}" "" "${collision_homes[*]}" "${tombstoned[*]}"
         return 0
     fi
 
@@ -1072,7 +1314,7 @@ _run_sweep() {
         i=$((i + 1))
     done
 
-    _sweep_summary "${already[*]}" "${parked[*]}" "${declined[*]}" "${collision_homes[*]}"
+    _sweep_summary "${already[*]}" "${parked[*]}" "${declined[*]}" "${collision_homes[*]}" "${tombstoned[*]}"
     if [[ "${#enabled_now[@]}" -gt 0 ]]; then
         echo "  enabled: ${enabled_now[*]}"
     fi
@@ -1084,8 +1326,12 @@ _sweep_summary() {
     local parked="$2"
     local declined="$3"
     local collisions="$4"
+    local tombstoned="$5"
     echo ""
     echo "Mesh setup summary:"
+    if [[ -n "$tombstoned" ]]; then
+        echo "  deleted profile (not offered): $tombstoned"
+    fi
     if [[ -n "$already" ]]; then
         echo "  already set up: $already"
     fi
@@ -1209,7 +1455,7 @@ _print_block_lines() {
 # This package depends on rns and lxmf, both under the Reticulum License
 # (MIT-shaped, with two extra field-of-use conditions), copyright 2016-2026
 # Mark Qvist. Neither is MIT. pip prints nothing license-shaped, so the terms
-# are shown here, before the install step, on every path (default ./venv,
+# are shown here, before the install step, on every path (default $SCRIPT_DIR/venv,
 # --venv PATH, and --global).
 echo ""
 echo "── Third-party notice: RNS and LXMF ──"

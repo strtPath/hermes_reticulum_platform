@@ -9,6 +9,9 @@ build/
 *.whl
 .ruff_cache/
 
+# pytest scratch (basetemp; see [tool.pytest.ini_options])
+.pytest-tmp/
+
 # Virtual environments
 venv/
 .venv/

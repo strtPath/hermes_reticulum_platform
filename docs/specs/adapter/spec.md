@@ -1,7 +1,7 @@
 <!-- Part of the adapter feature bundle: docs/specs/adapter/.
      spec.md     - the design (what the adapter IS)          [this file]
      plan.md     - working decisions (§18-21, numbering kept)
-     tasks.md    - build cards A1-A10, one PR each
+     tasks.md    - build cards (31 index rows, through A38), one PR each
      verification.md - acceptance criteria -> evidence table
      Router: ../../AGENTS.md
 -->
@@ -193,8 +193,8 @@ error is live too, and it is the one that loses messages:
 - `MAX_ATTEMPTS = 3` and `STALE_AFTER_SECONDS = 24 * 60 * 60` bound every row
   (`gateway/delivery_ledger.py:33-34`). A row that exhausts its attempts, or sits past the
   cutoff, is marked `abandoned` and never sent.
-- `_claim_pending_obligations` (`gateway/run_startup.py:313`) claims only rows whose platform
-  appears in `deliverable_platforms` / `deliverable_targets`, built from the adapters connected
+- `_claim_pending_obligations` (`gateway/run_startup.py:394`) claims only rows whose platform
+  appears in `deliverable_platforms` / `deliverable_targets` (built at `:428`), built from the adapters connected
   **at boot**. A mesh adapter that is not up yet is skipped: its rows spend no attempt and are
   simply not claimed. The sweep is also what clears the session's `resume_pending` flag, so the
   turn is not re-run either. The reply is then abandoned at the 24h cutoff with one log line.
@@ -208,8 +208,8 @@ only delivery record that stays true when the ledger does not. Two requirements 
 
 - The pending set must survive `disconnect()`/`connect()` on the same adapter instance. The
   reconnect path calls `_safe_adapter_disconnect` before reconnecting
-  (`gateway/run_adapters.py:1245`, `1275`), so anything rebuilt in `connect()` is lost exactly
-  when it is needed.
+  (`gateway/run_adapters.py:97`, called at `:422`, `:1457`, `:1463`, `:1607`), so anything
+  rebuilt in `connect()` is lost exactly when it is needed.
 - The pending set must be the surface a user can inspect to answer "did that message actually
   go". Section 7 already routes reachability there; delivery confirmation belongs beside it.
 
@@ -290,7 +290,7 @@ The adapter is testable without a live mesh if the transport is behind a seam:
 - **Ledger independence**: a `retryable=True` result recorded while the adapter is down is
   still present in the adapter's pending set after `disconnect()` then `connect()` on the same
   instance, and is still reported as unconfirmed. This is the case the gateway's boot sweep
-  skips (`run_startup.py:313`) and abandons at 24h, so the adapter's own record is the only
+  skips (`run_startup.py:394`) and abandons at 24h, so the adapter's own record is the only
   assertion that can fail here.
 - **Inbound bridging**: a callback pushed from a foreign thread reaches `handle_message`
   exactly once, and the drain task ends cleanly on `disconnect()`.
@@ -307,12 +307,12 @@ already performs on its own.
 
 **Dependency delivery: version pin, not vendored source.**
 
-`pyproject.toml` declares `rns` and `lxmf` as pinned versions, currently as ranges
-(`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`). Tighten these to exact pins for releases so that a
-published version of the adapter always runs the RNS/LXMF it was tested against, and upgrade
-by bumping the pin and cutting a release. A range is a small hole in the reasoning below: it
-can resolve to a version whose source nobody here has read, which is the same exposure the
-vendoring argument rejects. Exact pins close it.
+`pyproject.toml` declares `rns` and `lxmf` as exact pins: currently `rns==1.6.2` and
+`lxmf==1.3.2` (card A19, merged 2026-11-23 with `rns==1.6.1`/`lxmf==1.3.1`, bumped to this
+pair in 0.4.0). A published version of the adapter therefore always runs the RNS/LXMF it was
+tested against; upgrade by bumping the pin and cutting a release. A range would be a small
+hole in the reasoning below: it can resolve to a version whose source nobody here has read,
+which is the same exposure the vendoring argument rejects. Exact pins close it.
 
 The alternative, copying RNS/LXMF source into this repository, is rejected on licence
 grounds. Both are under the Reticulum License, which is MIT-shaped but carries two added
@@ -394,9 +394,11 @@ travels as LXMF `app_data` attached to the announce, and clients decode it via
 `display_name_from_app_data` (LXMF.py:151-172) to show a human-readable contact. So the name
 a user sets is what peers see in their contact lists, independent of the destination hash.
 
-Configuration carries over: `RETICULUM_DISPLAY_NAME` becomes a documented `config.yaml` key
-alongside the rest (section 2's `apply_yaml_config_fn`), not an `.env` value. Behaviour
-settings belong in YAML; `.env` is for secrets only.
+Configuration carries over: `RETICULUM_DISPLAY_NAME` is a documented `config.yaml` key
+(`platforms.reticulum.display_name`, section 2's `apply_yaml_config_fn`) and the `.env` /
+scoped-secret path still works. Both are honoured; the `.env` / secret value wins on conflict
+(A7, §17.5). Behaviour settings are documented in YAML, while `.env` remains a supported
+operator override.
 
 **The name is cosmetic, but the adapter may not be sloppy about it.** The name is msgpacked
 into every announce blob (`get_announce_app_data`, LXMRouter.py:1165-1171), interpolated into
@@ -501,21 +503,23 @@ Content errors and transport errors are different things in this design, and the
 because the gateway branches on `error_kind` rather than on the error string.
 
 **`error_kind` mapping.** The taxonomy is fixed: `too_long`, `bad_format`, `forbidden`,
-`not_found`, `rate_limited`, `transient`, `unknown` (base.py:1635-1636). Anything unrecognized
-must be `unknown`, never a benign default, so an unclassified failure is never mistaken for
-success. The adapter sets `error_kind` explicitly rather than letting `classify_send_error`
-guess from substring matching, because the strings here are LXMF's and the classifier's
-substring table is built for API-server wording (base.py:1659-1678).
+`not_found`, `rate_limited`, `transient`, `unknown` (base.py:1574-1576; line refs refreshed
+2026-12-22 against gateway `bfc3c81`). Anything unrecognized must be `unknown`, never a benign
+default, so an unclassified failure is never mistaken for success. The adapter sets
+`error_kind` explicitly rather than letting `classify_send_error` guess from substring
+matching, because the strings here are LXMF's and the classifier's substring table is built
+for API-server wording (base.py:1599-1617).
 
-**What the adapter emits in practice (as of the 2026-09-29 revision).** The implemented
-`send()` currently emits exactly two kinds: `transient` (FAILED receipt after 5 attempts,
-and packet refusal with no path) and `too_long` (a single chunk part over the 368-byte
-budget, detected by `delivery.chunk_for_send`). The other table rows are *defined* here as
-the contract but are not reachable in the current code, for two reasons: the adapter's
-outbound `send()` performs no allowlist check at all (inbound ACL rejection is silent,
-section 7), so `forbidden` has no trigger; and no code path has yet produced `bad_format`,
-`not_found`, `rate_limited`, or the `unknown` catchall. When those paths land, they must
-emit the table's kinds verbatim.
+**What the adapter emits in practice (refreshed 2026-12-22; first written 2026-09-29).** The
+implemented code emits four kinds: `transient` (adapter not connected, FAILED receipt after 5
+attempts, and packet refusal with no path), `too_long` (a single chunk part over the
+368-byte budget, detected by `delivery.chunk_for_send`), `bad_format` (empty or
+whitespace-only content, a malformed destination hash, or a chunker result with no parts),
+and `unknown` (an unrecognised or in-flight delivery state — `delivery.py` never defaults a
+failure to a benign kind). The other table rows are *defined* here as the contract but are
+not reachable in the current code: the adapter's outbound `send()` performs no allowlist
+check, so `forbidden` has no trigger; and no code path has yet produced `not_found` or
+`rate_limited`. When those paths land, they must emit the table's kinds verbatim.
 
 | Condition | `success` | `retryable` | `error_kind` |
 |---|---|---|---|
@@ -530,7 +534,7 @@ emit the table's kinds verbatim.
 | Anything unclassified | False | False | `unknown` |
 
 `not_found` deserves a caution: `is_chat_level_not_found` treats it as the whole chat being
-gone (base.py:1681-1687). A peer that is merely unreachable is `transient`, not `not_found`.
+gone (base.py:1620-1628). A peer that is merely unreachable is `transient`, not `not_found`.
 Conflating them would make the gateway mark a live conversation dead.
 
 **Size limits are real and small.** LXMF computes actual content ceilings from the transport
@@ -565,19 +569,21 @@ preservation outranks cosmetics, but an over-budget part never ships. `sequence_
 truncation is a guard rail, not a policy: if it ever fires, that is a chunker bug to fix
 upstream, not content to drop.
 
-**Malformed inbound.** A message whose destination hash is not 32 hex characters, whose payload
-fails to decode, or that arrives from a peer not in the allowlist must be dropped with a log
-line and no reply. Do not reply to unparseable input, and do not crash the drain loop on it.
-The reference behaviour exists in the mesh ACL's validation, which already rejects hashes that
-are not 32 hex characters.
+**Malformed inbound.** A message whose destination hash is not 32 hex characters or whose
+payload fails to decode must be dropped with a log line and no reply (A3 D8 keeps this
+silent-drop path). Do not reply to unparseable input, and do not crash the drain loop on it.
+An allowlist rejection is a different path and is answered under A3, below.
 
-**Inbound ACL rejection is silent by design, and the spec says so explicitly.** The implemented
-`handle_message` drops disallowed peers with a log line and returns no reply. This is the
-correct behaviour for a mesh: an unknown peer with a valid identity should not learn that the
-agent is up (an echo would be a liveness oracle). The cost is that a user who mistyped their
-hash into the allowlist gets no feedback, and the only signal is the log line on the host.
-That is an accepted limitation of the inbound path, recorded here so a future fix is a
-decision rather than an accidental change.
+**Inbound ACL rejection is automated, not silent (card A3, 2026-10-12).** The adapter gates
+inbound in code before the model: `core/acl.py` `AccessControl` denies by default, and
+`_handle_denied_inbound` replies with the canned literal `⛔ Access not authorized.` (the
+peer's text never reaches a turn and is never logged; only the full source hash is logged
+host-locally). Rejections are subject to a per-destination cooldown (default 300 s,
+`HERMES_RETICULUM_REJECT_COOLDOWN_S`), so repeats inside the window stay silent. Two silent
+cases remain by design: a closed boot with an empty allowlist (`mode == "closed"`, D6)
+replies to nobody and logs a warning naming the env var, and malformed inbound is dropped
+before ACL evaluation. The earlier silent-by-design argument (no liveness oracle) is kept as
+history in §17.8 and `a3-spec.md`; the automated rejection supersedes it.
 
 **Stamps.** `stamp_cost` (default 8) and `enforce_stamps` carry over as config. When stamps are
 enforced, a message failing stamp validation is dropped, not retried. Worth documenting, since
@@ -595,21 +601,22 @@ handles this case, and the check belongs in the spec so it survives a rewrite.
   cron job in a separate process needs its own RNS. Note this interacts with section 11: a
   separate process can connect to the same shared instance, so this may resolve itself, but
   the shared instance must be running for it to attach.
-- Which exact RNS/LXMF versions to pin for the first release. The *divergence* half of this
-  question is settled by section 11: pin exactly, document that co-resident RNS programs must
-  match, and log the version alongside the sharing state. What remains open is only the choice
-  of version.
+- RNS/LXMF version pin — **answered (card A19, merged 2026-11-23; bumped in 0.4.0).**
+  `pyproject.toml` pins `rns==1.6.2` and `lxmf==1.3.2` exactly. The *divergence* half was
+  already settled by section 11: pin exactly, document that co-resident RNS programs must
+  match, and log the version alongside the sharing state. Nothing remains open here.
 - O-7: **decided 2026-09-30 (was open).** The `/new` ack names the new session's id and auto-
-  title (the discoverability half of the peer's `/new` decision, §21.3). The lane name stays
-  stable by design (section 18.2); Telegram's visible freshness comes from `chat_id`-keyed
-  lanes, which Reticulum's key shape cannot express, so the fix is the ack text, not key
-  churn. See §21.3.
-- O-8: whether the mesh keeps the destructive-confirm guard. The peer asked to spec plain-text
-  rendering for interactive commands, so the guard stays on (section 20, corrected: the text
-  fallback works out of the box; disabling it would lose the accidental-`/new` guard for no
-  benefit). The open decision is narrower: how terse the confirm/clarify render is (§20.3),
-  and whether the peer wants the guard on at all once the terse render lands. Decision
-  requested from the peer after the phone-exercise check.
+  title (the discoverability half of the peer's `/new` decision, `plan.md` §21.3). The lane
+  name stays stable by design (`plan.md` §18.2); Telegram's visible freshness comes from
+  `chat_id`-keyed lanes, which Reticulum's key shape cannot express, so the fix is the ack
+  text, not key churn. See `plan.md` §21.3.
+- O-8: **decided 2026-11-04 (was open).** The destructive-confirm guard stays on, and the
+  adapter keeps the **Hermes default confirm/clarify text**; the planned `mesh_terse()` helper
+  was dropped and never built. The text fallback works out of the box, and Reticulum clients
+  mostly render markdown, so the default markers are not a defect; the adapter also receives
+  the gateway's finished locale string and cannot re-render it without parsing a translated
+  block. See `verification.md` Card A4 rows and the A4 amendment in `tasks.md`; design
+  history in `plan.md` §20.3.
 
 ## 16. Invariants the adapter must not break
 
@@ -697,9 +704,15 @@ because it bridges `RETICULUM_DISPLAY_NAME`. That gate is not end-to-end — the
 activates the platform on the mere presence of a `platforms.reticulum` block, and
 `is_connected` returns `True` unconditionally (section 2), so a block carrying only
 `announce_interval` comes up silent (A32 retired the default name). Closing
-D1 across both layers is a separate card (issue #16), not this paragraph's claim. The remaining
-`RETICULUM_*` names (storage path, config path, allowlists, home channel) stay env-only; no
-ruling widens them into YAML.
+D1 across both layers is a separate card (issue #16), not this paragraph's claim.
+
+The storage path is the exception: `core.paths.resolve_storage_path` reads
+`platforms.reticulum.storage_path` from `<home>/config.yaml` as precedence 1 (A31/D5), and A17
+uses that resolver for the per-profile default (the transport checks its `extra` / argument /
+scoped-env chain first). The remaining `RETICULUM_*` names (config path, allowlists, home
+channel) stay env-only; no documented YAML key or ruling widens them, though the
+gateway's generic `extra` promotion still lets `rns_config_path` /
+`require_shared_instance` reach the transport from `config.yaml`.
 
 ### 17.6 `approvals.timeout=900` gap — CLOSED
 
@@ -739,16 +752,17 @@ can attach to the shared RNS instance) remains open.
 > caller returns the literal reply text, and Hermes is never reached). Authorization is a
 > code-level allowlist decision and must never be delegated to the model, so an unauthorized
 > peer cannot prompt-inject its way into a turn. The decided form supersedes the
-> liveness-oracle argument below. Full decision text: §21.3; code change deferred (§21).
+> liveness-oracle argument below. Full decision text: `plan.md` §21.3; code change deferred
+> at the time, later shipped on card A3 (2026-10-12 — see the note above).
 
 The draft's section 14 table includes a `forbidden` row for allowlist denial. The implemented
 `handle_message` drops disallowed peers with a log line and no reply, and the outbound
 `send()` performs no allowlist check at all. This is the correct inbound behaviour (an echo
 would be a liveness oracle), but it means the `forbidden` row has no trigger in the current
 code. Section 14 now records this explicitly, and section 14's "what the adapter emits"
-paragraph lists only the three kinds the code actually produces.
-**Superseded as a decision by §21.3 (2026-09-30): the adapter replies with an automated
-rejection instead of dropping.**
+paragraph lists only the kinds the code produced at that time.
+**Superseded as a decision by `plan.md` §21.3 (2026-09-30): the adapter replies with an
+automated rejection instead of dropping.**
 
 ### 17.9 `mesh-tool-events` hook targets a deleted control server
 
@@ -779,35 +793,39 @@ first-class progress surface exists; today the working setting is `false`. Also 
 memory-recall indicator (`agent/memory_manager.py` `describe_recall()`, a lifecycle status
 event) is transmitted as a real message on the one-shot mesh — see the findings doc.
 
-### 17.10 `/new` and gateway command dispatch — verified 2026-09-29
+### 17.10 `/new` and gateway command dispatch — verified 2026-09-29 (line refs refreshed 2026-12-22)
 
 The draft claimed the gateway's command dispatch intercepts messages before the adapter's
-`handle_message`. **This is backwards.** The real flow (verified in source):
+`handle_message`. **This is backwards.** The real flow (verified in source; line refs below
+are against gateway `bfc3c81`, 2026-12-22):
 
-1. Inbound RNS packet → `InboundQueue.run` → `PlatformBase.handle_message` (base.py:1160) →
-   `deliver_inbound` (adapter.py:280) → ACL check → `_message_handler(event, source)`.
-2. `_message_handler` is the gateway's `_handle_message` (run_adapters.py:1570, set as
-   `_primary_message_handler`). This handler:
-   a. Checks `event.is_command()` (event.py:99: `allow_gateway_control and text.startswith("/")`).
-   b. Calls `_hm_admit_event(event)` (run_inbound.py:161) — auth gate:
-      `_is_user_authorized_for_source(source)` (run_inbound.py:231). For reticulum, this
-      checks `HERMES_RETICULUM_ALLOWED_USERS` (registration.py:149). **If the user's RNS
-      hash is not in that env var, the message is dropped here before command dispatch.**
-   c. Calls `_hm_dispatch_idle_commands(event, source, _quick_key)` (run_inbound.py:1306).
-3. `_hm_dispatch_idle_commands` (run_inbound.py:1221):
-   a. `_hm_resolve_command` (run_inbound.py:793): calls `is_gateway_known_command("new")`
-      (commands.py:405). `/new` IS registered (commands.py:55, `busy_policy="interrupt_then_dispatch"`),
-      so this returns True.
-   b. `_hm_command_hooks` fires (mesh-tool-gate hooks may intercept).
-   c. Falls to `_hm_dispatch_canonical_command` → `_hm_cmd_new` (run_inbound.py:848) →
-      `_handle_reset_command`.
+1. Inbound RNS packet → `InboundQueue.run` → `PlatformBase.handle_message` (base.py:3784) →
+   `deliver_inbound` (adapter.py:750) → ACL check → `_message_handler(event, source)`.
+2. `_message_handler` is the gateway's `_handle_message` (`run_inbound.py:1366`, set via
+   `adapter.set_message_handler(message_handler or self._primary_message_handler())` at
+   `run_adapters.py:1491`; `_primary_message_handler` at `:1783-1789`). This handler:
+   a. Checks `event.is_command()` (event.py:372: `allow_gateway_control and text.startswith("/")`).
+   b. Calls `_hm_admit_event(event)` (run_inbound.py:153) — auth gate:
+      `_is_user_authorized_for_source(source)` (`gateway/run.py:3497`, called at
+      `run_inbound.py:234`). For reticulum, this checks `HERMES_RETICULUM_ALLOWED_USERS`
+      (registration.py:224). **If the user's RNS hash is not in that env var, the message is
+      dropped here before command dispatch.**
+   c. Calls `_hm_dispatch_idle_commands(event, source, _quick_key)` (`run_inbound.py:1406`).
+3. `_hm_dispatch_idle_commands` (`run_inbound.py:1237`):
+   a. `_hm_resolve_command` (`run_inbound.py:894`): calls `is_gateway_known_command("new")`
+      (`hermes_cli/commands.py:527`). `/new` IS registered (`hermes_cli/commands.py:90`,
+      `busy_policy="interrupt_then_dispatch"`), so this returns True.
+   b. `_hm_command_hooks` fires (`gateway/run_inbound_hooks.py:209`; the bridge-only
+      `mesh-tool-gate` is inert on native gateway sessions).
+   c. Falls to `_hm_dispatch_canonical_command` (`run_inbound.py:1075`) → `_hm_cmd_new`
+      (`run_inbound.py:955`) → `_handle_reset_command` (`gateway/slash_commands_session.py:331`).
 
 **The wiring is correct.** The adapter's `deliver_inbound` calls `_message_handler`, which
 reaches command dispatch. `/new` works through the standard path.
 
 **Most likely cause of `/new` not working from the phone:**
 - The user's RNS hash is not in `HERMES_RETICULUM_ALLOWED_USERS`, so the message is
-  dropped at the auth gate (run_inbound.py:231) before command dispatch.
+  dropped at the auth gate (`run_inbound.py:234`) before command dispatch.
 - Alternatively, the NomadNet page sends the text in a format that doesn't preserve
   the leading `/` (e.g., it's wrapped in a block or the page's send function
   strips it).

@@ -1,5 +1,5 @@
 <!-- Part of the adapter feature bundle: docs/specs/adapter/.
-     Each card is one branch and one PR into `adapter`. Working sections live in plan.md.
+     Each card is one branch and one PR into `dev`. Working sections live in plan.md.
 -->
 
 # Adapter implementation steps (split 2026-09-30)
@@ -8,7 +8,7 @@ The design spec (`docs/specs/adapter/spec.md`, §1-17) and the working decisions
 that grew on top of it are split on purpose: the spec says *what the adapter is*, this file
 says *what we build next*. Sections §18-21 of the old spec moved to `plan.md` intact (their text
 governs; only their numbering changed into cards). Each card is one branch and one PR into
-the `adapter` branch, so the review bot reviews one vertical change at a time.
+`dev`, so the review bot reviews one vertical change at a time.
 
 Card anatomy: **Build** (one sentence), **Spec basis** (which design invariant it implements),
 **Blocked by** (cards that must merge first), **Acceptance** (what proves it works; each item
@@ -36,10 +36,10 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A12 | Stop false `⛔ Access not authorized.` after a busy-session inline command: the base leaves `_gateway_accepted` False on the inline-dispatch paths, so the adapter's D7 deny signal fires for an allowlisted peer | A3 | `/stop`, `/new` and a clarify answer mid-turn get their own ack and no rejection; a genuine gateway deny still logs a desync line and sends the canned reply | merged 2026-11-15 (PR #40, senior review 5/5 round 3); live `/stop` mesh confirmation still open |
 | A13 | Retire the `platform_hint` line forbidding markdown, for a mesh that renders markdown and code blocks | - | the hint no longer forbids markdown; the bandwidth caveat survives | merged 2026-11-10 (PR #37) |
 | A14 | A12 residue: inline paths that handle an event but send nothing (handler yields no text; the base swallows the inline-dispatch exception; queue-mode busy-text debounce parks the follow-up) still read as a D7 deny under A12's evidence rule | A12 | the upstream flag fix lands and the evidence rule retires, or an upstream-safe signal separates handled-but-silent from dropped; until then the documented silent-inline paths are known false-alarm surfaces | open, proposed 2026-11-14 |
-| A15 | Real-base harness double-loads `gateway.platforms.event`, so `MessageType` comparisons inside `base.py` are dead in tests — a green-suite blind spot | - | one event module loaded, conftest identity assert, and the silently-untested base branches re-audited | open, proposed 2026-11-14 |
+| A15 | Real-base harness double-loads `gateway.platforms.event`, so `MessageType` comparisons inside `base.py` are dead in tests — a green-suite blind spot | - | four pinned identities sharing one module per name, real-base identity test node, and a bounded audit of the dead branches in verification.md | merged 2026-12-21 (PR #11, squash `ec06333`): built on `step/A15-event-single-load` off `dev@e4264a1`; 1 new test node; real-base 597/2/3, CI-stub 594/5/3; senior code GO 5/5 round 2; card rev 2 (D1-D4 ruled 2026-12-20) |
 | A16 | `scripts/security-sweep.py` silently passes a nonexistent path argument, so `security-sweep.py origin/dev..HEAD` is a false green | - | nonexistent paths exit nonzero and a git-range-looking argument is honored or rejected loudly | code merged into dev 2026-11-21 (PR #2; same-day follow-up teaches the sweep to allow GitHub noreply author addresses) |
-| A17 | One mesh identity per profile: per-profile default storage path and an identity collision refused once with a named error; `rnsd` and interfaces stay shared | two-profile test harness (A11 handoff) | two profiles on one box connect with distinct identities; the default profile's address does not change | open, proposed 2026-11-19 (D1, D2 ruled; harness first) |
-| A18 | `docs/skills/repo-navigation.md` is stale: its code map lists five pre-move paths (`src/hermes_reticulum/{cli,core/*}.py`, now under `bridge/`), says "build cards A1-A10" while tasks.md runs to A17, and still calls `adapter` a live branch (deleted 2026-10-24) | - | every path in the navigation table resolves in-tree; card and branch references match the tree | open, proposed 2026-11-21 (PR #3 review, finding F3) |
+| A17 | One mesh identity per profile: per-profile default storage path and an identity collision refused once with a named error; `rnsd` and interfaces stay shared | - | two profiles on one box connect with distinct identities; the platform-default home's address does not change | merged 2026-12-22 (PR #13, squash `bef978d`; amended 2026-12-07: R-1a ownership carve, R-2 widened trigger; two-profile harness + verification in the PR) |
+| A18 | `docs/skills/repo-navigation.md` is stale: its bundle line says "build cards A1-A10" while tasks.md has 31 index rows (through A38), its Branch model still calls `adapter` a live integration branch (deleted 2026-10-24), and its stale text still reads present-tense (`:24` "build cards A1-A10", `:33` "kept for the planned step pusher", `:51-53` the bridge answer, `:67-69` the `adapter` branch) | - | every path in the navigation table resolves in-tree; card and branch references match the tree | open, proposed 2026-11-21 (PR #3 review, finding F3) |
 | A19 | License close-out per ADR-0002: pyproject still declares ranges (`rns>=1.5.4,<2.0`, `lxmf>=1.1.1,<2.0`) where the ADR decided exact pins, and the Reticulum License's field-of-use terms appear nowhere a user actually meets them — README's License section says only "MIT", install.sh never shows them, and the PyPI wheels carry no terms text. Vendoring audit 2026-11-21: zero RNS/LXMF source blobs across every committed path and object — re-runnable as `git log --remotes --name-only --pretty=format:` (paths only) or `git rev-list --objects --remotes`, each piped to the vendoring names grep spelled out in the acceptance list below → 0 — and across every local ref; keep it that way. | - | pins match uv.lock under `uv lock --check` plus a test; suite at the pinned pair with only the two named known reds; README and install.sh state the terms verbatim, test-grepped; both vendoring nets in the acceptance list below (content grep and names grep) stay empty | merged 2026-11-23 (PR #5, squash e75e6b0; senior GO 4/5 round 2, greptile 5/5; card landed 2026-11-21 in PR #4): pins applied as rns==1.6.1 / lxmf==1.3.1 (superseded in 0.4.0 by rns==1.6.2 / lxmf==1.3.2), terms in README + install.sh, both vendoring nets empty |
 | A20 | `ReticulumTransport.__init__` accepts `storage_path` but never uses it, so every transport test that passes the kwarg believes it isolated storage while `os.makedirs` writes the default path under the developer's `HOME` — CI-stub runs at `HOME=/nonexistent` fail 28 tests that have nothing to do with the code under test | - | the kwarg reaches `self.storage_path` (chain order pinned), a started transport creates nothing under `$HOME`, the transport file is 0-failure at `HOME=/nonexistent` | merged 2026-11-25 (PR #7, squash c1dec26; senior GO 4/5 first pass with conditions, GO 5/5 second pass; greptile 5/5, threads auto-resolved): fold applied as `extra` > kwarg > env > default; sibling unwired arguments filed as issue #8 |
 | A21 | `install.sh` hardcodes `${HOME}/.hermes`, so every other Hermes home (each profile is its own home, and the multiplexed gateway loads plugins from each) keeps whatever shim and `venv_path.txt` it had: observed 2026-11-26, the default home connected on the release checkout while a second profile connected on the retired one, each logging a happy `connected` line | - | a named home receives the shim, both `venv_path.txt` roots, the gate copy and the config writes; an existing user value survives; no-flag run is identical on home-scoped writes; a read-only drift check (`--check`) names stale and marker-less homes; non-default homes skip the archived unit; docs name the per-home marker. Homes consistent here; mesh identities stay distinct in A17 — until that lands a second profile still collides on `gateway_identity` (`tasks.md:808-810` records the collision; the field is named at `:798`, `:821`) | merged 2026-11-28 (PR #18, squash `d2a807b`); card landed 2026-11-27 (senior GO 4/5 fifth pass); named-home install, config writes and read-only `--check` shipped |
@@ -47,8 +47,12 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A24 | The suite's answer depends on the operator's environment: `test_sd_notify_sends_to_socket` binds a UNIX socket under `tmp_path` and dies `AF_UNIX path too long` on any `TMPDIR` over ~39 characters, and `TestParityWithInstalledGateway` fails where our table carries names the installed gateway does not register (10 `browser_*` no longer registered upstream but still named in the gateway's hardcoded lists, 5 `yb_*` whose plugin is absent here). Meanwhile nothing requires a new test to be seen red | - | default `pytest tests/ -q` exits 0 on a box with a long `TMPDIR` and a divergent registry; the parity drift check still runs on demand via `-m ambient` and is provably not weakened; `scripts/red-check.sh <node> --base <commit>` shows a committed fix's test red against the base it is given, without touching the real tree | merged 2026-12-02 (PR #27, squash `2bb58ba`); one PR from `step/A24-suite-honesty`: registered `ambient` marker with `-m "not ambient"` in `addopts` plus `--strict-markers`, `scripts/red-check.sh` with `--self-test`, the AGENTS.md rule; row 1 retired with A30 (its test left with `test_core`'s bridge tests), row 7 re-measured at `acbc6e1` |
 | A30 | The archived standalone bridge still ships: `src/hermes_reticulum/bridge/` is 13 modules plus a README (5,633 lines) behind the `hermes-reticulum` console script, 14 of the 31 test files exercise it, and every agent that opens the tree meets two implementations of one feature. Nothing in `plugin/` or `core/` imports it | - | `dev` carries no bridge code and `hermes-reticulum` prints one sentence naming the archive branch instead of a traceback; the last 0.3.x tree is reachable on an archive branch with an annotated tag; the seven files that document or invoke it name the archive instead | merged 2026-11-30 (PR #24, squash `b1b9aee`): built on `step/A30-retire-bridge`, collected 509; the one real-base red was the A24 parity drift, fenced by PR #27 |
 | A31 | Per-profile mesh bring-up: `install.sh` enables the platform in a named home and writes no storage path, no display name and no allowlist, so a second profile on one box silently shares the default identity — while QUICKSTART already promises the scoped env the installer does not write | - (A21 shipped, `d2a807b`/PR #18) | the installer finds the homes it offers (broken, absent, enabled with no own storage path, or enabled with no announce name), offers them (all / choose each), and on acceptance writes each home's own `.env` block and the announce name the operator typed (never a default); declined and disabled homes get neither block nor entries but are named with the identity they share, `--check` names homes resolving one path, `--enable-mesh` gives any single home its own identity, and README/QUICKSTART carry the two-profile section | merged 2026-12-03 (PR #31, squash `ad48568`): built on `step/A31-per-profile-mesh-bringup` off `dev@d50ea79`; installer sweep + `--enable-mesh` + D5 resolver + operator docs; collected 550 (518 at base); real-base 545 passed / 2 skipped / 3 deselected, CI-stub 543 passed / 4 skipped / 3 deselected; rows 1-9, 11-13 PASS, row 10 BLOCKED on A17 |
-| A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves the substitution sites and the example | in review 2026-12-03 (PR #33); real-base 552/2/3, CI-stub 550/4/3 |
-| A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | in review 2026-12-03 (PR #34); ruled D1-D3; real-base 562/2/3, CI-stub 560/4/3 |
+| A32 | A home enabled through `plugins.enabled` with no `RETICULUM_DISPLAY_NAME` announces as the package name: the empty case falls through to `Hermes for Reticulum` in `plugin/transport.py:286-290`, `plugin/adapter.py:309` and `config/env.example:9`, and `start()` announces unconditionally | - | an unnamed node registers its destination and announces nothing; the WARNING names the setting and storage path; a name set before or after start is what puts it on the mesh; the package default leaves the substitution sites and the example | merged 2026-12-04 (PR #33, merge commit `53507c8`); real-base 552/2/3, CI-stub 550/4/3 |
+| A33 | The embedded-transport scenario child survives a SIGKILLed pytest parent: it reparents to `systemd --user` and runs until SIGKILL (orphans found on 2026-12-02 and again on 2026-12-03, one 31 h old) | - | a killed parent leaves no child behind; the frozen base arm is the mechanism-absent control; the fixed child exits on its own, on SIGTERM in the blocked-exit state, and at its own deadline; cleanup runs before every `os._exit` | merged 2026-12-04 (PR #34, merge commit `869919d`); ruled D1-D3; real-base 562/2/3, CI-stub 560/4/3 |
+| A34 | `install.sh --venv venv` writes a relative venv root into `plugins/reticulum/venv_path.txt` (the src line is absolute), and the shim puts both on `sys.path` unresolved; the gateway's CWD (systemd `WorkingDirectory` = HERMES_HOME when it exists, else the gateway install root) loses the venv's RNS/LXMF, and the adapter either fails its import (a WARNING) or runs on the wrong deps. `--check` validates the same line against its own CWD, so a dead install can print `✓ No drift` | - | relative `--venv` resolves against the invocation CWD before the marker is written, including a not-yet-created venv; `--check` flags a relative marker root as drift; help text stops calling `./venv` the default; temp-venv tests and a frozen-base red arm | merged 2026-12-06 (PR #39, squash `c796312`): built on `step/A34-relative-venv-marker` off `dev@488e730`; seven new tests; real-base 571/2/3, CI-stub 569/4/3; GO 4/5 at `acddf8d` (N1-N6 non-blocking; N3/N4 carded as A36, N1 reserved as A37) |
+| A35 | A deleted profile's leftover home (`profiles/<name>` plus the `profiles/.deleted/<name>` tombstone) is reported and installed as if it were live: `--check` prints `[enabled]` + `✓ No drift`, the sweep calls it `already set up` or offers it, a single-home install writes into it — while Hermes itself prints `delete incomplete` and refuses to serve it | A34 | tombstoned named-profile homes are classified and named by the installer: `--check` (root and home-as-root) exits nonzero when enabled, the sweep reports `deleted profile (not offered)` in both arms, both explicit write paths refuse; README/QUICKSTART gain `hermes profile create` and the finish-delete/rename recovery | merged 2026-12-07 (PR #43, squash `b166ce3`): built on `step/A35-tombstoned-profile-homes` off `dev@ecf6412`, rebased onto A36; eight new tests; real-base 579/2/3, CI-stub 577/4/3; review GO 4/5 round 1, all six items closed in round 2 |
+| A36 | A34's seven rows stay green against an anchor moved ahead of the named-home refusal and against one stripped of its `INSTALL_MODE=venv` guard (both wrong variants 7/7), and `install.sh:1235` still calls `./venv` the default after A34 fixed the help line | A34 (PR #39); A35 shares `tests/test_install_sh.py` and `install.sh` (rebase, not a block) | the refused-install and `--global` rows each go red under their mutant, and no `./venv` default remains in `install.sh` | merged 2026-12-07 (PR #42, squash `234f66e`): built on `step/A36-a34-test-guards` off `dev@ecf6412`; two guard rows + license comment; review GO 4/5 (five non-blocking nits carried) |
+| A38 | `install.sh` picks the venv interpreter by PATH order (`install.sh:399-412`), with no `--python` and no check against the interpreter that will host the gateway; the shim then adds every `lib/python*/site-packages` (`plugins/reticulum/__init__.py:69-77`), so a 3.11 venv inside a 3.14 gateway mixes ABI trees and the platform silently fails to register | - | `--python` builds on the named interpreter, a missing/old one fails before writing, the chosen interpreter is reported, and the shim warns once when its marker's site-packages minor differs from the running gateway | merged 2026-12-20 (PR #8, squash `dcda6cf`): built on `step/A38-venv-interpreter` off `dev@32859c7`; 15 new tests; real-base 596/2/3, CI-stub 594/4/3; senior GO 4/5 round 2 (round 1 NO-GO: empty `--python`, version-display ruling) |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -75,8 +79,9 @@ See the A5 card record.
 ## Un-carded by peer decision
 
 Parked, not forgotten: cron-over-RNS delivery vehicle (community LXMF bot note, §21.3 item 8
-in `plan.md`), `standalone_sender_fn` design question, P-2 map,
-P-3 media, P-4 NomadNet channel, P-9 gateway watchdog. (The RNS version pin,
+in `plan.md`), `standalone_sender_fn` design question, P-2 `/steps`, P-3
+`/hold`/`/go`, P-4 `/pause`/`/resume`, P-9 gateway watchdog, P-14 media
+(inbound image support below). (The RNS version pin,
 long parked here as "§14", is carded now — A19; the §14 pointer was a
 misreference, the licensing section is §11.)
 
@@ -92,15 +97,20 @@ so peers surface as raw 32-hex hashes only. Spec either an `.env` seed
 humanly distinguishable (each identity is already its own `chat_id`/session —
 only the names are missing).
 
-## Bridge archival (2026-10-28)
+## Bridge archival (2026-10-28) — superseded by A30 retirement
 
-The standalone bridge moved to `src/hermes_reticulum/bridge/` and is archived:
-kept for existing deployments, no new features. `core/` now holds only the shared
-`acl.py` and `tool_emoji.py`; the adapter imports `acl.py` from there. The bridge
-CLI entry point moved to `hermes_reticulum.bridge.cli:main`, and
-`scripts/check_imports.py` excludes the new paths. The plugin in `plugin/` is the
-direction of travel. The repository `.env` belongs to the bridge; the plugin reads
-the Hermes profile's `.env`/`config.yaml`. See `src/hermes_reticulum/bridge/README.md`.
+History. The 2026-10-28 note moved the standalone bridge to
+`src/hermes_reticulum/bridge/` and kept it for existing deployments with no new
+features; the plugin in `plugin/` was the direction of travel. **A30 has since
+retired that package:** merged 2026-11-30 (PR #24, squash `b1b9aee`), it removed
+`src/hermes_reticulum/bridge/` (13 modules plus its README) and the eleven
+bridge test files from `dev`, left `hermes-reticulum` as a one-sentence shim
+that exits 2, and preserved the last 0.3.x tree on branch
+`archive/hermes-reticulum-bridge` with annotated tag `bridge-archive-v0.3.1`.
+There is no `src/hermes_reticulum/bridge/` in this tree
+(`git ls-tree -r --name-only HEAD -- src/hermes_reticulum/bridge` prints
+nothing); `plugin/` is the only supported path. See README.md "The retired
+standalone bridge" and AGENTS.md Layout for the fetch line.
 
 ## Card A1: Docs foundation
 
@@ -149,6 +159,8 @@ Rules, all enforced *before writing*, not during the push sweep:
    logs are clean by construction. This touches the logging story and awaits the peer's
    ruling before it becomes a card.
 
+**Status:** done (index); git history: `4f762ab` (A1 docs foundation, upstream #13).
+
 ## Card A2: Automatic context discovery + step-POST noise
 
 **Build:** Leave `model.context_length` unset; the gateway's automatic discovery chain
@@ -178,6 +190,8 @@ against the serving endpoint — verification, not a number, is the adapter's jo
 - Given the adapter model running (no bridge control server), When a guarded turn executes,
   Then zero `Connection refused` lines appear from step pushes.
 
+**Status:** closed (index: merged upstream PR #14, 2026-10-12; squash `9d986e9`).
+
 ## Card A3: Automated ACL rejection
 
 **Build:** Inbound from a peer outside the allowlist gets the canned automated rejection
@@ -196,6 +210,8 @@ model-visible log lane. Supersedes the silent-drop behaviour documented in §17.
 - Open sub-question for the peer (carried from §15): the rejection is a liveness oracle by
   design (a stranger learns a destination exists). Peer ruling accepts this trade for UX
   clarity; recorded, not re-litigated.
+
+**Status:** closed (index: merged upstream PR #16, 2026-10-24; squash `f879ff7`).
 
 ## Card A4: Command feedback + send truth
 
@@ -285,6 +301,8 @@ snippet), with the DELIVERED path pinned below WARNING. Shipped on branch
 `verification.md`); rows 1-3 remain a phone exercise, no adapter code. The 2026-11-18 phone
 attempt is parked with its evidence in the A4 live-run note in `verification.md` (suspected
 client-side slash-command interception masking the gateway dispatch; peer deferred the follow-up).
+
+**Status:** code in `dev` (index: merged PR #1, 2026-11-21; post-merge senior follow-ups same day; merge commit `ea17cd2`); rows 1-3 phone exercise open.
 
 ## Card A5: `/new` ack with session id + title — DROPPED 2026-11-04
 
@@ -438,6 +456,8 @@ registry Telegram/CLI use". Under gateway rendering the emoji come from the gate
 layer, so the requirement collapses into the parity check already in the tree
 (`tests/test_tool_emoji.py:139`), not into adapter-side lookup code.
 
+**Status:** open (index: amended 2026-11-04).
+
 ## Card A7: YAML config hook
 
 **Build:** Register `apply_yaml_config_fn` on the platform entry; `display_name` and
@@ -463,6 +483,8 @@ at the gateway's 300s default).
 **Blocked by:** A1.
 **Acceptance:** Given an approval prompt on a multi-hop LoRa path, When the peer answers within
 900s, Then the approval is honoured.
+
+**Status:** done (index).
 
 ## Card A9: P-13 command audit — DROPPED 2026-11-04
 
@@ -521,6 +543,8 @@ The answer-interception side is the same one the confirm cycle uses
 text, and record the result in `verification.md`. If the live run contradicts this source read,
 the contradiction is a findings doc and a new card — not an adapter callback written on a guess.
 
+**Status:** open (index: amended 2026-11-04).
+
 ## Card A11: Per-profile mesh identity + ACL profile-scoping
 
 **Build:** (owner amendment 2026-10-24; full text in the main checkout at
@@ -576,13 +600,7 @@ TCP; co-resident multi-profile bridges are the target topology, so a process-glo
   an unpushed Jev-doc commit (`c46d1d4`, move to dev pending). One card = one PR into `dev`,
   squash-merged (see #13-17). PII-scan every staged diff before commit; author `strtPath`.
 
-**Status:** in-review. Guard shipped merged PR #21 (2026-10-24): regression test
-`test_acl_knob_names_are_spelled_reticulum` pins canonical `RETICULUM` knob names and
-asserts the misspelled `RETICUM` variant is never consulted (live-outage class guard).
-Harness profile `mesh-test` exists on-device with a synthetic allowlist; no-leak and
-parser/reader criteria covered by the suite. Remaining for close: ruling the transport-knob
-question (keep on `_get_scoped_secret` vs fold into `platform_gate_env`), and a live
-two-profile multiplex broker run.
+**Status:** closed (guard PR #21, merged 2026-10-25; isolation proven live 2026-10-28: `build_profile_secret_scope` on both homes returns distinct trust lists, both fail-closed — see `docs/mesh-bridge-findings-2026-10-28-a11-profile-isolation.md`). Guard shipped merged PR #21: regression test `test_acl_knob_names_are_spelled_reticulum` pins canonical `RETICULUM` knob names and asserts the misspelled `RETICUM` variant is never consulted (live-outage class guard). Harness profile `mesh-test` exists on-device with a synthetic allowlist; `test_build_access_control_reads_profile_scoped_env` covers the injected profile-scoped reader in CI. The transport-knob question named in the Handoff stays open; both knobs still resolve through `_get_scoped_secret`.
 
 **Delivery context (2026-10-26):** live single-profile adapter round-trip now confirmed
 end-to-end after a per-platform display fix (`display.platforms.reticulum.tool_progress:
@@ -700,43 +718,116 @@ upstream-safe adapter signal settles the shape.
 
 ## Card A15: the real-base harness double-loads `gateway.platforms.event`
 
-**Build:** conftest loads `gateway.platforms.base` before `gateway.platforms.event`
-(conftest.py:104-112); `base.py:441`'s module-level import executes event.py once and conftest
-then re-executes it under the same module name. Two enum classes share a repr but not
-identity, so `base_mod.MessageType is MessageType` is False and every
-`event.message_type == MessageType...` comparison inside base (1562, 1704-1735, 3702, 4076)
-evaluates False in real-base runs — those branches are silently untested. Surfaced while
-repro-ing the A14 queue-mode residue (senior review round 2, 2026-11-14): the repro needed a
-forced `_is_queue_text_debounce_candidate` because the dead comparison routes every text event
-down the else-branch. Same defect class as A12/A14's lesson: a green suite that is not
-exercising what its docstring claims.
-**Spec basis:** none — harness correctness; it undermines the real-base evidence mode every
-adapter card's verification leans on.
+**Build:** conftest's real-base branch loads `gateway.platforms.base`
+(`conftest.py:127-130`) and only then re-loads `gateway.platforms.event`
+under the same module name (`conftest.py:131-135`; `_load` at `:94-99`
+installs the fresh module into `sys.modules` before exec). base's own
+module-level imports reach event first — `base.py:25` via
+`base_media_flags.py:4`, and `base.py:431` via `helpers.py:23` — and
+`base.py:444` binds names from that first module; conftest's second `_load`
+re-executes event.py into a second module object. base holds the first
+`MessageEvent` / `MessageType` / `ProcessingOutcome` class objects; anything
+imported after conftest (the adapter,
+`src/hermes_reticulum/plugin/adapter.py:44`, and the tests) gets the second —
+`base.MessageType is sys.modules["gateway.platforms.event"].MessageType` is
+False in every real-base run. For second-module inbound events and foreign
+`ProcessingOutcome` members, every `event.message_type == MessageType.*`
+comparison and the `ProcessingOutcome` lookup inside base therefore evaluate
+False, and those branches are silently untested (base's own calls that pass
+its own enum still match). The same reload hits
+`gateway.config`: `base.py:429` imports `Platform` from it while conftest
+re-executes it (`conftest.py:137-140`), so base's `Platform` and the adapter's
+are distinct enum classes too.
+
+The fix is confined to conftest.py and tests (no shipping-code change, no
+gateway edit): make `_load` idempotent — when `name` is already in
+`sys.modules`, return that module instead of re-executing it — and load
+`gateway.platforms.event` and `gateway.config` once before
+`gateway.platforms.base` in the real-base branch, so base's own imports and
+conftest share one module object per name. Then pin the identities in
+conftest's real-base branch: `base.MessageEvent is event.MessageEvent`,
+`base.MessageType is event.MessageType`,
+`base.ProcessingOutcome is event.ProcessingOutcome`,
+`base.Platform is config.Platform`.
+
+**Spec basis:** none — harness correctness; it undermines the real-base
+evidence mode every adapter card's verification leans on. Surfaced while
+repro-ing the A14 queue-mode residue (senior review round 2, 2026-11-14).
+Same defect class as A12/A14's lesson: a green suite that is not exercising
+what its docstring claims. Line numbers here were measured on the live gateway
+source at the 2026-12-20 re-cut (`base.py` ~4,571 lines); the symbols are
+authoritative and were re-derived then.
+
 **Acceptance:**
-- Given real-base mode, When conftest finishes loading, Then exactly one
-  `gateway.platforms.event` module object exists and a conftest assert pins
-  `base.MessageType is MessageType`.
-- Given that assert holds, When the real-base suite runs, Then the branches that were dead
-  (photo/queue/merge routing in `_handle_message_while_active` and the sites above) are
-  re-audited and any verification row whose premise leaned on a dead comparison is corrected.
-**Status:** open, proposed 2026-11-14. Test-honesty only; no shipping-code change. A12's
-real-base runs did not depend on the dead comparisons (round-2 review confirmed), but the
-re-audit must land before their evidence rows are quoted as complete.
-**Round-3 review notes (2026-11-15), for the builder:** the blast radius is wider than
-MessageType — the same double-load also kills `ProcessingOutcome` identity at
-`base.py:3434-3435` (the `{...SUCCESS: ...}.get(outcome)` lookup). Foreign members are
-minted by modules that import `ProcessingOutcome` straight from `gateway.platforms.event` —
-`gateway/session_ingress.py:8` and `gateway/session_producer_lifecycle.py:20` — and
-`session_producer_lifecycle.py:59` walks them into
-`_run_processing_hook('on_processing_complete', ...)`; `gateway/run_turn.py:25` imports it
-from base, so that path is safe. Another symptom of the same split. The
-parenthetical site list above also misses two `message_type == MessageType.*` comparisons —
-`base.py:4090` (`merge_text=`) and `base.py:4132` (`MessageType.VOICE`) — add them to the
-re-audit list. And row 1 of the acceptance above hides a trap: the "exactly one module
-object" count clause already passes on the broken state — only one object is live at count
-time, the first being collected once its classes keep the namespace alive — so a count-only
-fix is green on the defect; the identity assert is the load-bearing half. Full verdict:
-`~/.hermes/reviews/pr40-seniordev-round3-verdict.txt` on the dev machine.
+1. Given real-base mode, When conftest finishes loading, Then the identity
+   pins hold: `base.MessageEvent is event.MessageEvent`,
+   `base.MessageType is event.MessageType`,
+   `base.ProcessingOutcome is event.ProcessingOutcome`, and
+   `base.Platform is config.Platform` (against the `gateway.platforms.event` /
+   `gateway.config` objects in `sys.modules`). The assertion is identity, not
+   a module count — a `sys.modules` count is 1 on the broken and the fixed
+   tree alike. It lives inside conftest's `if _GATEWAY_SITE:` real-base
+   branch (the stub branch installs only minimal stand-in modules, with no
+   base `MessageEvent`/`ProcessingOutcome`, and asserts nothing), and a
+   pytest node under `tests/` guarded like `_GATEWAY_BASE_IS_STUB`
+   (`tests/test_reticulum_adapter.py:1891-1893`) pins the same identities so
+   the fix has a test node.
+2. Given the identity fix, When the dead comparisons are re-audited against
+   the current gateway source, Then `docs/specs/adapter/verification.md`
+   records, for each site below (symbol + line), that no test covers or
+   asserts the dead behaviour today (naming any guard reached incidentally
+   through a live path — `coerce_plaintext_gateway_command` via
+   `handle_message`'s call at `base.py:3798-3799`, `sender_may_see_activity`
+   via `_run_processing_hook` at `base.py:3325`) and that no existing
+   verification row leaned on it. The sites:
+   `coerce_plaintext_gateway_command` (`base.py:1514`),
+   `merge_pending_message_event` (`base.py:1655-1680`),
+   `on_processing_complete`'s `ProcessingOutcome` lookup (`base.py:3301`,
+   lookup `:3317-3318`; foreign members minted at
+   `gateway/session_ingress.py:8` and
+   `gateway/session_producer_lifecycle.py:23` and walked in at `:76`; the
+   reverse case is adapter overrides that import `ProcessingOutcome` from
+   event, `gateway/relay/adapter.py:27/:2132-2134` — `run_turn.py:27` is safe
+   for base's own hook only), `_is_queue_text_debounce_candidate`
+   (`base.py:3585`, the A14 queue residue), `_pending_takes_text`
+   (`base.py:3600`), the photo branch (`base.py:3928`), `merge_text=`
+   (`base.py:3942`), `_wants_auto_tts` (`base.py:3967`), and
+   `helpers.py:316`'s `sender_may_see_activity`. Regression tests for these
+   branches are recorded in a gap table in the A15 `verification.md` section
+   (each uncovered branch and its follow-up card/findings-note path), not
+   required in this build; the identity test node is this card's regression
+   test.
+3. Red-first (A24 substitute): Given the committed real-base-only identity
+   test node, When it runs at head in a throwaway worktree with `conftest.py`
+   restored from the base commit (or at the base commit with the head's test
+   file copied in), Then it fails with `base.MessageType is event.MessageType`
+   False; When it runs at head, Then it passes. `scripts/red-check.sh` reports
+   NOT APPLICABLE here (with no `src/` change it exits before the UNCOVERED
+   check, so NOT COVERED is unreachable unless the diff also touches `src/`);
+   the raw before/after node output is pasted in the PR body and recorded in
+   `verification.md`.
+
+**Status:** merged 2026-12-21 (PR #11, squash `ec06333`); built on
+`step/A15-event-single-load` off `dev@e4264a1`; 1 new test node; real-base 597
+passed / 2 skipped / 3 deselected, CI-stub 594 / 5 / 3; senior code GO 5/5
+round 2 (round 1 GO 4/5, four prose nits folded) after card rev 2 GO 4/5.
+Rulings 2026-12-20 (operator): D1 pin and fix all four
+identities — MessageEvent, MessageType, ProcessingOutcome, Platform; D2 the
+fix is an idempotent `_load` (reuse `sys.modules[name]`) with event and
+config loaded once before base; D3 the red-first substitute is a committed
+real-base-only identity test node run against the base conftest (red) and at
+head (green), raw output in `verification.md` and the PR body, `red-check.sh`
+left unchanged; D4 row 2's deliverable is the bounded written audit in
+`verification.md` plus the identity node, dead-branch regression tests
+recorded as gap records (not required). Test-honesty only; no shipping-code
+change. A12 remains merged and its real-base test does not depend on the dead
+comparisons: the inline bypass/clarify branches return before base's
+photo/queue/merge/auto-TTS comparisons (`base.py:3861-3892` precedes `:3928`,
+`:3933`, `:3941-3942`), and `coerce_plaintext_gateway_command` — reached
+earlier at `base.py:3798-3799` — is a no-op for /model, /approve, yes in both
+broken and fixed states. No verification row's stated premise leans on one as
+of this re-cut.
+
 
 ## Card A16: security-sweep blesses nonexistent paths
 
@@ -803,26 +894,37 @@ markdown — native message bubbles, no renderer field — recorded in
 ## Card A17: One mesh identity per profile
 
 **Build:** Give every Hermes profile its own Reticulum identity by default. The
-storage path resolves from the profile's `HERMES_HOME`
-(`$HERMES_HOME/.reticulum-gateway/storage`) instead of the hardcoded
-`~/.hermes/...`, so the default profile keeps today's path and every other
-profile gets its own `gateway_identity`. A second adapter that resolves a path
-already held in this process fails once with a named `IdentityInUse` error
-naming both profiles and the remedies, instead of retrying for the life of the
-process. Propagation policy stays per adapter: outbound node choice is
-per-router state and each profile keeps its own, and propagation downloads are
-not implemented today (spec §5), so nothing here fetches mail for either
-identity. Only the RNS instance and its interfaces are shared, by peer ruling.
+storage path default becomes `$HERMES_HOME/.reticulum-gateway/storage`, with
+`HERMES_HOME` resolved at adapter construction from
+`hermes_constants.get_hermes_home()` (context-local override → `HERMES_HOME` →
+platform default), never from a module-level constant. The default is supplied
+by `core.paths.resolve_storage_path` (A31's D5 resolver, the single
+implementation of this order); the transport keeps A20's chain above it:
+`extra["storage_path"]`, then the constructor argument, then the scoped
+`RETICULUM_STORAGE_PATH` reader, then the resolver
+(`tests/test_reticulum_transport.py:543` pins extra > kwarg > env). The
+platform-default home therefore keeps today's path and every other profile gets
+its own `gateway_identity`. A second adapter that resolves a path already held in this
+process fails once with a named `IdentityInUse` error naming both profiles and
+the remedies, instead of retrying for the life of the process; the failure is
+published as a non-retryable `identity_in_use` runtime-status conflict; a
+conflicting RNS instance setting publishes `rns_instance_conflict` in the same
+record. Propagation policy stays per adapter: outbound
+node choice is per-router state and each profile keeps its own, and propagation
+downloads are not implemented today (spec §5), so nothing here fetches mail for
+either identity. Only the RNS instance and its interfaces are shared, by peer
+ruling.
 **Spec basis:** `docs/specs/adapter/a17-spec.md`. Card A11's amendment promised
 co-resident profiles could each carry their own identity, and made the ACL and
 display name profile-scoped, but the identity directory stayed global; the
-observed failure is `Attempt to register an already registered destination` on a
-30s→300s backoff that never ends (`transport.py:168-171` path default,
-`transport.py:303-315` identity registration against the process singleton).
-**Blocked by:** a two-profile test harness. A11's handoff (this file,
-"Card A11", Handoff bullet 3) records that no multiplex fixture exists, that
-A11's isolation evidence was a manual live check, and that every criterion
-needing two profiles had to be proven on a box. Rows 1, 3, 4, 6 and 7 here need
+failure observed before #20 was `Attempt to register an already registered
+destination` on a 30s→300s backoff that never ends (`transport.py:307-311`
+path default; `transport.py:505-507` loads the identity and `:520-523`
+registers it against the process singleton).
+**Blocked by:** a two-profile test harness. A11's handoff bullet 3 records that
+no multiplex fixture exists; A11's isolation evidence was a manual live check
+recorded in its Status, and every criterion needing two profiles had to be
+proven on a box. Rows 1, 3, 4, 6 and 7 here need
 two adapters in one process, and AGENTS.md wants re-runnable evidence, so the
 harness is the first task in this card (or a card of its own, listed here).
 Both rulings landed 2026-11-19: D1 keeps the `RETICULUM_DISPLAY_NAME` gate, D2
@@ -831,43 +933,65 @@ refuses a conflicting RNS instance setting.
 1. Given two profiles on one box, neither setting a storage path, When both
    Reticulum adapters start, Then each has a distinct `gateway_identity` and
    destination hash, and both connect.
-2. Given the default profile with nothing configured, When the adapter resolves
+2. Given the platform-default home (`HERMES_HOME` unset or `~/.hermes`) with
+   nothing configured, When the adapter resolves
    its storage path, Then `Path(storage_path)` equals `Path.home() / ".hermes" /
    ".reticulum-gateway" / "storage"` and the pre-existing identity file is used,
    so the address does not change.
 3. Given two adapters resolving the same storage path in one process, When the
    second starts, Then it raises `IdentityInUse` naming both profiles and the
-   path, and the recovery layer schedules no retry.
+   path, published as a non-retryable `identity_in_use` runtime-status conflict,
+   and the recovery layer schedules no retry.
 4. Given `gateway status` after a conflict, When it is read, Then the profile is
-   listed as a configuration conflict with the remedies, not a transport error.
+   listed as a configuration conflict with the remedies and the
+   `identity_in_use` code, not a transport error.
 5. Given a profile with an explicit `RETICULUM_STORAGE_PATH`, When it starts,
    Then the explicit path wins over the per-profile default.
 6. Given two adapters in one process, When both start, Then each keeps its own
-   propagation setting from its own profile and neither disables the other's.
+   propagation setting from its own profile and neither disables nor reassigns
+   the other's.
 7. Given a second adapter whose `rns_config_path` or `require_shared_instance`
-   differs from the running instance, When it starts, Then it raises
-   `RnsInstanceConflict` naming the owning profile and both settings, no retry is
-   scheduled, and `gateway status` reports a configuration conflict.
-8. Given any start, When the Reticulum adapter comes up, Then one INFO line
-   states the instance owner and settings (`config`, `shared`, `owner`).
-9. Given a non-default profile whose previous storage path was the shared
-   default, When its gateway starts after the upgrade, Then one WARNING names
-   the old path and the new storage directory, states the copy-the-directory and
-   restart steps (ratchets included), and nothing is moved or deleted for it.
+   differs from the running instance's resolved settings, When it starts, Then
+   it raises `RnsInstanceConflict` naming the owning profile and both settings,
+   no retry is scheduled, and `gateway status` reports a configuration conflict
+   with the `rns_instance_conflict` code.
+8. Given any start, When the Reticulum adapter comes up, Then the existing single
+   `Reticulum instance:` INFO line is extended with the instance owner and
+   settings (`config`, `shared`, `owner`) — one line, not a second.
+9. Given any home whose resolved default storage path now differs from the
+   pre-A17 literal (`~/.hermes/.reticulum-gateway/storage`) and the old directory
+   holds an identity, When its gateway starts after the upgrade, Then one WARNING
+   names the old path and the new directory. If the old path is held by a live
+   adapter in this process, it names that profile (the default profile when the
+   owner label is empty) and instructs a fresh identity. If another process holds
+   the old path's `gateway_identity.lock`, it says the path is in use and
+   instructs a fresh identity. If the old literal is the platform-default home's
+   resolved path (the home at `~/.hermes` when `HERMES_HOME` is unset, not the
+   adapter's own home), it names `default` and instructs a fresh identity.
+   Otherwise it says no live owner was detected and gives both conditional
+   steps: copy the whole old directory and restart to keep the address only if
+   this home ran on the old path before the upgrade; otherwise take a fresh
+   identity. Nothing is moved or deleted either way.
 
-**Status:** open, proposed 2026-11-19, rulings landed same day. D1: keep the
+**Status:** merged 2026-12-22 (PR #13, squash `bef978d`). Proposed 2026-11-19, rulings landed same day. D1: keep the
 `RETICULUM_DISPLAY_NAME` enablement gate (a new mesh profile opts in with one
 line). D2: refuse a conflicting RNS instance setting with `RnsInstanceConflict`
 and an INFO line naming the owner; a profile that needs its own RNS instance
 runs its own gateway process. Peer also ruled that sharing `rnsd` and the
 interfaces is fine, so the card only has to make the identities distinct.
-Ready to build once the two-profile harness exists.
+Amended 2026-12-07 after a recheck against the post-A31/A32 tree: row 9 now
+carves the migration remedy by identity ownership (R-1a) and triggers on any
+home whose resolved path moves, not only non-default profiles (R-2); citations
+and runtime mechanisms refreshed; A32 D7 settles the config-enablement gate
+question. PR #13 carries the two-profile harness and the nine acceptance rows'
+verification (`verification.md` § Card A17).
 
 2026-11-30, live-box evidence: with #20 merged the collision is no longer loud.
 A second profile that resolves the shared default path now re-registers the
 shared destination on reconnect and *wins* — delivery silently moves to its
-router, its empty allowlist deny-calls the first profile's owner, and its
-hourly re-announce renames the contact. Row 3's `IdentityInUse` is the guard
+router and its empty allowlist deny-calls the first profile's owner. The rename
+symptom retired with A32: an unnamed node never announces, and a named one
+announces its own name. Row 3's `IdentityInUse` is the guard
 that would have refused it. Findings:
 `docs/mesh-bridge-findings-2026-11-30-identity-hijack-shared-storage-path.md`.
 The install-time and docs half of the problem split out to Card A31; this card
@@ -878,8 +1002,23 @@ Also recorded, for D1's sake: the incident profile was enabled through its
 covers *env-only* enablement only — a config-enabled home runs the adapter with
 no display name. Before A32 it announced the package default; A32 retired that,
 so it now runs silent. D1 intends a deliberate one-line opt-in; that path
-bypasses it. Whether the gate should cover config-enablement too is this card's
-ruling to make.
+bypasses it. That question is settled: A32's D7 (Card A32, this file) keeps the
+env gate and lets the silent-runtime guard cover config-enablement; no A17 row
+changes.
+
+## Card A18: stale `repo-navigation` references
+
+Card text is the step index row; no separate spec exists.
+
+**Build:** `docs/skills/repo-navigation.md` is stale: its bundle line says "build cards
+A1-A10" while tasks.md has 31 index rows (through A38), its Branch model still calls
+`adapter` a live integration branch (deleted 2026-10-24), and its stale text still
+reads present-tense (`:24` "build cards A1-A10", `:33` "kept for the planned step
+pusher", `:51-53` the bridge answer, `:67-69` the `adapter` branch).
+**Blocked by:** nothing.
+**Acceptance:** every path in the navigation table resolves in-tree; card and branch
+references match the tree.
+**Status:** open, proposed 2026-11-21 (PR #3 review, finding F3).
 
 ## Card A31: Per-profile mesh bring-up — installer prompts and operator docs
 
@@ -950,14 +1089,16 @@ rule (`install.sh:154`) is unchanged; the installer does not borrow it.
    - directory sound, enabled, an explicit storage key, named → skip, reported as already
      set up.
 
-   **The instruction for a collision is rotate-fresh, never copy.** A17's migration steps
-   copy the old storage directory over the new path to carry an address across
-   (a17-spec.md:171-180); applied to the second home of a shared-path pair they copy the
-   shared identity and reproduce the hijack at two paths, which D3 admits the guard
-   cannot see. So a colliding home is told to take a **new** identity, announce its new
-   name, and tell peers the old address is dead, and the summary names the home that keeps
-   the shared identity: the one whose own resolved default equals the shared path,
-   normally the default home.
+   **The instruction for a collision is rotate-fresh, never copy.** A17's migration
+   warning copies the old storage directory only when no live owner holds it and
+   the old path is not the platform-default home's (A17 row 9, ownership-carved
+   2026-12-07); applied to the second home of a
+   shared-path pair the old path is the default profile's identity, so the
+   remedy is a fresh identity, and copying it would reproduce the hijack at two
+   paths, which D3 admits the guard cannot see. So a colliding home is told to take a
+   **new** identity, announce its new name, and tell peers the old address is dead,
+   and the summary names the home that keeps the shared identity: the one whose own
+   resolved default equals the shared path, normally the default home.
 
    A path that arrives through `platforms.reticulum.storage_path` in `config.yaml` is the
    same collision and cannot be fixed by writing `.env` — `extra` outranks the env reader
@@ -2506,7 +2647,7 @@ nodes silent. This card changes neither the gate nor the activation logic.
     `docs/skills/repo-navigation.md:60` says the same. `git grep -n "never registers"
     README.md QUICKSTART.md docs/skills/repo-navigation.md` returns no hit.
 
-**Status:** in review 2026-12-03 (PR #33); built on
+**Status:** merged 2026-12-04 (PR #33, merge commit `53507c8`); built on
 `step/A32-no-display-name-no-announce` off `dev@7f896e0`. Suite 552 passed / 2
 skipped / 3 deselected real-base, 550 / 4 / 3 CI-stub; seven new tests, both
 modes green.
@@ -2623,9 +2764,435 @@ below are the reasoning the ruling was made on.
    (`env -u PYTHONPATH HOME=<fresh empty dir> HERMES_GATEWAY_ROOT=/nonexistent
    HERMES_VENV_PATH=/nonexistent .venv/bin/python -m pytest tests/ -q`).
 
-**Status:** in review 2026-12-03 (PR #34); rebased onto `dev@53507c8` (A32) on
+**Status:** merged 2026-12-04 (PR #34, merge commit `869919d`); rebased onto `dev@53507c8` (A32) on
 `step/A33-embedded-child-orphans`. Real-base 562 passed / 2 skipped / 3 deselected,
 CI-stub 560 / 4 / 3; ten new tests, both modes green.
+
+## Card A34: `--venv` leaves the venv root relative, and the marker check resolves it against the caller's CWD
+
+**Build:** `install.sh --venv` keeps its argument verbatim (`install.sh:62-64`) and the marker
+write copies `$VENV_DIR` as the first line (`:1244-1248`). The second line is always
+`$SCRIPT_DIR/src` (`:36`, `:1246`), absolute. A relative `--venv venv` therefore leaves one
+relative root and one absolute one; reproduced 2026-12-06 from a temp cwd: `venv` then
+`/…/hermes_reticulum_platform/src`. The shim prepends both to `sys.path` without resolving them
+(`plugins/reticulum/__init__.py:49-63`, `:79-110`, inserts at `:101`/`:109`). The second line keeps
+`hermes_reticulum` importable, but RNS and LXMF live in the venv's site-packages, which the dead
+first line never adds. The gateway (systemd `WorkingDirectory` is HERMES_HOME when it exists, else the gateway
+install root — never the operator's cwd; `hermes_cli/gateway.py:2976-2986`, asserted at
+`tests/hermes_cli/test_gateway_service.py:1986`)
+then either fails the adapter import and registers nothing — the shim logs a WARNING naming
+`HERMES_RETICULUM_VENV` (`plugins/reticulum/__init__.py:113-127`) — or, worse, succeeds against
+whatever RNS/LXMF the gateway interpreter happens to have. Not silent, but not the install the
+operator ran.
+
+The drift report shares the defect. `--check` validates every marker line with `[[ ! -e "$line" ]]`
+(`install.sh:263`), relative to the checker's working directory: from the checkout root `venv`
+exists there, so the dead home prints `[enabled]` + `✓ No drift`; from anywhere else it reports
+stale roots. A green check must not depend on where the operator stood.
+
+1. **Anchor a relative `--venv` once, on the install path.** The argument is stored verbatim
+   (`:63`) and the only `cd` in the script is `SCRIPT_DIR`'s command substitution (`:36`), so a
+   relative `$2` stays relative to the invocation CWD. Do the anchoring after the named-home refusals
+   (`:334-343`) and the Python requirement (`:368-371`), before the `--enable-mesh` branch
+   (`:1291`), and only when `INSTALL_MODE` is `venv` (a `--global` run writes no venv line into
+   the marker, `:1243-1245`) — not in the `--venv)` parse arm: `--check` exits earlier (`:154-304`) and is
+   read-only by contract (banner `:174`, A21 D-4), so a `mkdir -p` at parse time would write
+   during a check, and a refused install would leave the parent behind. There, `mkdir -p
+   "$(dirname "$VENV_DIR")"` sits on a real install path (the venv-creation step creates it
+   anyway, `:1301-1304`); then resolve the parent
+   (`cd "$(dirname "$VENV_DIR")" && pwd -P`, append the basename) — the nested-relative form
+   `--venv ../x/y/venv` then resolves like any other. `set -euo pipefail` (`:34`) makes the `cd`
+   guard necessary. Collapse `..`, trailing slashes and symlinks with the portable `pwd -P` form.
+2. **Fix the help line.** `:116` says `default: ./venv`; the default is `$SCRIPT_DIR/venv`. Say
+   that, and say a relative `--venv` is resolved against the current directory.
+3. **`--check` treats a relative root as drift.** Print
+   `✗ relative marker root in <home>/plugins/reticulum/venv_path.txt: <line>`, with the existing
+   remediation wording, and count it in the nonzero exit (`:260-271`). Do not resolve the line
+   against the home — the gateway resolves it against its own CWD. README.md:95's `--check`
+   summary gains relative roots beside "no longer exist or are empty", or states that `--help` is
+   the contract and README keeps the summary.
+4. **Tests never touch the checkout venv.** Every installer run goes against a temp HOME and
+   `--venv <tmp>/box/venv`, and the relative form is exercised from a temp cwd
+   (`tests/test_install_sh.py:1-17` states the rule; that venv is a live gateway's import root on
+   real boxes). Rows: (a) marker line 1 absolute and existing, line 2 the checkout's absolute
+   `src`; (b) a subprocess started from `/` imports the copied `plugins/reticulum/__init__.py`
+   and gets `hermes_reticulum` and `RNS`, run under an interpreter that does **not** already have
+   them (`-S`, or bare `/usr/bin/python3` — the repo venv carries rns 1.6.1 and an editable
+   install, so `sys.executable` is green at the base) and asserting `RNS.__file__` begins with
+   `<tmp>/box/venv` — the shim expands the venv root to its site-packages (`__init__.py:69-76`,
+   `:105-110`); a bare two-line `sys.path` cannot find RNS; (c) `--check` from the checkout root and from `/tmp` agree;
+   (d) a fixture home with a relative line flags drift and exits nonzero; (e) `--venv fresh-venv` and
+   `--venv nested/fresh/venv` whose parents do not exist yet still yield an absolute, existing
+   marker line after the install.
+5. **Red-first uses a base-script arm.** `scripts/red-check.sh` reverts only `src/` and reports
+   `NOT APPLICABLE` for an install.sh-only diff (`:10-12`, `:242-248`). Freeze the base script in
+   a **full** tree: copy the repo at HEAD (`cp -a`, or `git worktree add`) outside the checkout,
+   overwrite `<tree>/install.sh` with `git show <base>:install.sh`, and run the node from inside
+   that tree (`tests/test_install_sh.py:31-32` derives REPO from the test file's own location, so
+   nothing needs overriding). A bare script in an empty dir is a vacuous red: `SCRIPT_DIR` then
+   holds no `plugins/reticulum/`, and the copy step is an `if` with no else (`:1236`). Put that red
+   verdict in the PR body — A33's frozen-base arm is the precedent.
+6. **CHANGELOG.** One Unreleased entry (user-visible installer/help change; A32 row 10 precedent).
+
+**Spec basis:** Card A21 (`--check`'s contract: a read-only drift report whose verdicts are true
+for the home, not the caller's CWD) and README "Installing into a profile" / QUICKSTART install
+steps; the temp-HOME/`--venv <tmp>` rule is A21's test preamble. The shim's degrade-to-no-op
+guarantee (`plugins/reticulum/__init__.py:1-38`, warnings at `:113-127`) is unchanged.
+
+**Blocked by:** nothing.
+
+**Rulings (2026-12-06):**
+
+- D1: normalize. A relative `--venv` resolves against the invocation CWD before the marker is
+  written; no refusal, and the help text says so.
+- D2: yes. A relative marker root is drift — nonzero exit — even when the adapter would happen to
+  import from the checker's CWD.
+
+**Acceptance:**
+
+1. Given a clean checkout, When
+   `bash install.sh --no-service --hermes-home <tmp>/home --venv venv` runs with cwd `<tmp>/box`,
+   `<tmp>/home` pre-created (a named home must exist, `:339-342`), and `<tmp>/box/venv`
+   pre-created with `python -m venv` (`:1306` sources its activate
+   unconditionally), Then marker line 1 resolves inside `<tmp>/box/venv`, line 2 is
+   the checkout's `src`, and the checkout's own venv is untouched.
+2. Given that install, When a Python process imports the copied `plugins/reticulum/__init__.py`
+   from cwd `/` under an interpreter that does not already carry RNS (`-S` or bare
+   `/usr/bin/python3`), Then `import hermes_reticulum` and `import RNS` succeed and `RNS.__file__`
+   begins with `<tmp>/box/venv`.
+3. Given that install, When `--check` runs once from the checkout root and once from `/tmp`, Then
+   both runs print the same home line and exit 0 (CWD independence).
+4. Given a fixture home whose marker holds `venv`, When `--check` runs, Then it prints the
+   relative-root error and exits nonzero; the same home with absolute lines exits 0. The relative
+   case is red at the base.
+5. Given `--venv fresh-venv`, and again `--venv nested/fresh/venv`, with the directories absent,
+   When the installer runs, Then it creates them and the marker's first line is absolute and
+   exists.
+6. `bash install.sh --help` no longer calls `./venv` the default and states that relative paths are
+   resolved.
+7. CHANGELOG carries the Unreleased entry; suite green in both A24 row-2 modes; the new tests are
+   red against the frozen base script (build step 5), evidence in the PR body.
+
+**Status:** merged 2026-12-06 (PR #39, squash `c796312`): built on `step/A34-relative-venv-marker` off `dev@488e730`; seven new tests; real-base 571/2/3, CI-stub 569/4/3; review GO 4/5 at `acddf8d`, non-blocking N1-N6 (N3/N4 carded as A36, N1 reserved as A37).
+
+## Card A35: the installer treats a deleted profile's leftover home as installable and live
+
+**Build:** `hermes profile delete` tombstones a profile at `profiles/.deleted/<name>` and leaves
+the directory behind; the tombstone's presence is the signal (`hermes_constants.py:400-405`), and
+Hermes decides liveness as directory + identity marker + not tombstoned (`:446-451`). The record
+bytes (`TOMBSTONE_INCOMPLETE` / `TOMBSTONE_DELETED`, `:454-467`) are Hermes' own bookkeeping and
+are not parsed here. Hermes itself names the state: `hermes profile list` prints a
+`delete incomplete` row for a tombstoned dir that still holds files
+(`hermes_cli/profile_cmd.py:126-142`), and `hermes -p <name>` raises the finish-delete/rename
+message (`hermes_cli/profiles.py:333-335`, `:2341-2342`; `profiles_remove.py:16-24`). The installer
+is the surface that does not: it classifies homes by directory shape and plugin listing only
+(`install.sh:216-273`, kind ladder `:488-510`), so a fully configured tombstoned home lands in the sweep's
+`already set up` arm (`:937-939`, messages `:1090`/`:1129`) with no mention of the tombstone, and a
+tombstoned home that needs work is offered and installed into like any other (`absent`/`broken`,
+`:940-949`). `--check` prints it `[enabled]` with its storage path and `✓ No drift`. Reproduced
+2026-12-06 on a fixture root with `profiles/.deleted/p9`: `--check` → `[enabled]`, `✓ No drift`,
+exit 0; a single-home install exits 0 and writes into the home. (An absent `plugins/reticulum/` on
+a live home stays informational per A21 (b); this card amends that rule for the tombstoned case
+only.) On a real box that produced a home the gateway never serves while the report said it was
+fine.
+
+1. **Classify named-profile homes by the tombstone.** For `<root>/profiles/<name>`, a tombstone at
+   `<root>/profiles/.deleted/<name>` means Hermes will not serve it. Read the filesystem, not
+   `hermes profile list` (slow, version-dependent); cite `hermes_constants.py:446-451`, `:454-467`
+   and `:400-405`. Do not duplicate the profile-name grammar in bash — A21 D-1 refused `--profile`
+   sugar for exactly that reason (`tasks.md:1510-1512`); the tombstone plus the identity-marker
+   question is what this card needs. One predicate for all three surfaces — `--check`, a
+   home-as-root `--check`, and the explicit install — is parent named `profiles` and
+   `<parent>/.deleted/<basename>` exists; the explicit path goes through shared resolution
+   (`install.sh:334-343`), which has no such guard today. Marker-less dirs under `profiles/` remain classified as today
+   and are a known separate gap (`profiles.py:495-508` filters them from Hermes' own list).
+2. **`--check` names it instead of printing a storage path.**
+   `✗ deleted profile (tombstoned): <home>` with
+   `finish it with 'hermes profile delete <name>', or keep it with 'hermes profile rename <name> <new-name>'`
+   (Hermes' own wording, `profiles_remove.py:16-24`); exit nonzero whenever that home's listing
+   says enabled — a green line over a dead profile is the trap this card exists for. A tombstoned
+   home that is not enabled is informational, with `○` (A21's prefix, `:241`) rather than `✗`, so
+   an exit-0 run shows no error glyph. The liveness branch runs before `_print_check_path`
+   and before the marker loop and returns, so a tombstoned home with a relative root prints the
+   deleted-profile line only.
+3. **`--check <home-as-root>` takes the same branch.** The check's own remediation tells operators
+   to run `install.sh --check <home-as-root>` (`install.sh:160`); when
+   `$(basename "$(dirname "$CHECK_ROOT")")` is `profiles`, apply the liveness line to
+   `$CHECK_ROOT` itself.
+4. **The sweep skips it and says so.** A31's sweep (kind ladder `install.sh:488-510`, display arms
+   `:925-949`) must
+   not offer a tombstoned home; both the needs-work and already-set-up arms name it
+   `deleted profile (not offered)` — the label avoids the existing `already set up` skip kind, and
+   both arms are covered.
+5. **An explicit install refuses it, on every write path.**
+   `--hermes-home <root>/profiles/<tombstoned>` exits 1 with the same message and writes nothing;
+   the refusal sits in shared home resolution (`install.sh:334-343`) so the `--enable-mesh` path
+   (`:1156`) is covered too, and the acceptance exercises both. This is the one case where an explicit target
+   gets an error rather than a skip.
+6. **Docs gain the command and the right recovery.** QUICKSTART.md:54 already says "create the
+   profile first, then install" without naming the command; insert `hermes profile create <name>`
+   there (an insertion, not a new instruction). README "Installing into a profile" (`:85-95`) and
+   "More than one profile on one machine" (`:97-129`) gain the same step, and README.md:115's
+   "three separate facts" becomes four (liveness first) with a `deleted profile (not offered)`
+   bucket in the outcome list. Then one sentence: a deleted profile's leftover directory is not a
+   home; finish the delete (`hermes profile delete <name>`) or keep the files under a new name
+   (`hermes profile rename <name> <new-name>`) — `create` refuses until the directory is gone
+   (`profiles.py:1370-1389`, `:343-346`).
+7. **Tests.** Fixture root: p2 live and set up; p3 tombstoned and fully configured; p4 tombstoned
+   and never configured (no `config.yaml`, so its listing is `absent`) and without
+   `plugins/reticulum/`. The fixture writes `incomplete\n` into `profiles/.deleted/<name>`
+   — a real tombstone file; A21's existing fixture writes a *directory* named `.deleted` holding
+   plugin files (`tests/test_install_sh.py:276-280`), which is not this shape. At base: p3 prints
+   `already set up`, p4 is offered; after: both `deleted profile (not offered)`, p2 unchanged.
+   `--check` at base: p3 `[enabled]`, `✓ No drift`, exit 0; after: the deleted-profile error for
+   p3 (exit nonzero), and p4 prints `deleted profile (tombstoned): <home>` at exit 0 — the
+   liveness line, not `adapter not installed`. Plus
+   `--check <p3-as-root>`, the explicit install over both write paths, and one row that A21's
+   verification rule still holds: a tombstone alone produces no *installed-home* output line
+   (`verification.md:341`) — the new line is a liveness line, not an install line.
+
+**Spec basis:** Card A21 (`--check` must not be green over a home that cannot run; its (b) rule is
+amended for tombstoned homes only) and Card A31 (the sweep's classification gains liveness; the
+installer still never creates, renames or deletes a home, `README.md:129`). The tombstone and the
+delete-incomplete message are Hermes core's (`hermes_constants.py:446-467`,
+`profiles_remove.py:16-24`); this card reads them.
+
+**Blocked by:** Card A34 — both edit `install.sh` (A34's marker check and A35's `_check_home`) and
+`tests/test_install_sh.py`; A35 also adds rows to `tests/test_install_sh_a31.py`, which A34 does
+not touch. Build A34 first.
+
+**Ruled (2026-12-06):** scope option 1 — the installer reads the tombstone (presence) and skips, reports and
+refuses it, and the README/QUICKSTART step lands with it. D1 nonzero when enabled, informational
+otherwise; D2 refuse an explicit install; D3 no remove/recreate offer.
+
+**Acceptance:**
+
+1. Given the fixture (p2 live/set-up, p3 tombstoned/configured, p4 tombstoned, never configured,
+   without the plugin), When the sweep runs, Then p3 and p4 are both named
+   `deleted profile (not offered)`, neither is offered, and p2 is unchanged.
+2. Given that root, When `--check` runs, Then p3 prints the deleted-profile error (no storage path,
+   no `[enabled]`), p4 prints `deleted profile (tombstoned): <home>`, and the run exits nonzero
+   overall because p3 is enabled; a root without tombstones exits 0 with the same p2 line.
+3. Given a root with live p2 and tombstoned p4 only (no enabled tombstone), When `--check` runs,
+   Then `○ deleted profile (tombstoned): <home>` prints and the exit is 0 (the informational
+   arm).
+4. Given `--check <root>/profiles/p3`, Then the same deleted-profile line and nonzero exit.
+5. Given `--hermes-home <root>/profiles/p3` and again with `--enable-mesh --announce-name <name>`,
+   When the installer
+   runs, Then each exits 1 before writing and p3's tree is byte-identical afterwards; the message
+   names `hermes profile delete p3` and `hermes profile rename p3 <new-name>`.
+6. Given p3's tombstone removed by hand, When `--check` runs, Then p3 classifies as live (fresh
+   filesystem read, no cache); when the Hermes CLI is on PATH (`shutil.which("hermes")`, the A31
+   guard at `tests/test_install_sh_a31.py:419-420`), `hermes profile create p3` still refuses until
+   the directory is renamed or deleted (`profiles.py:1370-1389`) — a smoke assertion the installer
+   suite skips without the CLI.
+7. README and QUICKSTART name `hermes profile create` before the per-profile install step and carry
+   the finish-delete/rename sentence; `git grep -n "hermes profile create" -- README.md QUICKSTART.md`
+   is empty at the base and returns both files after the edit.
+8. CHANGELOG Unreleased entry (exit-code and install-refusal change; A32 row 10 precedent). Suite
+   green in both A24 row-2 modes: rows 1-5 are red against the frozen base `install.sh` (A34 build
+   step 5) and the docs row at the base commit; row 6 is a no-regression guard, green at both ends.
+   Red
+   evidence in the PR body.
+
+**Status:** merged 2026-12-07 (PR #43, squash `b166ce3`): built on `step/A35-tombstoned-profile-homes` off `dev@ecf6412`, rebased onto A36; eight new tests; real-base 579/2/3, CI-stub 577/4/3; review GO 4/5 twice (six items closed, wording nit folded).
+
+## Card A36: A34's guard rows are not pinned, and one license comment still calls `./venv` the default
+
+**Build:** PR #39 (Card A34) added seven tests to `tests/test_install_sh.py` (21 test
+functions at `acddf8d`, 14 at `488e730`). The round-1 senior verdict
+(`pr39-seniordev-verdict.txt`, GO 4/5) left two non-blocking findings this card closes:
+
+- N3: all seven A34 rows stay green against two variants of the anchor that break the
+  card's placement rule — the anchor block moved ahead of the named-home refusal
+  (`install.sh:340-349` at `acddf8d`), and the block with its `INSTALL_MODE == "venv"`
+  condition dropped (`:386`). Each wrong variant still passes `pytest -k a34` 7/7.
+- N4: `install.sh:1235` (at `acddf8d`; `:1212` at `488e730`) still says "on every path
+  (default ./venv, ...)" after A34 fixed the help line to `$SCRIPT_DIR/venv`. The line
+  number is A34-relative: A35 also edits `install.sh` above it, so locate the comment by
+  its text after a rebase.
+
+Add two rows to the A34 section of `tests/test_install_sh.py`. Both are guards: green at
+`acddf8d` because the shipped anchor is correct, green at `488e730` because there is no
+anchor at all, so the red evidence is a mutant, not a base-tree run. `scripts/red-check.sh`
+reverts only `src/` and reports `NOT APPLICABLE` for this diff (A34 build step 5's reason);
+use a scratch copy of the A34 head tree and apply one mutant per run.
+
+1. **Refused install.** A temp cwd `<tmp>/box`, a named home that does not exist, and
+   `bash install.sh --no-service --hermes-home <tmp>/absent --venv rel/sub/venv`: the run
+   exits nonzero at the named-home refusal (`:346` at `acddf8d`) and `<tmp>/box/rel` does
+   not exist. Mutant A moves the anchor block (banner `:379` through `fi` at `:394`) to
+   `:312`, before the home-resolution block (`_normalize_home`, `:321`), creates
+   `<tmp>/box/rel/sub` before the refusal, and turns this row red.
+2. **Global mode.** A temp cwd `<tmp>/box`, a stubbed `pip` on PATH (row 12's test at
+   `tests/test_install_sh.py:710` and its `_make_stub` helper at `:134-140`, at
+   `acddf8d`), and `bash install.sh --no-service --venv rel/venv --global`: exit 0, no
+   `<tmp>/box/rel` directory, `plugins/reticulum/venv_path.txt` is exactly the checkout's
+   `src`, and the stub log carries `--break-system-packages`. The flag order is part of
+   the row: `--global` last makes `INSTALL_MODE=global`; with `--venv` last the run is a
+   venv install and the anchor correctly runs. Mutant B drops the mode condition from
+   `:386`, creates `<tmp>/box/rel`, and turns this row red. The module preamble
+   (`tests/test_install_sh.py:6-20` at `acddf8d`) says "exactly two exceptions"; amend it
+   with this row as the third — both flags passed, `--global` last.
+3. **Comment.** At `install.sh:1235` change `default ./venv` to `default $SCRIPT_DIR/venv`;
+   the sentence's claim ("before the install step, on every path") stays. A static read,
+   no red.
+
+Do not touch the anchor, the check arm, the help text or the seven A34 rows: the shipped
+script is correct on every row and every variant the verdict probed (N3). N1 (an
+`--enable-mesh` skip/collision run can leave the resolved parent behind) is a behaviour
+question for the operator, not this card — reserve it as candidate A37: either skip the
+anchor for the `--enable-mesh` skip/collision kinds or move the `mkdir` into
+`_ensure_package_venv`. N2 (`--venv .` / `..` spellings), N5 (CHANGELOG wording) and N6
+(whitespace) stay with the verdict, unaddressed.
+
+**Spec basis:** Card A34 (PR #39) and its round-1 senior verdict N3/N4; A24 (suite
+honesty, red-first); A21's test preamble (temp HOME and `--venv <tmp>` for every installer
+run, never the checkout's `venv/`).
+
+**Blocked by:** Card A34 (PR #39). A35 shares `tests/test_install_sh.py` and `install.sh`
+with this card; whichever of A35/A36 builds second rebases, and this change appends, so
+the conflict is textual. After an A35 rebase, locate the `install.sh` comment by its text
+rather than its A34 line number.
+
+**Acceptance:**
+
+1. Given a temp cwd `<tmp>/box` and an absent named home, When
+   `bash install.sh --no-service --hermes-home <tmp>/absent --venv rel/sub/venv` runs,
+   Then it exits nonzero, prints the named-home refusal naming `<tmp>/absent`, and
+   `<tmp>/box/rel` does not exist. Green at `acddf8d`; red against mutant A.
+2. Given a temp HOME, a stubbed `pip` on PATH and a temp cwd `<tmp>/box`, When
+   `bash install.sh --no-service --venv rel/venv --global` runs, Then exit 0, no
+   `<tmp>/box/rel` directory, the marker's only line is the checkout `src`, and the stub
+   log records `--break-system-packages`. Green at `acddf8d`; red against mutant B.
+3. `install.sh:1235` (A34-relative; locate by text after an A35 rebase) reads
+   `$SCRIPT_DIR/venv`, and `grep -n 'default ./venv' install.sh` returns nothing.
+4. The existing A34 rows still pass; the file collects its prior count plus the two new
+   functions; the module preamble lists row 2's `--venv … --global` ordering as a third
+   exception; the suite is green in both A24 row-2 modes, with the two new rows included
+   in each.
+5. `scripts/security-sweep.py --untracked` is clean; no `src/` change; each mutant exists
+   only in a scratch tree and the PR body carries the mutant's failing row.
+
+**Status:** merged 2026-12-07 (PR #42, squash `234f66e`): built on `step/A36-a34-test-guards` off `dev@ecf6412`; two guard rows and the license comment; review GO 4/5 (five non-blocking nits carried).
+
+## Card A38: `install.sh` picks the venv interpreter by PATH order, with no `--python` and no mismatch guard
+
+**Build:** `install.sh:399-412` takes the first of `python3.13`, `python3.12`,
+`python3.11`, `python3` on PATH that reports >= 3.11. There is no `--python`
+option (`--help` at `install.sh:129-141`; the usage header at `:5-25`) and no
+check that the chosen venv's minor matches the interpreter that will host the
+gateway. The shim then adds
+every `lib/python*/site-packages` under each marker root to `sys.path`
+(`plugins/reticulum/__init__.py:69-77`), so a 3.11 venv read by a 3.14 gateway
+mixes trees; pure-Python imports work, ABI-tagged extensions (`_yaml`,
+`_cffi_backend`) do not, and the registration import degrades to the no-op
+shim (`:123-127`) — the gateway looks like the platform was never enabled.
+Observed live 2026-11-27 (issue #4, formerly platform #11); A21 and A34 fixed path handling since,
+not interpreter choice. One checkout venv serves every home, so one bad pick
+follows all profiles.
+
+Three pieces:
+
+1. `--python VALUE` plus an env override (`HERMES_RETICULUM_PYTHON`). A value
+   containing `/` is a path; otherwise it is a command name resolved with
+   `command -v`. In both cases the resolved result must be a regular executable
+   file (`-f` and `-x`) whose path contains `/`; canonicalize it with the `cd`
+   + `pwd -P` pattern A34 uses (the final symlink component may stay
+   unresolved). Run `--version`, parse its `Python <major>.<minor>` once (one
+   comparison, not two independent tests), and require >= 3.11 — compare the
+   pair numerically, so a 4.0 passes. Precedence:
+   `--python` > `HERMES_RETICULUM_PYTHON` > host attempt > PATH probe; repeated
+   `--python` is last-wins; an empty env value is unset. Validate on the install
+   path immediately before the relative-`--venv` anchor creates its parent, so
+   a bad value writes nothing; a missing option value, an unreadable version, a
+   < 3.11 interpreter, or a non-executable resolution exits 1 naming the option,
+   the value when present, and what it resolved to. `--python` with `--global`
+   is refused (no venv exists to build) and the env override is ignored in
+   global mode; `--check` ignores `--python` as it ignores `--venv`. The chosen
+   absolute path is printed; keep today's version display string (major.minor
+   only, per the 2026-12-18 ruling) and use the parsed pair only for the
+   comparison. `--help`
+   lists the option in both the usage header and the option block.
+2. Default selection: when `hermes` resolves to a file whose `#!` line names a
+   python interpreter, attempt that interpreter; otherwise keep today's PATH
+   probe (D1). Print the chosen absolute path and version either way. (A shell
+   wrapper `hermes` identifies nothing; that is a fallback to the probe, not an
+   error. If the implementation compares that path with a candidate, use
+   `samefile`, not string equality: the canonical path may leave the final
+   symlink unresolved. A failed attempt — unreadable, non-executable, or < 3.11
+   — falls back to the probe; it never exits 1.)
+3. Shim guard: inside `_extend_sys_path`'s insert branch, after the
+   `in sys.path`/isdir guards (`plugins/reticulum/__init__.py:105-110`), when a
+   `lib/pythonX.Y/site-packages` is added and `(X, Y) != sys.version_info[:2]`,
+   log one mismatch WARNING per process naming the marker, both minors, and the
+   remedy (`re-run install.sh --python <gateway interpreter>`), then continue.
+   Apply `python(\d+)\.(\d+)` to the `pythonX.Y` directory name, not the whole
+   candidate path (a root whose own name contains `python3.11` must not win the
+   search); the free-threaded `python3.13t` layout yields 3.13, and an
+   unparsable name is skipped silently. No refusal: Hermes startup must never
+   break.
+
+Not in scope: rebuilding an existing venv automatically, changing A21/A34 path
+handling, or touching the rns/lxmf pins. A free-threaded `python3.13t` venv
+read by a GIL-enabled 3.13 gateway is not detected by the minor guard; that ABI
+distinction is out of scope here.
+
+**Spec basis:** issue #4 (formerly platform #11); A21 (`--hermes-home`, `--check`, shared checkout
+venv), A34 (relative `--venv` anchoring), A19 (pins), A24 (suite honesty and
+red-first). The shim's degrade-to-no-op contract is its own docstring
+(`plugins/reticulum/__init__.py:27-33`).
+
+**Blocked by:** none. A17 is independent.
+
+**Acceptance:**
+
+1. Given `--python <an absolute path>` and a temp cwd, When
+   `install.sh --venv <tmp>/venv --no-service --python <path>` runs, Then the
+   venv's `bin/python -V` reports that interpreter's major.minor, the marker is
+   written exactly as today, and `--help` lists the option in the usage header
+   and the option block. Repeat with `--python <bare name>` (a stub on PATH) and
+   with a path containing spaces: the resolved absolute path is printed and
+   used. Green at head; red at the base script (unknown option).
+2. Given `--python` with no value, a missing path, a bare command not on PATH, a
+   mode-0644 stub, or a stub reporting 3.10, When the installer runs with
+   `--venv <tmp>/nested/deep/venv`, Then each exits 1 with a message that is not
+   "Unknown option: --python", before creating the venv, `<tmp>/nested`, or a
+   marker; the message names the option, the value when present, and what it
+   resolved. Given `--python` with `--global` last (the flag order is the mode
+   under test), Then it exits 1 naming both flags and creates nothing.
+3. Given no `--python`, When the installer selects an interpreter, Then it
+   prints the chosen absolute path and version; a `python3.13` stub reporting
+   3.9 earlier on PATH is skipped; a fake `hermes` first on PATH with a 3.14
+   shebang is attempted; a shell-wrapper `hermes` falls back to the probe.
+4. Given a marker whose root has a fake `lib/pythonX.Y/site-packages` one minor
+   away from the running interpreter, When a subprocess imports the shim, Then
+   exactly one mismatch WARNING (matched by text, not by the total WARNING
+   count) names the marker, both minors, and the remedy; registration still
+   degrades cleanly; a matching-minor root logs none. Run the probe with `-B`
+   and leave no `__pycache__` under the copied plugin.
+5. Existing install tests and the suite are green in both A24 row-2 modes; a
+   run with no `--python` and a matching interpreter leaves the venv tree and
+   marker byte-identical to today; the only stdout difference is the
+   interpreter token (absolute path in place of the bare command name). Compare
+   at one venv path or normalise the path: `pyvenv.cfg` embeds it.
+
+Red-first: `scripts/red-check.sh` reverts only `src/`; both changed files live
+outside it (`install.sh`, `plugins/reticulum/__init__.py`), so it reports NOT
+APPLICABLE. Use a full tree at head with those two files restored from the base
+commit: rows 1-4 red, row 5 green.
+
+**Status:** merged 2026-12-20 (PR #8, squash `dcda6cf`); built on
+`step/A38-venv-interpreter` off `dev@32859c7`; 15 new tests; real-base 596
+passed / 2 skipped / 3 deselected, CI-stub 594 / 4 / 3; senior GO 4/5 round 2.
+D1 ruled: keep the PATH probe
+and report the chosen absolute path/version; attempt host detection only when
+identifiable. D2 ruled: `--python` takes a path when the value contains `/`,
+else a command name; both canonicalized to an absolute path. D3 ruled: the
+mismatch guard is the shim's one WARNING; `--check` gets no line. Ruled
+2026-12-18 (operator): row 5's version display stands — the `✓ Found Python`
+line keeps today's major.minor (only the interpreter token becomes the
+chosen absolute path).
 
 ## Branch and PR workflow
 

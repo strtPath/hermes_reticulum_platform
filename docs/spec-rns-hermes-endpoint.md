@@ -6,6 +6,15 @@ status: DRAFT
 
 # rns_hermes_endpoint
 
+> **Historical — bridge-era architecture record (2026-12-22).** This spec describes the
+> retired standalone bridge (`hermes-reticulum run`): its long-lived process, the
+> Hermes-child subprocess, the `state.db` step watcher and the systemd unit. Card A30
+> retired the bridge — it is not in `dev` or `main`; its last tree is on branch
+> `archive/hermes-reticulum-bridge` at annotated tag `bridge-archive-v0.3.1`. The supported
+> path is the Hermes gateway plugin, and the current contract is
+> `docs/specs/adapter/spec.md` (`docs/specs/adapter/plan.md` carries working decisions).
+> Read the sections below as history, not current behaviour.
+
 ## 1. What this system is
 
 A bridge between a Reticulum mesh network and a Hermes AI agent. A message arrives over

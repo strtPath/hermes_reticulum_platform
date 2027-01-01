@@ -1,16 +1,18 @@
 # Mesh Bridge — Feature Parity Roadmap (vs Telegram gateway)
 
-> **MODEL UPDATE (2026-09-30):** this is a **bridge-era** document. Every "✅ done" below was
-> built into the standalone bridge (`cli run`), and the adapter model (adapter spec, sections
-> 1-19) deleted that runtime. Do not read these checkmarks as adapter reality. The authoritative
-> bridge-vs-adapter delta is **adapter spec section 19** (`docs/specs/adapter/spec.md`, and plan.md section 19),
-> which lists what landed on the adapter side, what was dropped, and the proposed re-homing
-> order (P-1..P-14). This file stays as the bridge history.
+> **MODEL UPDATE (2026-09-30; amended 2026-12-22):** this is a **bridge-era** document, frozen
+> as history. Every "✅ done" below was built into the standalone bridge (`cli run`), and the
+> adapter model deleted that runtime. Do not read these checkmarks as adapter reality. The
+> authoritative bridge-vs-adapter delta is **`docs/specs/adapter/plan.md` §19** (sections 18-21
+> moved there; `docs/specs/adapter/spec.md` is §§1-17): §19.1 lists what landed on the adapter
+> side, §19.2 what was dropped, and **§19.2a supersedes six P-items (P-1, P-5, P-6, P-7, P-8,
+> P-13)** as amended 2026-11-04. This file stays as the bridge history.
 
 _Goal: bring the Reticulum/LXMF mesh bridge (`rns_hermes_endpoint`) to feature
 parity with the Hermes **Telegram** gateway, so the mesh endpoint is a first-class
-way to talk to the agent, not a degraded one. This is a living doc — update the
-Status column as we land items._
+way to talk to the agent, not a degraded one. This file is frozen bridge history (see
+the banner above); do not update the Status column — adapter-era work lives in
+`docs/specs/adapter/plan.md` §19 and `docs/specs/adapter/tasks.md`._
 
 _The doc was synced on 2026-09-19 and has since been updated: CI (4.6) landed on main via PR #11, merged 2026-09-22 (merge commit `bc67f09`). Owner: user (agent-assisted)._
 
@@ -239,7 +241,7 @@ platform (Telegram *and* the mesh) unless it is marked `cli_only=True`. So the
    reusing the same RNS-Resource transfer code, then a shared spike on the
    inbound path for voice-in (5.2) and image-in (5.5). See the transport
    constraints below before committing to the inbound side.
-7. ~~**Then cut the upstream PR from the clean branch (after Tier 4).**~~ Tier 4 is done, so the upstream PR is unblocked. The private fork's own PR (#11, CI) landed first — the upstream PR to the public repo is still to be cut.
+7. ~~**Then cut the upstream PR from the clean branch (after Tier 4).**~~ Tier 4 is done, so the upstream PR is unblocked. The private fork's own PR (#11, CI) landed first — the upstream PR to the public repo is still to be cut. *(Amended 2026-12-22: the bridge port is carded as U1-U4 in `docs/specs/upstream-port/tasks.md`; the cards are open and no implementation PR is open yet — the merged carding PR was #47.)*
 
 ---
 

@@ -1,7 +1,11 @@
 """Card A21 — install.sh profile-awareness (13 acceptance rows, one test per row).
 
+This file starts as Card A21's 13 rows; the final section adds Card A34's
+relative-``--venv`` rows and their help/CHANGELOG/read-only guards, then Card
+A35's tombstoned-home check/install/docs rows.
+
 Per the acceptance preamble: every installer run goes against a temp ``HOME``
-and passes ``--venv <tmp>/venv --no-service``. Exactly two exceptions, each
+and passes ``--venv <tmp>/venv --no-service``. Exactly three exceptions, each
 stated in its own test:
 
 - row 10 passes ``--service`` (plus a stubbed ``systemctl`` on PATH, because
@@ -9,7 +13,12 @@ stated in its own test:
   since A30 retired the bridge's unit the stub is asserted *never* invoked)
   and still passes ``--venv <tmp>/venv``;
 - row 12 runs ``--global`` with NO ``--venv`` flag and a stubbed ``pip`` on
-  PATH (``--venv`` would set INSTALL_MODE=venv and test the wrong mode).
+  PATH (``--venv`` would set INSTALL_MODE=venv and test the wrong mode);
+- A34's global-mode guard (A36) passes both ``--venv rel/venv`` and
+  ``--global``, with ``--global`` last: the flag order is the mode under
+  test (``--venv`` last would be a venv install and the anchor would
+  correctly run), and the ``pip`` stub keeps the install off the operator's
+  site-packages.
 
 Anything about the default checkout venv (``${SCRIPT_DIR}/venv``) is a static
 read of the script text, never an execution: that venv is a live gateway's
@@ -21,6 +30,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -74,11 +85,11 @@ def installer_env(home: Path, path_prefix=(), env_extra=None):
     return env
 
 
-def run_installer(home: Path, *args, path_prefix=(), env_extra=None, timeout=420):
+def run_installer(home: Path, *args, path_prefix=(), env_extra=None, timeout=420, cwd=None):
     env = installer_env(home, path_prefix=path_prefix, env_extra=env_extra)
     return subprocess.run(
         ["bash", str(INSTALL), *[str(a) for a in args]],
-        cwd=str(REPO),
+        cwd=str(cwd if cwd is not None else REPO),
         env=env,
         text=True,
         capture_output=True,
@@ -350,8 +361,9 @@ def test_row02_named_home_config_yaml_enabled_and_timeout(profile_install):
 
 def test_row03_user_config_values_survive_at_value_level(tmp_path_factory):
     """Row 3: an existing approvals.timeout and an unrelated plugin survive
-    (value level); no duplicate top-level key; exit 0. Asserted with the
-    system python3, not the fixture venv's PyYAML (foreign-ABI risk)."""
+    (value level); no duplicate top-level key; exit 0. Asserted with a system
+    python3 that carries PyYAML, falling back to the fixture venv the
+    installer just built on hosts that have neither."""
     home = tmp_path_factory.mktemp("row3-home")
     target = home / ".hermes" / "profiles" / "p9"
     target.mkdir(parents=True)
@@ -364,13 +376,25 @@ def test_row03_user_config_values_survive_at_value_level(tmp_path_factory):
     parse_code = "import json,sys,yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1]))))"
     parsed = None
     for cand in ("/usr/bin/python3", "/usr/local/bin/python3"):
+        if not Path(cand).exists():
+            continue
         r = subprocess.run(
             [cand, "-c", parse_code, str(cfg_path)], text=True, capture_output=True
         )
         if r.returncode == 0:
             parsed = json.loads(r.stdout)
             break
-    assert parsed is not None, "no system python3 with PyYAML to assert against"
+    if parsed is None:
+        # A minimal host (bare Arch) can have system python3 without PyYAML
+        # and no /usr/local/bin/python3 at all. Fall back to the fixture
+        # venv the installer just built; the value-level assertions stand.
+        r = subprocess.run(
+            [home / "venv" / "bin" / "python", "-c", parse_code, str(cfg_path)],
+            text=True,
+            capture_output=True,
+        )
+        assert r.returncode == 0, f"no interpreter with PyYAML to assert against: {r.stderr}"
+        parsed = json.loads(r.stdout)
     assert parsed["approvals"]["timeout"] == 300
     assert set(parsed["plugins"]["enabled"]) == {
         "unrelated-plugin",
@@ -742,3 +766,1344 @@ def test_row13_help_and_usage_list_new_flags():
     assert "--hermes-home" in out and "--check" in out
     head = "\n".join(INSTALL.read_text(encoding="utf-8").splitlines()[:25])
     assert "--hermes-home" in head and "--check" in head
+
+
+# ─── Card A34: a relative --venv is anchored; relative marker roots are drift ───
+
+
+def _real(path: Path) -> Path:
+    return Path(os.path.realpath(path))
+
+
+def _no_rns_interpreter() -> list[str]:
+    """Argv prefix for an interpreter that does not already carry RNS.
+
+    A34 row (b): the repo venv has rns 1.6.1 and an editable install, so
+    ``sys.executable`` is green at the base and proves nothing. If the system
+    python carries RNS too, ``-S`` keeps site-packages out of the start path
+    so only the shim's marker roots can make it importable.
+    """
+    for cand in ("/usr/bin/python3", "/usr/local/bin/python3"):
+        if not Path(cand).exists():
+            continue
+        bare = subprocess.run([cand, "-c", "import RNS"], capture_output=True)
+        if bare.returncode != 0:
+            return [cand]
+        no_site = subprocess.run([cand, "-S", "-c", "import RNS"], capture_output=True)
+        if no_site.returncode != 0:
+            return [cand, "-S"]
+    pytest.skip("no system python3 without RNS")
+    raise AssertionError("unreachable")
+
+
+def _repo_venv_stat():
+    try:
+        st = (REPO / "venv").lstat()
+        return (st.st_mtime_ns, st.st_size)
+    except FileNotFoundError:
+        return None
+
+
+@pytest.fixture(scope="module")
+def relative_install(tmp_path_factory):
+    """Rows (a)-(c): one install from a temp cwd with ``--venv venv``."""
+    base = tmp_path_factory.mktemp("a34-relative")
+    home = base / "home"
+    home.mkdir()
+    box = base / "box"
+    box.mkdir()
+    creator = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else sys.executable
+    create = subprocess.run(
+        [creator, "-m", "venv", str(box / "venv")],
+        text=True,
+        capture_output=True,
+    )
+    assert create.returncode == 0, create.stdout + create.stderr
+    before = _repo_venv_stat()
+    proc = run_installer(
+        home, "--no-service", "--hermes-home", home, "--venv", "venv", cwd=box
+    )
+    return {
+        "base": base,
+        "home": home,
+        "box": box,
+        "proc": proc,
+        "venv_before": before,
+        "venv_after": _repo_venv_stat(),
+    }
+
+
+_IMPORT_PROBE = """
+import importlib.util
+import os
+import sys
+
+shim, venv = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location("reticulum_plugin", shim)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+import hermes_reticulum  # noqa: E402
+import RNS  # noqa: E402
+
+rns_file = os.path.realpath(RNS.__file__)
+venv_real = os.path.realpath(venv)
+assert rns_file.startswith(venv_real + os.sep), (rns_file, venv_real)
+print(os.path.realpath(hermes_reticulum.__file__))
+"""
+
+
+def test_a34_row_a_relative_venv_marker_is_absolute(relative_install):
+    """Row (a): marker line 1 is the resolved temp venv, line 2 the checkout
+    src; the checkout's own venv is never created or touched."""
+    d = relative_install
+    assert d["proc"].returncode == 0, out_of(d["proc"])
+    marker = d["home"] / "plugins" / "reticulum" / "venv_path.txt"
+    lines = marker.read_text(encoding="utf-8").splitlines()
+    assert lines == [str(_real(d["box"] / "venv")), str(SRC_DIR)], lines
+    assert Path(lines[0]).is_dir()
+    if d["venv_before"] is None:
+        assert d["venv_after"] is None, "the run created the checkout's venv"
+    else:
+        assert d["venv_after"] == d["venv_before"], "the run touched the checkout's venv"
+
+
+def test_a34_row_b_shim_imports_adapter_and_rns_from_any_cwd(relative_install, tmp_path):
+    """Row (b): from cwd ``/``, under an interpreter without RNS, the copied
+    shim imports ``hermes_reticulum`` and RNS resolves inside the temp venv."""
+    d = relative_install
+    assert d["proc"].returncode == 0, out_of(d["proc"])
+    script = tmp_path / "a34-import-probe.py"
+    script.write_text(_IMPORT_PROBE, encoding="utf-8")
+    shim = d["home"] / "plugins" / "reticulum" / "__init__.py"
+    proc = subprocess.run(
+        [*_no_rns_interpreter(), str(script), str(shim), str(d["box"] / "venv")],
+        cwd="/",
+        env=installer_env(d["home"]),
+        text=True,
+        capture_output=True,
+        timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout.strip().startswith(str(REPO)), proc.stdout
+
+
+def test_a34_row_c_check_is_cwd_independent(relative_install):
+    """Row (c): --check prints the same home line and exits 0 from the
+    checkout root and from /tmp."""
+    d = relative_install
+    assert d["proc"].returncode == 0, out_of(d["proc"])
+    runs = [
+        run_installer(d["home"], "--check", d["home"], cwd=REPO),
+        run_installer(d["home"], "--check", d["home"], cwd="/tmp"),
+    ]
+    for proc in runs:
+        assert proc.returncode == 0, out_of(proc)
+    prefix = f"  {d['home']}: "
+    lines = [[ln for ln in p.stdout.splitlines() if ln.startswith(prefix)] for p in runs]
+    assert lines[0], runs[0].stdout
+    assert lines[0] == lines[1], (lines[0], lines[1])
+
+
+def test_a34_row_d_relative_marker_root_is_drift(tmp_path_factory):
+    """Row (d): a marker line `venv` is drift even from a cwd that has one;
+    the absolute twin is green."""
+    base = tmp_path_factory.mktemp("a34-drift")
+    root = base / ".hermes"
+    plugin = root / "plugins" / "reticulum"
+    plugin.mkdir(parents=True)
+    (root / "config.yaml").write_text(
+        "plugins:\n  enabled: [reticulum]\n", encoding="utf-8"
+    )
+    marker = plugin / "venv_path.txt"
+    marker.write_text("venv\n", encoding="utf-8")
+    # The checker's cwd holds a real `venv`: at the base the relative line
+    # reads green here, which is the defect the row pins.
+    box = base / "box"
+    (box / "venv").mkdir(parents=True)
+    rel = run_installer(base, "--check", root, cwd=box)
+    assert rel.returncode != 0, out_of(rel)
+    assert f"relative marker root in {marker}: venv" in out_of(rel)
+    marker.write_text(f"{SRC_DIR}\n", encoding="utf-8")
+    absolute = run_installer(base, "--check", root, cwd=box)
+    assert absolute.returncode == 0, out_of(absolute)
+
+
+def test_a34_row_e_missing_parent_directories_are_created(tmp_path_factory):
+    """Row (e): `fresh-venv` and `nested/fresh/venv` with absent parents are
+    created and the marker's first line is absolute and exists; a `../`
+    parent resolves the same way."""
+    base = tmp_path_factory.mktemp("a34-create")
+    box = base / "box"
+    box.mkdir()
+    for i, target in enumerate(("fresh-venv", "nested/fresh/venv", "../sibling/venv")):
+        home = base / f"home{i}"
+        home.mkdir()
+        assert not (box / target).exists(), target
+        proc = run_installer(
+            home, "--no-service", "--hermes-home", home, "--venv", target, cwd=box
+        )
+        assert proc.returncode == 0, out_of(proc)
+        marker = home / "plugins" / "reticulum" / "venv_path.txt"
+        first = marker.read_text(encoding="utf-8").splitlines()[0]
+        assert Path(first).is_absolute(), first
+        assert Path(first) == _real(box / target), first
+        assert Path(first).is_dir()
+
+
+def test_a34_row_f_help_and_changelog():
+    """Row (f): --help drops the ./venv default and states the resolution;
+    CHANGELOG carries the Unreleased entry."""
+    proc = run_installer(Path("/tmp"), "--help")
+    assert proc.returncode == 0, out_of(proc)
+    out = out_of(proc)
+    assert "./venv" not in out
+    assert "$SCRIPT_DIR/venv" in out
+    assert "relative" in out.lower() and "current directory" in out.lower()
+    released = (
+        (REPO / "CHANGELOG.md")
+        .read_text(encoding="utf-8")
+        .split("## [0.5.0]", 1)[1]
+        .split("## [", 1)[0]
+    )
+    assert "_Nothing yet._" not in released
+    assert "relative `--venv`" in released
+
+
+def test_a34_check_does_not_create_a_relative_venv_parent(tmp_path_factory):
+    """The anchor is on the install path: a --check run with a relative
+    --venv writes nothing (A21/D-4 read-only contract)."""
+    base = tmp_path_factory.mktemp("a34-check-ro")
+    root = base / ".hermes"
+    plugin = root / "plugins" / "reticulum"
+    plugin.mkdir(parents=True)
+    (root / "config.yaml").write_text(
+        "plugins:\n  enabled: [reticulum]\n", encoding="utf-8"
+    )
+    (plugin / "venv_path.txt").write_text(f"{SRC_DIR}\n", encoding="utf-8")
+    box = base / "box"
+    box.mkdir()
+    proc = run_installer(base, "--check", root, "--venv", "nested/nope", cwd=box)
+    assert proc.returncode == 0, out_of(proc)
+    assert not (box / "nested").exists(), "a check created a venv parent"
+
+
+def test_a34_guard_refused_install_leaves_no_relative_venv_parent(tmp_path_factory):
+    """A36 row 1: an absent named home is refused before the relative
+    ``--venv`` parent is created — the anchor sits after the refusals."""
+    base = tmp_path_factory.mktemp("a34-refused")
+    box = base / "box"
+    box.mkdir()
+    home = base / "home"
+    home.mkdir()
+    absent = base / "absent"
+    proc = run_installer(
+        home, "--no-service", "--hermes-home", absent, "--venv", "rel/sub/venv", cwd=box
+    )
+    out = out_of(proc)
+    assert proc.returncode != 0, out
+    assert f'✗ Refusing: Hermes home "{absent}" does not exist' in out, out
+    assert not (box / "rel").exists(), "the anchor created a parent before the refusal"
+
+
+def test_a34_guard_global_mode_leaves_no_relative_venv_parent(tmp_path_factory):
+    """A36 row 2: ``--venv rel/venv --global`` (``--global`` last, so
+    INSTALL_MODE=global) creates no parent for a path the marker never
+    carries; the marker's only line is the checkout ``src``."""
+    home = tmp_path_factory.mktemp("a34-global-home")
+    stubs = home / "stubs"
+    log = home / "pip.log"
+    _make_stub(stubs, "pip", log)
+    base = tmp_path_factory.mktemp("a34-global")
+    box = base / "box"
+    box.mkdir()
+    proc = run_installer(
+        home,
+        "--no-service",
+        "--venv",
+        "rel/venv",
+        "--global",
+        path_prefix=(stubs,),
+        cwd=box,
+    )
+    assert proc.returncode == 0, out_of(proc)
+    assert not (box / "rel").exists(), "global mode created a --venv parent"
+    marker = home / ".hermes" / "plugins" / "reticulum" / "venv_path.txt"
+    lines = marker.read_text(encoding="utf-8").splitlines()
+    assert lines == [str(SRC_DIR)], lines
+    calls = _stub_log(log)
+    assert any("--break-system-packages" in c for c in calls), calls
+
+
+# ─── Card A35: tombstoned profile homes are dead ───────────────────────────
+
+
+def _a35_configure(home: Path, name: str, storage: Path | None = None) -> Path:
+    """A live, fully configured home: plugin dir, marker, listing, display."""
+    (home / "plugins" / "reticulum").mkdir(parents=True, exist_ok=True)
+    (home / "config.yaml").write_text(
+        "plugins:\n  enabled:\n    - reticulum\n", encoding="utf-8"
+    )
+    (home / ".env").write_text(
+        f"RETICULUM_STORAGE_PATH={storage or (home / 'own-storage')}\n"
+        f"RETICULUM_DISPLAY_NAME={name} Agent\n",
+        encoding="utf-8",
+    )
+    (home / "plugins" / "reticulum" / "venv_path.txt").write_text(
+        f"{SRC_DIR}\n", encoding="utf-8"
+    )
+    return home
+
+
+def _a35_tombstone(root: Path, name: str) -> Path:
+    """Hermes' tombstone is a FILE at profiles/.deleted/<name>."""
+    tomb = root / "profiles" / ".deleted"
+    tomb.mkdir(parents=True, exist_ok=True)
+    record = tomb / name
+    record.write_text("incomplete\n", encoding="utf-8")
+    return record
+
+
+def _a35_fixture(home: Path):
+    """p2 live/set up; p3 tombstoned and fully configured; p4 tombstoned and
+    never configured (no config.yaml, no plugins/reticulum/)."""
+    root = home / ".hermes"
+    root.mkdir(parents=True)
+    _a35_configure(root, "Root")
+    p2 = _a35_configure(root / "profiles" / "p2", "p2")
+    p3 = _a35_configure(root / "profiles" / "p3", "p3")
+    p4 = root / "profiles" / "p4"
+    p4.mkdir(parents=True)
+    _a35_tombstone(root, "p3")
+    _a35_tombstone(root, "p4")
+    return root, p2, p3, p4
+
+
+def _a35_bytes(root: Path) -> dict:
+    snap = {}
+    for path in sorted(root.rglob("*")):
+        rel = str(path.relative_to(root))
+        snap[rel] = b"<dir>" if path.is_dir() else path.read_bytes()
+    return snap
+
+
+def _a35_lines(out: str, home: Path) -> list[str]:
+    return [ln for ln in out.splitlines() if ln.startswith(f"  {home}: ")]
+
+
+def test_a35_row2_check_names_both_tombstones_and_exits_nonzero(tmp_path):
+    """Acceptance 2: p3's enabled tombstone is ✗ and fails the run; p4's
+    unconfigured tombstone is the ○ liveness line, not `adapter not
+    installed`; a tombstone-free tree exits 0 with the same p2 line."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root, p2, p3, p4 = _a35_fixture(home)
+    before = _a35_bytes(root)
+
+    proc = run_installer(home, "--check", root)
+    out = out_of(proc)
+    assert proc.returncode != 0, out
+    assert f"✗ deleted profile (tombstoned): {p3}" in out, out
+    assert f"○ deleted profile (tombstoned): {p4}" in out, out
+    assert "hermes profile delete p3" in out and "hermes profile rename p3 <new-name>" in out
+    assert "hermes profile delete p4" in out and "hermes profile rename p4 <new-name>" in out
+    # No storage path and no listing for either tombstoned home.
+    assert not _a35_lines(out, p3), out
+    assert not _a35_lines(out, p4), out
+    # The live home is unchanged.
+    p2_lines = _a35_lines(out, p2)
+    assert p2_lines and "[enabled]" in p2_lines[0], out
+    # The profiles/.deleted container itself is not an installed-home row.
+    assert f"{root}/profiles/.deleted:" not in out, out
+    assert _a35_bytes(root) == before, "--check wrote into the scanned tree"
+
+    # Same tree, tombstones removed: exit 0 and the identical p2 line.
+    (root / "profiles" / ".deleted" / "p3").unlink()
+    (root / "profiles" / ".deleted" / "p4").unlink()
+    clean = run_installer(home, "--check", root)
+    clean_out = out_of(clean)
+    assert clean.returncode == 0, clean_out
+    assert "deleted profile" not in clean_out, clean_out
+    assert _a35_lines(clean_out, p2) == p2_lines, clean_out
+
+
+def test_a35_row3_informational_tombstone_exits_zero(tmp_path):
+    """Acceptance 3: a root whose only tombstone is disabled/absent exits 0
+    and shows ○, with no ✗ anywhere in the run."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / ".hermes"
+    root.mkdir(parents=True)
+    _a35_configure(root, "Root")
+    p2 = _a35_configure(root / "profiles" / "p2", "p2")
+    p4 = root / "profiles" / "p4"
+    p4.mkdir(parents=True)
+    _a35_tombstone(root, "p4")
+
+    proc = run_installer(home, "--check", root)
+    out = out_of(proc)
+    assert proc.returncode == 0, out
+    assert f"○ deleted profile (tombstoned): {p4}" in out, out
+    assert "✗ deleted profile (tombstoned)" not in out, out
+    assert "✗" not in out, out
+    assert _a35_lines(out, p2), out
+
+    # Presence is the signal: a directory at .deleted/<name> counts too.
+    p5 = root / "profiles" / "p5"
+    p5.mkdir()
+    (root / "profiles" / ".deleted" / "p5").mkdir()
+    dir_run = run_installer(home, "--check", root)
+    dir_out = out_of(dir_run)
+    assert dir_run.returncode == 0, dir_out
+    assert f"○ deleted profile (tombstoned): {p5}" in dir_out, dir_out
+    assert not _a35_lines(dir_out, p5), dir_out
+
+
+def test_a35_row4_check_home_as_root_takes_the_liveness_branch(tmp_path):
+    """Acceptance 4: `--check <root>/profiles/p3` prints the same error and
+    exits nonzero, with no storage path and no `adapter not installed`. A
+    relative marker root stays unread: liveness returns before the loop."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root, _p2, p3, _p4 = _a35_fixture(home)
+    (p3 / "plugins" / "reticulum" / "venv_path.txt").write_text(
+        "venv\n", encoding="utf-8"
+    )
+
+    proc = run_installer(home, "--check", p3)
+    out = out_of(proc)
+    assert proc.returncode != 0, out
+    assert f"✗ deleted profile (tombstoned): {p3}" in out, out
+    assert "hermes profile delete p3" in out, out
+    assert "hermes profile rename p3 <new-name>" in out, out
+    assert not _a35_lines(out, p3), out
+    assert "adapter not installed" not in out, out
+    assert "relative marker root" not in out, out
+
+    # An identity-less delete-incomplete shell (directory + tombstone, no
+    # config/.env/state) is still a root for the liveness branch; `--check`
+    # must not call it "not a Hermes root".
+    shell = root / "profiles" / "p5"
+    shell.mkdir()
+    _a35_tombstone(root, "p5")
+    shell_run = run_installer(home, "--check", shell)
+    shell_out = out_of(shell_run)
+    assert shell_run.returncode == 0, shell_out
+    assert f"○ deleted profile (tombstoned): {shell}" in shell_out, shell_out
+    assert "not a Hermes root" not in shell_out, shell_out
+
+
+def test_a35_row5_explicit_install_refuses_both_write_paths(tmp_path):
+    """Acceptance 5: --hermes-home and --enable-mesh both exit 1 before any
+    write; the home tree is byte-identical and the message names the two
+    recovery commands."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root, _p2, p3, _p4 = _a35_fixture(home)
+    before = _a35_bytes(home)
+
+    cases = (
+        ("plain", ("--hermes-home", p3, "--venv", home / "venv")),
+        (
+            "enable-mesh",
+            (
+                "--hermes-home",
+                p3,
+                "--enable-mesh",
+                "--announce-name",
+                "P3 Node",
+                "--venv",
+                home / "venv2",
+            ),
+        ),
+    )
+    for label, args in cases:
+        proc = run_installer(home, "--no-service", *args)
+        out = out_of(proc)
+        assert proc.returncode == 1, (label, out)
+        assert "deleted profile (tombstoned)" in out, (label, out)
+        assert "hermes profile delete p3" in out, (label, out)
+        assert "hermes profile rename p3 <new-name>" in out, (label, out)
+    assert not (home / "venv").exists() and not (home / "venv2").exists(), (
+        "a refusal created the venv before it stopped"
+    )
+    assert _a35_bytes(home) == before, "a refusal wrote into the temp home"
+
+
+def test_a35_row6_removed_tombstone_reads_live_and_create_still_refuses(tmp_path):
+    """Acceptance 6 (no-regression guard, green at both ends): after the
+    tombstone file is removed by hand the same --check run classifies p3 as
+    live; the Hermes CLI still refuses `profile create p3` while the
+    directory exists (skipped when the CLI is not on PATH)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root, _p2, p3, _p4 = _a35_fixture(home)
+
+    # A read before the change warms nothing: each run is a fresh process.
+    run_installer(home, "--check", root)
+    (root / "profiles" / ".deleted" / "p3").unlink()
+
+    proc = run_installer(home, "--check", root)
+    out = out_of(proc)
+    assert proc.returncode == 0, out
+    assert f"deleted profile (tombstoned): {p3}" not in out, out
+    p3_lines = _a35_lines(out, p3)
+    assert p3_lines and "[enabled]" in p3_lines[0], out
+
+    hermes = shutil.which("hermes")
+    if hermes:
+        env = installer_env(home, env_extra={"HERMES_HOME": str(root)})
+        created = subprocess.run(
+            [hermes, "profile", "create", "p3"],
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=300,
+        )
+        created_out = out_of(created)
+        assert created.returncode != 0, created_out
+        assert "already exists" in created_out, created_out
+
+
+def test_a35_row7_docs_name_create_and_the_finish_delete_recovery():
+    """Acceptance 7: both operator docs name `hermes profile create` before
+    the per-profile install, README lists liveness first among four facts,
+    names the `deleted profile (not offered)` outcome and carries the
+    finish-delete/rename sentence."""
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    quick = (REPO / "QUICKSTART.md").read_text(encoding="utf-8")
+
+    profile_section = readme.split("### Installing into a profile", 1)[1].split(
+        "### More than one profile on one machine", 1
+    )[0]
+    multi_section = readme.split("### More than one profile on one machine", 1)[1].split(
+        "\n## ", 1
+    )[0]
+    quick_section = quick.split("### Installing into a profile", 1)[1].split(
+        "### More than one profile", 1
+    )[0]
+    for section in (profile_section, multi_section, quick_section):
+        assert "hermes profile create p2" in section, section[:400]
+        assert section.index("hermes profile create p2") < section.index(
+            "install.sh --hermes-home"
+        ), "create must precede the per-profile install"
+
+    assert "four separate facts" in readme
+    assert readme.index("four separate facts") < readme.index(
+        "the plugin directory (`plugins/reticulum/`"
+    )
+    assert "deleted profile (not offered)" in readme
+    assert "hermes profile delete <name>" in readme
+    assert "hermes profile rename <name> <new-name>" in readme
+
+
+def test_a35_row8_changelog_released_entry():
+    """Acceptance 8: the changelog entry records the exit-code and
+    install-refusal change; the A34/A35 entries shipped in 0.5.0."""
+    released = (
+        (REPO / "CHANGELOG.md")
+        .read_text(encoding="utf-8")
+        .split("## [0.5.0]", 1)[1]
+        .split("## [", 1)[0]
+    )
+    assert "deleted profile (tombstoned)" in released, released
+    assert "deleted profile (not offered)" in released, released
+    assert "finish-delete/rename" in released, released
+
+
+# ─── Card A38: venv interpreter selection and shim mismatch guard ───
+
+
+def _a38_canonical(path: Path) -> Path:
+    return Path(os.path.realpath(os.path.dirname(str(path)))) / Path(path).name
+
+
+def _a38_write_script(path: Path, text: str, mode: int = 0o755) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(mode)
+    return path
+
+
+def _a38_interpreter(
+    path: Path,
+    *,
+    version: str | None = None,
+    without_pip_venv: bool = False,
+    real: str | None = None,
+) -> Path:
+    """A tiny shell interpreter that delegates to a real Python.
+
+    ``--version`` can report a chosen version; ``-m venv`` can ask the real
+    Python for a no-pip venv so a pip stub on PATH keeps the row fast.
+    """
+    real_path = real or sys.executable
+    lines = ["#!/bin/sh"]
+    if version is not None:
+        lines += [
+            'if [ "$1" = "--version" ] || [ "$1" = "-V" ]; then',
+            f"    echo 'Python {version}'",
+            "    exit 0",
+            "fi",
+        ]
+    if without_pip_venv:
+        lines += [
+            'if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then',
+            "    shift 2",
+            f"    exec '{real_path}' -m venv --without-pip \"$@\"",
+            "fi",
+        ]
+    lines.append(f"exec '{real_path}' \"$@\"")
+    return _a38_write_script(path, "\n".join(lines) + "\n")
+
+
+def test_a38_row1_python_absolute_bare_name_and_space_path(tmp_path):
+    """Row 1: --python absolute path, bare PATH name and spaced path select
+    that interpreter, print its resolved absolute path and version, and the
+    marker is written as today."""
+    real = sys.executable
+    version_proc = subprocess.run([real, "--version"], text=True, capture_output=True)
+    assert version_proc.returncode == 0
+    match = re.search(r"Python (\d+)\.(\d+)", version_proc.stdout + version_proc.stderr)
+    assert match
+    major_minor = f"{match.group(1)}.{match.group(2)}"
+
+    cases = []
+
+    base_abs = tmp_path / "abs"
+    home_abs = base_abs / "home"
+    home_abs.mkdir(parents=True)
+    box_abs = base_abs / "box"
+    box_abs.mkdir()
+    interp_abs = _a38_interpreter(
+        base_abs / "custom" / "python-a38", without_pip_venv=True
+    )
+    cases.append(
+        ("absolute", home_abs, box_abs, str(interp_abs), interp_abs, ())
+    )
+
+    base_bare = tmp_path / "bare"
+    home_bare = base_bare / "home"
+    home_bare.mkdir(parents=True)
+    box_bare = base_bare / "box"
+    box_bare.mkdir()
+    bins = base_bare / "bin"
+    interp_bare = _a38_interpreter(bins / "a38-bare-py", without_pip_venv=True)
+    cases.append(("bare name", home_bare, box_bare, "a38-bare-py", interp_bare, (bins,)))
+
+    base_space = tmp_path / "space"
+    home_space = base_space / "home"
+    home_space.mkdir(parents=True)
+    box_space = base_space / "box"
+    box_space.mkdir()
+    interp_space = _a38_interpreter(
+        base_space / "dir with spaces" / "my python", without_pip_venv=True
+    )
+    cases.append(
+        ("spaces", home_space, box_space, str(interp_space), interp_space, ())
+    )
+
+    for label, home, box, value, interp, extra_prefix in cases:
+        stubs = home.parent / f"{label.replace(' ', '-')}-stubs"
+        log = home.parent / f"{label.replace(' ', '-')}-pip.log"
+        _make_stub(stubs, "pip", log)
+        proc = run_installer(
+            home,
+            "--venv",
+            home / "venv",
+            "--no-service",
+            "--python",
+            value,
+            path_prefix=(*extra_prefix, stubs),
+            cwd=box,
+        )
+        assert proc.returncode == 0, (label, out_of(proc))
+        out = out_of(proc)
+        expected = _a38_canonical(interp)
+        assert str(expected) in out, (label, out)
+        assert re.search(
+            rf"✓ Found Python \d+\.\d+(?:\.\d+)? \({re.escape(str(expected))}\)",
+            out,
+        ), (label, out)
+        assert major_minor in out, (label, out)
+        venv = home / "venv"
+        py_v = subprocess.run(
+            [str(venv / "bin" / "python"), "-V"], text=True, capture_output=True
+        )
+        assert py_v.returncode == 0, (label, py_v.stderr)
+        assert major_minor in (py_v.stdout + py_v.stderr), (label, py_v.stdout, py_v.stderr)
+        marker = home / ".hermes" / "plugins" / "reticulum" / "venv_path.txt"
+        assert marker.read_text(encoding="utf-8").splitlines() == [
+            str(venv),
+            str(SRC_DIR),
+        ], label
+
+
+def test_a38_row1_env_override_selects_interpreter(tmp_path):
+    """HERMES_RETICULUM_PYTHON selects the interpreter when --python is absent."""
+    home = tmp_path / "home"
+    home.mkdir()
+    box = tmp_path / "box"
+    box.mkdir()
+    interp = _a38_interpreter(tmp_path / "envpy" / "python-a38", without_pip_venv=True)
+    stubs = tmp_path / "stubs"
+    log = tmp_path / "pip.log"
+    _make_stub(stubs, "pip", log)
+    proc = run_installer(
+        home,
+        "--venv",
+        home / "venv",
+        "--no-service",
+        path_prefix=(stubs,),
+        cwd=box,
+        env_extra={"HERMES_RETICULUM_PYTHON": str(interp)},
+    )
+    assert proc.returncode == 0, out_of(proc)
+    out = out_of(proc)
+    expected = _a38_canonical(interp)
+    assert str(expected) in out, out
+    marker = home / ".hermes" / "plugins" / "reticulum" / "venv_path.txt"
+    assert marker.read_text(encoding="utf-8").splitlines() == [
+        str(home / "venv"),
+        str(SRC_DIR),
+    ]
+
+
+def test_a38_row1_help_lists_python_in_header_and_option_block():
+    """Row 1: --help lists --python in the usage header and the option block."""
+    proc = run_installer(Path("/tmp"), "--help")
+    assert proc.returncode == 0, out_of(proc)
+    out = out_of(proc)
+    lines = out.splitlines()
+    usage = [ln for ln in lines if ln.startswith("Usage:")]
+    assert usage and "--python VALUE" in usage[0], out
+    assert any(ln.startswith("  --python VALUE") for ln in lines), out
+    assert "HERMES_RETICULUM_PYTHON" in out
+    head = "\n".join(INSTALL.read_text(encoding="utf-8").splitlines()[:25])
+    assert "--python" in head
+
+
+def test_a38_row2_bad_python_values_fail_before_any_write(tmp_path):
+    """Row 2: missing value, missing path, bare name not on PATH, mode-0644
+    stub and a 3.10 stub all exit 1 with a named diagnosis before writing
+    the venv, its nested parents, or a marker."""
+    home0 = tmp_path / "missing-value-home"
+    home0.mkdir()
+    proc = run_installer(
+        home0,
+        "--no-service",
+        "--venv",
+        home0 / "nested" / "deep" / "venv",
+        "--python",
+    )
+    assert proc.returncode == 1, out_of(proc)
+    out = out_of(proc)
+    assert "Unknown option: --python" not in out
+    assert "--python" in out
+    assert not (home0 / "nested").exists()
+    assert not (home0 / ".hermes" / "plugins" / "reticulum" / "venv_path.txt").exists()
+    assert not (home0 / ".hermes").exists()
+
+    missing = tmp_path / "a38-no-such-py"
+    bare_missing = "a38-not-a-command-on-path"
+    nonexec = _a38_interpreter(tmp_path / "nonexec" / "python-a38", version="3.14.0")
+    nonexec.chmod(0o644)
+    old = _a38_interpreter(tmp_path / "old" / "python-a38", version="3.10.4")
+
+    cases = [
+        ("missing path", str(missing)),
+        ("bare name not on PATH", bare_missing),
+        ("mode 0644", str(nonexec)),
+        ("3.10 stub", str(old)),
+    ]
+    for label, value in cases:
+        home = tmp_path / f"home-{label.replace(' ', '-').replace('.', '')}"
+        home.mkdir()
+        proc = run_installer(
+            home,
+            "--no-service",
+            "--venv",
+            home / "nested" / "deep" / "venv",
+            "--python",
+            value,
+        )
+        assert proc.returncode == 1, (label, proc.returncode, out_of(proc))
+        out = out_of(proc)
+        assert "Unknown option: --python" not in out, (label, out)
+        assert "--python" in out, (label, out)
+        assert value in out, (label, out)
+        assert "resolved to" in out, (label, out)
+        if label == "bare name not on PATH":
+            assert "not found" in out, (label, out)
+        if label == "mode 0644":
+            assert "not a regular executable file" in out, (label, out)
+        if label == "3.10 stub":
+            assert "3.10" in out and "3.11" in out, (label, out)
+        assert not (home / "nested").exists(), label
+        assert not (home / ".hermes").exists(), label
+
+
+def test_a38_row2_python_with_global_refused_and_creates_nothing(tmp_path):
+    """Row 2: --python with --global last is refused naming both flags."""
+    home = tmp_path / "home"
+    home.mkdir()
+    box = tmp_path / "box"
+    box.mkdir()
+    proc = run_installer(
+        home,
+        "--no-service",
+        "--venv",
+        "rel/venv",
+        "--python",
+        sys.executable,
+        "--global",
+        cwd=box,
+    )
+    assert proc.returncode == 1, out_of(proc)
+    out = out_of(proc)
+    assert "--python" in out and "--global" in out, out
+    assert not (box / "rel").exists()
+    assert not (home / ".hermes").exists()
+    assert not (home / ".reticulum").exists()
+
+
+def test_a38_row2_empty_python_value_is_rejected(tmp_path):
+    """Row 2: an explicit empty --python "" is refused with exit 1 before any
+    write, in venv and --global modes alike, and a later empty value is not
+    mistaken for an absent flag (never falling through to default selection,
+    never a global install, and never erasing an earlier valid --python)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    box = tmp_path / "box"
+    box.mkdir()
+    cases = [
+        (
+            "venv mode",
+            ["--no-service", "--venv", home / "nested" / "venv", "--python", ""],
+        ),
+        (
+            "global mode",
+            ["--no-service", "--venv", "rel/venv", "--global", "--python", ""],
+        ),
+        (
+            "last wins empty",
+            [
+                "--no-service",
+                "--venv",
+                home / "venv2",
+                "--python",
+                sys.executable,
+                "--python",
+                "",
+            ],
+        ),
+    ]
+    for label, args in cases:
+        proc = run_installer(home, *args, cwd=box)
+        out = out_of(proc)
+        assert proc.returncode == 1, (label, proc.returncode, out)
+        assert "--python" in out and "empty" in out, (label, out)
+        assert "Unknown option: --python" not in out, (label, out)
+        assert not (home / "nested").exists(), label
+        assert not (home / "venv2").exists(), label
+        assert not (box / "rel").exists(), label
+        assert not (home / ".hermes").exists(), label
+
+
+def test_a38_row2_unreadable_version_is_rejected(tmp_path):
+    """Row 2: an executable --python whose --version is garbage or exits
+    nonzero exits 1 naming the option, the value and what it resolved to,
+    before writing anything."""
+    garbage = _a38_write_script(
+        tmp_path / "garbage" / "python-a38",
+        "#!/bin/sh\necho 'not a python version'\nexit 0\n",
+    )
+    failing = _a38_write_script(
+        tmp_path / "failing" / "python-a38",
+        "#!/bin/sh\nexit 1\n",
+    )
+    for label, interp in (("garbage", garbage), ("nonzero", failing)):
+        home = tmp_path / f"home-{label}"
+        home.mkdir()
+        proc = run_installer(
+            home,
+            "--no-service",
+            "--venv",
+            home / "nested" / "venv",
+            "--python",
+            str(interp),
+        )
+        out = out_of(proc)
+        assert proc.returncode == 1, (label, out)
+        assert "--python" in out and str(interp) in out, (label, out)
+        assert "resolved to" in out and "did not report Python" in out, (label, out)
+        assert not (home / "nested").exists(), label
+        assert not (home / ".hermes").exists(), label
+
+
+def test_a38_check_ignores_python_option_and_env(tmp_path):
+    """Piece 1: --check ignores --python and HERMES_RETICULUM_PYTHON as it
+    ignores --venv — same report and exit code, no interpreter error, and no
+    write even with a bogus value."""
+    home = tmp_path / "home"
+    home.mkdir()
+    root = home / ".hermes"
+    root.mkdir()
+    (root / "config.yaml").write_text("platforms: {}\n", encoding="utf-8")
+    plain = run_installer(home, "--check", root)
+    with_flag = run_installer(home, "--check", root, "--python", "/no/such/a38-python")
+    with_env = run_installer(
+        home,
+        "--check",
+        root,
+        env_extra={"HERMES_RETICULUM_PYTHON": "/no/such/a38-python"},
+    )
+    for label, proc in (("flag", with_flag), ("env", with_env)):
+        assert proc.returncode == plain.returncode, (label, out_of(proc))
+        assert out_of(proc) == out_of(plain), (label, out_of(proc))
+
+
+def test_a38_env_validation_precedence_and_last_wins(tmp_path):
+    """Env validation, --python > env precedence, repeated --python last-wins."""
+    # Invalid env override is validated and fails before any write.
+    home_env = tmp_path / "env-home"
+    home_env.mkdir()
+    bad_env = tmp_path / "env-missing-py"
+    proc = run_installer(
+        home_env,
+        "--no-service",
+        "--venv",
+        home_env / "nested" / "deep" / "venv",
+        env_extra={"HERMES_RETICULUM_PYTHON": str(bad_env)},
+    )
+    assert proc.returncode == 1, out_of(proc)
+    out = out_of(proc)
+    assert "HERMES_RETICULUM_PYTHON" in out, out
+    assert str(bad_env) in out and "resolved to" in out, out
+    assert not (home_env / "nested").exists()
+    assert not (home_env / ".hermes").exists()
+
+    # --python beats the env override: only the flag's bad value is named.
+    home_flag = tmp_path / "flag-home"
+    home_flag.mkdir()
+    bad_flag = tmp_path / "flag-missing-py"
+    proc = run_installer(
+        home_flag,
+        "--no-service",
+        "--venv",
+        home_flag / "nested" / "deep" / "venv",
+        "--python",
+        str(bad_flag),
+        env_extra={"HERMES_RETICULUM_PYTHON": str(bad_env)},
+    )
+    assert proc.returncode == 1, out_of(proc)
+    out = out_of(proc)
+    assert "--python" in out and str(bad_flag) in out, out
+    assert "HERMES_RETICULUM_PYTHON" not in out, out
+    assert str(bad_env) not in out, out
+    assert not (home_flag / "nested").exists()
+    assert not (home_flag / ".hermes").exists()
+
+    # Repeated --python: last one wins (the second bad value is diagnosed).
+    home_last = tmp_path / "last-home"
+    home_last.mkdir()
+    bad_last = tmp_path / "second-missing-py"
+    proc = run_installer(
+        home_last,
+        "--no-service",
+        "--venv",
+        home_last / "nested" / "deep" / "venv",
+        "--python",
+        sys.executable,
+        "--python",
+        str(bad_last),
+    )
+    assert proc.returncode == 1, out_of(proc)
+    out = out_of(proc)
+    assert str(bad_last) in out, out
+    assert not (home_last / "nested").exists()
+    assert not (home_last / ".hermes").exists()
+
+
+def test_a38_env_override_ignored_in_global_mode(tmp_path):
+    """Global mode ignores HERMES_RETICULUM_PYTHON (no venv to build)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    stubs = tmp_path / "stubs"
+    log = tmp_path / "pip.log"
+    _make_stub(stubs, "pip", log)
+    bad_env = tmp_path / "global-env-missing-py"
+    proc = run_installer(
+        home,
+        "--global",
+        "--no-service",
+        path_prefix=(stubs,),
+        env_extra={"HERMES_RETICULUM_PYTHON": str(bad_env)},
+    )
+    assert proc.returncode == 0, out_of(proc)
+    out = out_of(proc)
+    assert "HERMES_RETICULUM_PYTHON" not in out
+    assert str(bad_env) not in out
+    calls = _stub_log(log)
+    assert any("--break-system-packages" in c for c in calls), calls
+    marker = home / ".hermes" / "plugins" / "reticulum" / "venv_path.txt"
+    assert marker.read_text(encoding="utf-8").splitlines() == [str(SRC_DIR)]
+
+
+def _a38_probe_expected(prefix_dirs):
+    path = os.pathsep.join([*(str(p) for p in prefix_dirs), BASE_PATH])
+    for cand in ("python3.13", "python3.12", "python3.11", "python3"):
+        found = shutil.which(cand, path=path)
+        if not found:
+            continue
+        probe = subprocess.run([found, "--version"], text=True, capture_output=True)
+        match = re.search(r"Python (\d+)\.(\d+)", probe.stdout + probe.stderr)
+        if not match:
+            continue
+        major, minor = int(match.group(1)), int(match.group(2))
+        if major > 3 or (major == 3 and minor >= 11):
+            return _a38_canonical(Path(found)), f"{major}.{minor}", cand
+    raise AssertionError("no probe candidate on the test PATH")
+
+
+def _a38_selection_run(base: Path, prefix_dirs):
+    home = base / "home"
+    home.mkdir(parents=True)
+    box = base / "box"
+    box.mkdir(parents=True)
+    (box / "blocker").write_text("x", encoding="utf-8")
+    proc = run_installer(
+        home,
+        "--no-service",
+        "--venv",
+        "blocker/venv",
+        path_prefix=prefix_dirs,
+        cwd=box,
+    )
+    assert proc.returncode != 0, out_of(proc)
+    lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("✓ Found Python ")]
+    assert len(lines) == 1, out_of(proc)
+    return lines[0]
+
+
+def test_a38_row3_default_selection_probe_and_hermes_shebang(tmp_path):
+    """Row 3: a 3.9 python3.13 stub earlier on PATH is skipped; a fake hermes
+    with a 3.14 shebang is attempted; a shell-wrapper hermes and an old
+    shebang fall back to the probe; the chosen absolute path and version are
+    printed either way."""
+    # 3.9 python3.13 stub earlier on PATH is skipped by the probe.
+    fake_old = tmp_path / "skip" / "bin"
+    _a38_interpreter(fake_old / "python3.13", version="3.9.18")
+    expected, version, _cand = _a38_probe_expected((fake_old,))
+    line = _a38_selection_run(tmp_path / "skip", (fake_old,))
+    assert str(expected) in line and version in line, line
+    assert str(_a38_canonical(fake_old / "python3.13")) not in line, line
+
+    # A fake hermes with a Python 3.14 shebang is attempted first.
+    hermes_bin = tmp_path / "host" / "bin"
+    fake_py = _a38_interpreter(hermes_bin / "python3.14", version="3.14.2")
+    _a38_write_script(
+        hermes_bin / "hermes", "#!/usr/bin/env python3.14\nexit 0\n"
+    )
+    line = _a38_selection_run(tmp_path / "host", (hermes_bin,))
+    expected_host = _a38_canonical(fake_py)
+    assert line == f"✓ Found Python 3.14 ({expected_host})", line
+
+    # A shell-wrapper hermes identifies nothing: probe fallback, no error.
+    sh_bin = tmp_path / "shellwrap" / "bin"
+    _a38_write_script(sh_bin / "hermes", "#!/bin/sh\nexit 0\n")
+    expected_probe, version_probe, _cand = _a38_probe_expected((sh_bin,))
+    line = _a38_selection_run(tmp_path / "shellwrap", (sh_bin,))
+    assert str(expected_probe) in line and version_probe in line, line
+    assert str(_a38_canonical(sh_bin / "hermes")) not in line, line
+
+    # A hermes shebang naming a < 3.11 interpreter falls back, never exits 1
+    # from the host attempt itself.
+    old_bin = tmp_path / "oldhost" / "bin"
+    _a38_interpreter(old_bin / "python3.14", version="3.10.1")
+    _a38_write_script(
+        old_bin / "hermes", "#!/usr/bin/env python3.14\nexit 0\n"
+    )
+    expected_probe2, version_probe2, _cand = _a38_probe_expected((old_bin,))
+    line = _a38_selection_run(tmp_path / "oldhost", (old_bin,))
+    assert str(expected_probe2) in line and version_probe2 in line, line
+    assert str(_a38_canonical(old_bin / "python3.14")) not in line, line
+
+
+def test_a38_row3_accepts_major_four_and_direct_shebang(tmp_path):
+    """Row 3: a stub reporting Python 4.0 is accepted (pair comparison, not
+    two independent >= tests), and a hermes whose shebang names the
+    interpreter by direct path (no /usr/bin/env wrapper) is attempted."""
+    four = _a38_interpreter(
+        tmp_path / "four" / "python-four", version="4.0", without_pip_venv=True
+    )
+    home = tmp_path / "four-home"
+    home.mkdir()
+    box = tmp_path / "four-box"
+    box.mkdir()
+    stubs = tmp_path / "four-stubs"
+    log = tmp_path / "four-pip.log"
+    _make_stub(stubs, "pip", log)
+    proc = run_installer(
+        home,
+        "--no-service",
+        "--venv",
+        home / "venv",
+        "--python",
+        str(four),
+        path_prefix=(stubs,),
+        cwd=box,
+    )
+    out = out_of(proc)
+    assert proc.returncode == 0, out
+    assert f"✓ Found Python 4.0 ({_a38_canonical(four)})" in out, out
+
+    direct_bin = tmp_path / "direct" / "bin"
+    fake_py = _a38_interpreter(direct_bin / "python3.14", version="3.14.2")
+    _a38_write_script(direct_bin / "hermes", f"#!{fake_py}\nexit 0\n")
+    line = _a38_selection_run(tmp_path / "direct", (direct_bin,))
+    assert line == f"✓ Found Python 3.14 ({_a38_canonical(fake_py)})", line
+
+
+def test_a38_row5_default_run_matches_today_and_empty_env_is_unset(tmp_path):
+    """Row 5 (ruling 2026-12-18: today's display stands): a default run with
+    no --python prints `✓ Found Python <major>.<minor> (<absolute path>)` —
+    the only stdout change is the interpreter token — and leaves the marker
+    and the venv's pyvenv.cfg as today's script would at one venv path; an
+    empty HERMES_RETICULUM_PYTHON is unset."""
+    home = tmp_path / "home"
+    home.mkdir()
+    box = tmp_path / "box"
+    box.mkdir()
+    venv = home / "venv"
+    proc = run_installer(
+        home,
+        "--venv",
+        venv,
+        "--no-service",
+        cwd=box,
+        env_extra={"HERMES_RETICULUM_PYTHON": ""},
+    )
+    assert proc.returncode == 0, out_of(proc)
+    out = out_of(proc)
+    marker = home / ".hermes" / "plugins" / "reticulum" / "venv_path.txt"
+    assert marker.read_text(encoding="utf-8").splitlines() == [
+        str(venv),
+        str(SRC_DIR),
+    ]
+    expected_path, version, candidate = _a38_probe_expected(())
+    found_lines = [ln for ln in out.splitlines() if ln.startswith("✓ Found Python ")]
+    assert len(found_lines) == 1, out
+    # Today's script prints the bare probe candidate; this card's one stdout
+    # change is the canonical absolute path in place of it (row 5).
+    assert found_lines[0] in (
+        f"✓ Found Python {version} ({candidate})",
+        f"✓ Found Python {version} ({expected_path})",
+    ), out
+
+    # Today's script calls the bare probe candidate with `-m venv`; that
+    # records the same interpreter command as the absolute path. Build
+    # today's venv directly and compare pyvenv.cfg at one venv path.
+    reference = tmp_path / "reference-venv"
+    today = subprocess.run(
+        [expected_path, "-m", "venv", str(reference)],
+        env=installer_env(home),
+        text=True,
+        capture_output=True,
+    )
+    assert today.returncode == 0, today.stderr
+    assert (venv / "bin" / "python").exists()
+    assert (venv / "pyvenv.cfg").read_text(encoding="utf-8").replace(
+        str(venv), "<VENV>"
+    ) == (reference / "pyvenv.cfg").read_text(encoding="utf-8").replace(
+        str(reference), "<VENV>"
+    )
+
+
+# ─── Card A38 row 4: shim mismatch guard ───
+
+
+_A38_SHIM_PROBE = """
+import importlib.util
+import sys
+
+shim = sys.argv[1]
+spec = importlib.util.spec_from_file_location("reticulum_plugin_a38", shim)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.register(None)
+print("registered-noop=%s" % (getattr(module.register, "__name__", "") == "_noop_register"))
+"""
+
+_A38_REMEDY = "re-run install.sh --python <gateway interpreter>"
+
+
+def _a38_bare_interpreter() -> str:
+    """A system python3 with no hermes_reticulum installed."""
+    for cand in ("/usr/bin/python3", "/usr/local/bin/python3"):
+        path = Path(cand)
+        if not path.exists():
+            continue
+        probe = subprocess.run(
+            [
+                cand,
+                "-c",
+                "import importlib.util; "
+                "raise SystemExit(0 if "
+                "importlib.util.find_spec('hermes_reticulum') is None else 1)",
+            ],
+            text=True,
+            capture_output=True,
+        )
+        if probe.returncode == 0:
+            return cand
+    pytest.skip("no system python3 without hermes_reticulum")
+    raise AssertionError("unreachable")
+
+
+def _a38_mismatch_lines(stderr: str) -> list[str]:
+    return [
+        ln
+        for ln in stderr.splitlines()
+        if "site-packages" in ln and _A38_REMEDY in ln
+    ]
+
+
+def _a38_shim_run(base: Path, marker_lines: list[str], bare: str):
+    plugin = base / "plugins" / "reticulum"
+    plugin.mkdir(parents=True)
+    shutil.copy2(PLUGIN_SRC / "__init__.py", plugin / "__init__.py")
+    (plugin / "venv_path.txt").write_text(
+        "\n".join(marker_lines) + "\n", encoding="utf-8"
+    )
+    probe = base / "probe.py"
+    probe.write_text(_A38_SHIM_PROBE, encoding="utf-8")
+    home = base / "home"
+    home.mkdir()
+    proc = subprocess.run(
+        [bare, "-B", str(probe), str(plugin / "__init__.py")],
+        cwd=str(base),
+        env=installer_env(home),
+        text=True,
+        capture_output=True,
+        timeout=120,
+    )
+    return plugin, proc
+
+
+def test_a38_row4_shim_mismatch_warning_and_matching_minor_silent(tmp_path):
+    """Row 4: one mismatch WARNING names the marker, both minors and the
+    remedy; registration degrades cleanly; -B leaves no __pycache__; a
+    matching-minor root logs none."""
+    bare = _a38_bare_interpreter()
+    ver = subprocess.run(
+        [
+            bare,
+            "-c",
+            "import sys; print(sys.version_info[0], sys.version_info[1])",
+        ],
+        text=True,
+        capture_output=True,
+    )
+    assert ver.returncode == 0, ver.stderr
+    running_major, running_minor = (int(x) for x in ver.stdout.split())
+    other_minor = running_minor - 1 if running_minor > 0 else running_minor + 1
+
+    mismatch_root = tmp_path / "mismatch-root"
+    site = (
+        mismatch_root
+        / "lib"
+        / f"python{running_major}.{other_minor}"
+        / "site-packages"
+    )
+    site.mkdir(parents=True)
+    plugin, proc = _a38_shim_run(tmp_path / "mismatch", [str(mismatch_root)], bare)
+    assert proc.returncode == 0, proc.stderr
+    assert "registered-noop=True" in proc.stdout, proc.stdout
+    lines = _a38_mismatch_lines(proc.stderr)
+    assert len(lines) == 1, proc.stderr
+    warning = lines[0]
+    assert str(plugin / "venv_path.txt") in warning, warning
+    assert f"{running_major}.{other_minor}" in warning, warning
+    assert f"{running_major}.{running_minor}" in warning, warning
+    assert _A38_REMEDY in warning, warning
+    assert not list(plugin.rglob("__pycache__")), "probe wrote bytecode"
+
+    match_root = tmp_path / "match-root"
+    (
+        match_root
+        / "lib"
+        / f"python{running_major}.{running_minor}"
+        / "site-packages"
+    ).mkdir(parents=True)
+    plugin2, proc2 = _a38_shim_run(
+        tmp_path / "match", [str(match_root)], bare
+    )
+    assert proc2.returncode == 0, proc2.stderr
+    assert "registered-noop=True" in proc2.stdout, proc2.stdout
+    assert _a38_mismatch_lines(proc2.stderr) == [], proc2.stderr
+    assert not list(plugin2.rglob("__pycache__")), "probe wrote bytecode"
+
+
+def test_a38_row4_shim_guard_layout_edges_and_one_warning_per_process(tmp_path):
+    """Row 4 / piece 3 edges: pythonX.Yt yields X.Y, an unparsable name is
+    skipped silently, a root whose own name contains pythonX.Y cannot win the
+    search, and two mismatching roots still log one WARNING per process."""
+    bare = _a38_bare_interpreter()
+    ver = subprocess.run(
+        [
+            bare,
+            "-c",
+            "import sys; print(sys.version_info[0], sys.version_info[1])",
+        ],
+        text=True,
+        capture_output=True,
+    )
+    running_major, running_minor = (int(x) for x in ver.stdout.split())
+    other_minor = running_minor - 1 if running_minor > 0 else running_minor + 1
+
+    # Free-threaded layout pythonX.Yt yields X.Y.
+    t_root = tmp_path / "t-root"
+    (
+        t_root / "lib" / f"python{running_major}.{other_minor}t" / "site-packages"
+    ).mkdir(parents=True)
+    _plugin, proc = _a38_shim_run(tmp_path / "t", [str(t_root)], bare)
+    lines = _a38_mismatch_lines(proc.stderr)
+    assert len(lines) == 1, proc.stderr
+    assert f"{running_major}.{other_minor}" in lines[0], lines[0]
+
+    # Unparsable python* directory name is skipped silently.
+    bad_root = tmp_path / "unparsable-root"
+    (bad_root / "lib" / "pythonnotaversion" / "site-packages").mkdir(parents=True)
+    _plugin, proc = _a38_shim_run(tmp_path / "unparsable", [str(bad_root)], bare)
+    assert proc.returncode == 0, proc.stderr
+    assert _a38_mismatch_lines(proc.stderr) == [], proc.stderr
+
+    # A root whose own name contains pythonX.Y cannot win the search: the
+    # layout is the running minor, so no mismatch is logged.
+    named_root = tmp_path / f"python{running_major}.{other_minor}-root"
+    (
+        named_root
+        / "lib"
+        / f"python{running_major}.{running_minor}"
+        / "site-packages"
+    ).mkdir(parents=True)
+    _plugin, proc = _a38_shim_run(tmp_path / "named", [str(named_root)], bare)
+    assert proc.returncode == 0, proc.stderr
+    assert _a38_mismatch_lines(proc.stderr) == [], proc.stderr
+
+    # Two mismatching roots in one marker still log one WARNING per process.
+    root_a = tmp_path / "two-a"
+    other_b = running_minor - 2 if running_minor >= 2 else running_minor + 2
+    (root_a / "lib" / f"python{running_major}.{other_minor}" / "site-packages").mkdir(
+        parents=True
+    )
+    root_b = tmp_path / "two-b"
+    (root_b / "lib" / f"python{running_major}.{other_b}" / "site-packages").mkdir(
+        parents=True
+    )
+    _plugin, proc = _a38_shim_run(
+        tmp_path / "two", [str(root_a), str(root_b)], bare
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert len(_a38_mismatch_lines(proc.stderr)) == 1, proc.stderr

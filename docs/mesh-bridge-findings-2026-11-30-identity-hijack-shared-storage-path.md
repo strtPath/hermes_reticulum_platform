@@ -39,7 +39,7 @@ problem. It was neither.
 - `delivered` stayed true the whole time, and the receipt was issued by the
   *invading* router, not by the one the operator believed was answering. What
   was shared was worse than the identity: both adapters built an `LXMRouter`
-  on one storage directory (`transport.py:464`), which `a17-spec.md` forbids on its
+  on one storage directory (`transport.py:500-502`), which `a17-spec.md` forbids on its
   own account — ratchets are named per destination hash, and cross-identity
   ratchets are indistinguishable from corruption. That directory belongs to the
   default profile, and the remediation left it there.
@@ -67,7 +67,7 @@ WARNING Deregistering stale delivery destination <hash> left by a previous
 connect on the reused RNS instance
 ```
 
-`_drop_stale_delivery_destination` (`transport.py:691-725`) computes the hash
+`_drop_stale_delivery_destination` (`transport.py:738-774`) computes the hash
 from its own identity and sweeps `RNS.Transport.destinations` for **any**
 destination with that hash. There is no ownership test anywhere in it, and its
 docstring — "a dead attempt left it registered" — is the assumption that breaks.

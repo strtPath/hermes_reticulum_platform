@@ -2770,3 +2770,26 @@ def test_a4_05_unattributed_failure_admits_the_guess(caplog):
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert any("(attributed to last send)" in m for m in warnings), warnings
 
+
+# ── A15: one module object per gateway name in real-base mode ─────────────
+# Card: docs/specs/adapter/tasks.md (A15). The real-base harness used to
+# re-execute gateway/platforms/event.py after base.py had already imported
+# it, so base held one MessageEvent/MessageType/ProcessingOutcome class set
+# and the adapter/tests held a second. These identity pins are this card's
+# regression test; CI-stub mode installs stand-ins with no base classes and
+# skips (guarded like _GATEWAY_BASE_IS_STUB above).
+
+
+@pytest.mark.skipif(
+    _GATEWAY_BASE_IS_STUB,
+    reason="identity pins need the real gateway modules; CI-stub mode has no real event/config",
+)
+def test_a15_real_base_identity_pins_share_one_module_per_name():
+    base = sys.modules["gateway.platforms.base"]
+    event = sys.modules["gateway.platforms.event"]
+    config = sys.modules["gateway.config"]
+    assert base.MessageType is event.MessageType
+    assert base.MessageEvent is event.MessageEvent
+    assert base.ProcessingOutcome is event.ProcessingOutcome
+    assert base.Platform is config.Platform
+
