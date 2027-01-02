@@ -53,6 +53,7 @@ decision (O-8, delivery bot choice) stays blocked, not guessed.
 | A35 | A deleted profile's leftover home (`profiles/<name>` plus the `profiles/.deleted/<name>` tombstone) is reported and installed as if it were live: `--check` prints `[enabled]` + `✓ No drift`, the sweep calls it `already set up` or offers it, a single-home install writes into it — while Hermes itself prints `delete incomplete` and refuses to serve it | A34 | tombstoned named-profile homes are classified and named by the installer: `--check` (root and home-as-root) exits nonzero when enabled, the sweep reports `deleted profile (not offered)` in both arms, both explicit write paths refuse; README/QUICKSTART gain `hermes profile create` and the finish-delete/rename recovery | merged 2026-12-07 (PR #43, squash `b166ce3`): built on `step/A35-tombstoned-profile-homes` off `dev@ecf6412`, rebased onto A36; eight new tests; real-base 579/2/3, CI-stub 577/4/3; review GO 4/5 round 1, all six items closed in round 2 |
 | A36 | A34's seven rows stay green against an anchor moved ahead of the named-home refusal and against one stripped of its `INSTALL_MODE=venv` guard (both wrong variants 7/7), and `install.sh:1235` still calls `./venv` the default after A34 fixed the help line | A34 (PR #39); A35 shares `tests/test_install_sh.py` and `install.sh` (rebase, not a block) | the refused-install and `--global` rows each go red under their mutant, and no `./venv` default remains in `install.sh` | merged 2026-12-07 (PR #42, squash `234f66e`): built on `step/A36-a34-test-guards` off `dev@ecf6412`; two guard rows + license comment; review GO 4/5 (five non-blocking nits carried) |
 | A38 | `install.sh` picks the venv interpreter by PATH order (`install.sh:399-412`), with no `--python` and no check against the interpreter that will host the gateway; the shim then adds every `lib/python*/site-packages` (`plugins/reticulum/__init__.py:69-77`), so a 3.11 venv inside a 3.14 gateway mixes ABI trees and the platform silently fails to register | - | `--python` builds on the named interpreter, a missing/old one fails before writing, the chosen interpreter is reported, and the shim warns once when its marker's site-packages minor differs from the running gateway | merged 2026-12-20 (PR #8, squash `dcda6cf`): built on `step/A38-venv-interpreter` off `dev@32859c7`; 15 new tests; real-base 596/2/3, CI-stub 594/4/3; senior GO 4/5 round 2 (round 1 NO-GO: empty `--python`, version-display ruling) |
+| A39 | Inbound image support: an image a peer attaches to a mesh DM is decoded on inbound and routed into the gateway's vision path, so the agent answers from the pixels; oversized, malformed, or non-image media is dropped (WARNING + a durable ledger line) rather than delivered, and a knob adds one canned reply | A3, A7, A15, A24 (all merged) | an allowlisted peer's image lands as one PHOTO event the agent describes; a bogus format word is accepted on the sniff; oversize/malformed/non-image drops with a ledger line; no A3 collision; the agent can report what happened to a dropped image | open, proposed 2027-01-02 (all nine decisions ruled 2027-01-02; spec `a39-spec.md`) |
 
 ## Cross-cutting constraint: no interactive UI over LXMF
 
@@ -3193,6 +3194,129 @@ mismatch guard is the shim's one WARNING; `--check` gets no line. Ruled
 2026-12-18 (operator): row 5's version display stands — the `✓ Found Python`
 line keeps today's major.minor (only the interpreter token becomes the
 chosen absolute path).
+
+## Card A39: Inbound image support (LXMF `FIELD_IMAGE` receive)
+
+**Build:** Decode an image a mesh peer attaches to a DM on inbound and route it
+into the gateway's vision path so the agent answers from the pixels; drop
+oversized, malformed, or non-image media (WARNING + a durable ledger line)
+rather than deliver it, and let a knob send one canned reply.
+
+**Spec basis:** owner request 2026-10-28 (`tasks.md` "Owner request" note, P-14
+media, image-in half); `plan.md` §19.2 P-14 (`:161`); the nine operator rulings
+of 2027-01-02 (all rec). Implementing ruling record:
+`docs/specs/adapter/a39-spec.md`. Implements the standard-LXMF `FIELD_IMAGE`
+design and retires the base64-in-band vs `Resource`+hash-pointer fork.
+
+**Blocked by:** nothing open — depends on A3 (merged, PR #16: the drop-reply
+rides A3's rejection lane + per-source cooldown and must not collide), A7
+(merged, PR #15: the YAML config hook the two knobs ride), A15 (merged, PR #11:
+module identity so `MessageType` comparisons are live in tests), A24 (merged,
+PR #27: the red-check harness the new tests use).
+
+**Acceptance:**
+1. Given an allowlisted peer sends an image, When it lands, Then one `PHOTO`
+   event carries the cached bytes and the agent answers from the pixels
+   (pre-analysis path on this box; the hecatev custom provider resolves to the
+   main model, so native routing needs the `supports_vision`/`image_input_mode`
+   override).
+2. Given an image with a caption, When it lands, Then one event carries both.
+3. Given a valid PNG labelled with a bogus format word, When it lands, Then it
+   is ACCEPTED — the sniff wins, the wire word never dictates accept/drop/
+   extension (ruling 8).
+4. Given the `FIELD_IMAGE` value is a bare `bytes` field (no `[format, bytes]`
+   pair), When a valid image lands, Then it is accepted the same as the pair
+   shape.
+5. Given the image field's bytes over `max_inbound_media_bytes` (knob lowered in
+   the test — the router's ~1 MB cap makes real over-1 MB transfers
+   unreachable), When it lands, Then it drops per the rulings: WARNING + ledger
+   line reason `oversize`; a canned reply only when `media_drop_reply` is true.
+   A gated-out sender never gets a MEDIA-DROP reply; A3's denial is unchanged.
+6. Given a malformed `FIELD_IMAGE` (wrong shape, non-bytes payload, empty
+   bytes), When it lands, Then the whole message drops per the rulings with a
+   ledger line reason `malformed`, no crash, no caption delivered.
+7. Given a sniffed MIME outside the funnel set (e.g. TIFF/SVG) or unsniffable
+   bytes, When it lands, Then it drops per the rulings, reason `non_image`.
+8. Given a non-allowlisted or unverified sender with an image, When it lands,
+   Then no cache write, no event, no media-drop reply, no media-ledger line;
+   A3's rejection and the existing DropLogger unverified line are unchanged.
+9. Given `content_as_string()` returns `None` (non-UTF-8 content), When the
+   message carries an image, Then `text` is `""` and the image is kept; When it
+   carries no media, Then the existing empty-text drop applies (unchanged).
+10. Given `max_inbound_media_bytes` set to <= 0 or to a non-integer value, When
+    the knob is read, Then it falls back to the default (1,000,000) with a
+    WARNING — the cap is never disabled (ruling 7).
+11. Given `media_drop_reply` set to a case-insensitive `true`/`false` string,
+    When the knob is read, Then it parses to a bool (never `bool(str)`); an
+    unrecognized value falls back to the default with a WARNING (ruling 7).
+12. Given a burst of dropped images from one gated-in sender with
+    `media_drop_reply` true, When the replies fire, Then at most one canned line
+    per dropped message is sent, subject to the per-source 300 s cooldown — the
+    cooldown map is shared with A3's denial cooldown (same per-source map and
+    window); the cooldown is checked before enqueue and the rejection recorded
+    after, so a burst does not enqueue up to `REJECT_QUEUE_MAX` (8) replies
+    (ruling 6).
+13. Given a dropped image, When the agent is asked "what happened to my image?",
+    Then the ledger line carries `source_hash`, the sniffed `mime` (`null` when
+    no sniff ran), `size_bytes`, `reason`, and `drop_reply_sent` — no bytes
+    dumped — rotates at 1 MiB to one `.1` backup, and the agent reads it to
+    answer.
+14. Given a text-only message, When it lands, Then behavior is unchanged
+    (existing tests pass untouched).
+15. Given each new test, When run against its base via `scripts/red-check.sh`,
+    Then it is shown red (A24) and the raw verdict line is pasted in the PR
+    body; the conftest `_stub_apply_yaml_bridge` kind is mirrored for the two
+    knobs; suite counts recorded real-base + CI-stub.
+16. Given a real Sideband peer on a real RNode link, When it sends a real image,
+    Then the agent describes it (manual interop row; `/model` override checked
+    first; ledger path named in the steps).
+
+**Drop ledger (ruling 5):** append-only JSONL at
+`<storage_path>/media-drops.jsonl`. `storage_path` resolves by A17's order
+(`core/paths.py`): `platforms.reticulum.storage_path` config →
+`RETICULUM_STORAGE_PATH` env → legacy `RETICULUM_STORAGE` env → default
+`<home>/.reticulum-gateway/storage` (so the default ledger is
+`<home>/.reticulum-gateway/storage/media-drops.jsonl`). One line per media drop
+from a gated-in sender: `ts`, `source_hash`, `kind`, `mime` (the sniffed MIME;
+`null` when no sniff ran), `size_bytes` (the payload byte length; 0 when the
+payload is not bytes), `reason` (`oversize` / `non_image` / `malformed`),
+`drop_reply_sent`. Rotates at 1 MiB to `<path>.1` (single overwrite, one
+backup); no image bytes dumped; gated-out senders get no line; the WARNING log
+line stays for the live log.
+
+**Docs amendments (same PR, per B6):**
+- `spec.md` §8 (`:261`) "No media in v1." — retired for image-in (image-in is
+  now in scope). §9 (`:269`) "Media send/receive over LXMF." — roadmap row
+  updated: image-in ships via the standard `FIELD_IMAGE` design; image-out,
+  audio, and files remain roadmap (A40 / separate cards). Distinct rows; §9 is
+  not folded under the §8 retirement.
+- `spec.md` §2 (`:62`) and §14 (`:572` + malformed-inbound wording + the
+  image/empty-caption exception); the media malformed drop path is the named
+  exception to §14's "no reply to unparseable input" (WARNING + ledger +
+  optional canned reply when `media_drop_reply` is true).
+- `plan.md` §19.2 P-14 (`:161`): retire "RNS `Resource` + LXMF hash pointer
+  remains the roadmap" in favor of the standard field design.
+- `README.md`, `plugins/reticulum/config.yaml`, `config/env.example`: document
+  both knobs (`media_drop_reply` default false, `max_inbound_media_bytes`
+  default 1,000,000), how to change them, and how to ask the agent about image
+  status. Per AGENTS, spec + code + skill land together and `verification.md`
+  gets a row per acceptance item; name the skill touched or state none applies.
+- Stale "A22 reserved for the interpreter finding" note (`tasks.md:2286`) is
+  consumed — A38 took the slot; cleanup rides this card. A37 stays reserved.
+
+**Knobs (same PR):** `media_drop_reply` env `RETICULUM_MEDIA_DROP_REPLY`, kind
+`str`, default `false` (explicit case-insensitive bool parse; unknown →
+default + WARNING); `max_inbound_media_bytes` env
+`RETICULUM_MAX_INBOUND_MEDIA_BYTES`, kind `str`, default `1000000` (int parse;
+<= 0 or non-integer → default + WARNING). Kind is `str` because gateway
+`_shared._YAML_KINDS` supports only `lower`/`str`/`csv`/`json`; consumed by the
+adapter (`PlatformConfig.extra`), parsed explicitly (never `bool(str)`).
+
+**Status:** open, proposed 2027-01-02 (all nine decisions ruled 2027-01-02;
+senior round 5 GO 4/5). Build runs in a fresh session on a branch off `dev`,
+one PR into `dev`, landing code + skill + `verification.md` rows together.
+Phase 2 (audio + file attachments) is a follow-up card, A40. Image-out and peer
+display names stay separate, unnumbered cards.
 
 ## Branch and PR workflow
 
